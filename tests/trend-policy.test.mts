@@ -739,3 +739,36 @@ test('Atom XML attribute aliases retain valid links and reject mixed invalid des
   }
  }
 });
+
+
+test('XML attribute dictionaries require valid direct and wrapped destinations',()=>{
+ const safe='https://news.example.com/markets';
+ const goodLinks=[{$:{href:safe,rel:'alternate'}},{_attributes:{url:safe}},
+  {href:safe,$:{url:safe}},{$:{href:safe},_attributes:{url:safe}}];
+ const badLinks=[{$:{rel:'alternate'}},{href:safe,$:{url:'/relative'}},
+  {href:safe,_attributes:{href:null}},{$:{href:'https://news.example.com/onlyfans'}},
+  {$:{href:safe},_attributes:{url:'https://news.example.com/onlyfans'}},
+  {href:safe,$:[]},{href:safe,_attributes:null},{$:{$:{href:safe}}},{$:{src:safe}}];
+ const goodMedia=[{$:{src:safe}},{_attributes:{url:safe,type:'audio/mpeg'}},{url:safe,$:{src:safe}}];
+ const badMedia=[{url:safe,$:{src:'/relative'}},{url:safe,_attributes:{url:null}},
+  {_attributes:{src:'https://news.example.com/onlyfans'}},{url:safe,$:'invalid'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const [values,expected] of [[goodLinks,true],[badLinks,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,link:value},{...base,extra:{link:value}},
+     {...base,links:[value]},{...base,extra:{links:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+  for(const [values,expected] of [[goodMedia,true],[badMedia,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,enclosure:value},{...base,extra:{enclosure:value}},
+     {...base,enclosures:[value]},{...base,extra:{enclosures:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+ }
+});

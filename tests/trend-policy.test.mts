@@ -772,3 +772,15 @@ test('XML attribute dictionaries require valid direct and wrapped destinations',
   }
  }
 });
+
+test('XML attribute leaf allowance retains the general nesting and editorial limits',()=>{
+ const safe='https://news.example.com/markets';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const row of [
+   {...base,extra:{links:[{$:{href:safe,rel:'OnlyFans'}}]}},
+   {...base,extra:{enclosures:[{_attributes:{url:safe,type:{deep:'audio/mpeg'}}}]}},
+   {...base,extra:{a:{b:{c:{d:'safe'}}}}}
+  ])assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row));
+ }
+});

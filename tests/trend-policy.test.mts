@@ -676,3 +676,22 @@ test('plural Atom links require actual HTTPS destinations, including encoded nes
   }
  }
 });
+
+
+test('plural destination aliases require real HTTPS destinations without treating metrics as links',()=>{
+ const safe='https://news.example.com/markets';
+ const keys=['sourceUrls','media_urls','imageLinks','hrefs','permalinks','target_uris','video\u200bUrls'];
+ const good=[[],null,safe,[safe],[{href:safe}]];
+ const bad=[['/relative'],[{}],[false],[safe,'/relative'],{label:'weather'},true,'/relative'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const key of keys)for(const [values,expected] of [[good,true],[bad,false]] as const){
+   for(const value of values)for(const row of [{...base,[key]:value},{...base,extra:{[key]:value}}]){
+    assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+   }
+  }
+  for(const row of [{...base,extra:{backlinks:4,relatedTopics:['markets']}},{...base,term:'Weather: today'}]){
+   assert.deepEqual(filterTrendObservations([row]),[row]);
+  }
+ }
+});

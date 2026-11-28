@@ -695,3 +695,25 @@ test('plural destination aliases require real HTTPS destinations without treatin
   }
  }
 });
+
+
+test('RSS enclosures require a valid media destination at every nesting level',()=>{
+ const safe='https://news.example.com/markets';
+ const good=[null,[],safe,{url:safe,type:'video/mp4',length:1024},
+  {'@_url':safe,'@_type':'video/mp4'},{'@url':safe},{src:safe},[{href:safe},{url:safe}]];
+ const bad=[{},{type:'video/mp4',length:1024},{path:'/relative'},'/relative',true,12,[{}],
+  [safe,{type:'video/mp4'}],{url:null},{'@_url':'/relative'},{url:safe,src:'/relative'},
+  [null],Array(25).fill(safe),{url:safe,caption:'OnlyFans'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const key of ['enclosure','enclosures','enclo\u200bsure']){
+   for(const [values,expected] of [[good,true],[bad,false]] as const){
+    for(const value of values){
+     for(const row of [{...base,[key]:value},{...base,extra:{[key]:value}}]){
+      assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+     }
+    }
+   }
+  }
+ }
+});

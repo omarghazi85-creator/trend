@@ -784,3 +784,20 @@ test('XML attribute leaf allowance retains the general nesting and editorial lim
   ])assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row));
  }
 });
+
+
+test('literal percent encoded in source links remains valid without weakening nested destination checks',async()=>{
+ const {isEditorialSourceUrlAllowed}=await import('../src/trend-policy.mts');
+ const good=['/markets/25%25','/markets?q=25%25+growth','/markets?q=25%25%2Bgrowth','/markets?q=100%2525','/markets?q=25%25%20growth','/markets?rate=25%25#report'];
+ const bad=['/markets/%','/markets/%GZ','/markets/%FF','/markets/%2500','/markets/only%2566ans','/markets?q=only%2Bfans','/markets/%25%00'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const [expected,paths] of [[true,good],[false,bad]] as const){
+   for(const path of paths){
+    const sourceUrl='https://news.example.com'+path;
+    const row={country,term:'Météo locale',source:'google',sourceUrl};
+    assert.equal(isEditorialSourceUrlAllowed(sourceUrl),expected,country+' '+path);
+    assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+path);
+   }
+  }
+ }
+});

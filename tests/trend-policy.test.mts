@@ -717,3 +717,25 @@ test('RSS enclosures require a valid media destination at every nesting level',(
   }
  }
 });
+
+
+test('Atom XML attribute aliases retain valid links and reject mixed invalid destinations',()=>{
+ const safe='https://news.example.com/markets';
+ const good=[{'@href':safe},{'@_href':safe,'@_rel':'alternate'},{'@url':safe},
+  {'@_url':safe},{HREF:safe},{href:safe,'@_url':safe},{url:safe},{href:safe}];
+ const bad=[{}, {'@_rel':'alternate'},{'@href':'/relative'},{'@_url':null},
+  {'@_href':['/relative']},{'@_href':'http://news.example.com/markets'},
+  {href:safe,'@_href':'/relative'},{'@_href':safe,url:null},
+  {'@_href':safe,label:'OnlyFans'},{'@_href':safe,'@_url':'https://news.example.com/onlyfans'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const [values,expected] of [[good,true],[bad,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,link:value},{...base,extra:{link:value}},
+     {...base,links:[value]},{...base,extra:{links:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+ }
+});

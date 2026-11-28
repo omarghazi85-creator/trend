@@ -318,6 +318,19 @@ function isEditorialFeedLinksAllowed(value:unknown):boolean {
  const allowed=(entry:unknown)=>isEditorialSourceUrlAllowed(entry)||isEditorialFeedLinkObjectAllowed(entry);
  return Array.isArray(value)?value.length<=24&&value.every(allowed):allowed(value);
 }
+// RSS enclosures are media destinations, even when an XML parser exposes
+// URL attributes with @ or @_ prefixes. Metadata alone is not an enclosure.
+function isEditorialEnclosuresAllowed(value:unknown):boolean {
+ if(value===undefined||value===null)return true;
+ const allowed=(entry:unknown):boolean=>{
+  if(isEditorialSourceUrlAllowed(entry))return true;
+  if(!entry||typeof entry!=='object'||Array.isArray(entry))return false;
+  const record=entry as Record<string,unknown>;
+  const keys=Object.keys(record).filter(key=>/^(?:@_?)?(?:url|href|src)$/iu.test(key));
+  return keys.length>0&&keys.every(key=>isEditorialSourceUrlAllowed(record[key]));
+ };
+ return Array.isArray(value)?value.length<=24&&value.every(allowed):allowed(value);
+}
 function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
@@ -387,6 +400,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Plural URL aliases are destinations, not free-text metadata.
   // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
   const pluralDestinationKey=destinationKey.replace(/[_-]/gu,'');
+  if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !isEditorialFeedLinksAllowed(entry))return false;
   if(/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){

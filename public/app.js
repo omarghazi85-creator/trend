@@ -80,11 +80,19 @@ const officialCountryNames=[
  new RegExp('(?<![\\p{L}\\p{N}])'+normalizeArabic(alias).split(/[\s\p{P}]+/u).join('[\\s\\p{P}]+')+'(?![\\p{L}\\p{N}])','gu'),
  normalizeArabic(name)
 ]));
+// Arabic attaches common prepositions to country names. Normalize only
+// complete country phrases in the query, never titles or archive URLs.
+const attachedCountryNames=COUNTRY_NAMES.map(countryName=>{
+ const name=normalizeArabic(countryName);
+ const forms=['ب'+name,'ل'+(name.startsWith('ال')?name.slice(1):name)];
+ const phrase=forms.map(form=>form.split(/\s+/u).join('[\\s\\p{P}]+')).join('|');
+ return [new RegExp('(?<![\\p{L}\\p{N}])(?:'+phrase+')(?![\\p{L}\\p{N}])','gu'),name];
+});
 function render(){
  resultBox.replaceChildren();
  if(!loaded)return;
  if(currentPage===0&&loadError){statusBox.textContent=loadError;return;}
- const normalizedQuery=officialCountryNames.reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeArabic(queryInput.value))
+ const normalizedQuery=[...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeArabic(queryInput.value))
   // Recognize complete multiword UAE names without treating generic words
   // such as "arab" or "united" as country aliases by themselves.
   .replace(/\bunited[\s\p{P}]+arab[\s\p{P}]+emirates\b|\bemirats[\s\p{P}]+arabes[\s\p{P}]+unis\b/gu,'uae');

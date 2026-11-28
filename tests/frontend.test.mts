@@ -722,3 +722,25 @@ test('attached Arabic country prepositions preserve original six-country archive
  assert.equal(nodes.results.children.length,0);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('Arabic conjunction attached to country prepositions keeps six-country original destinations',async()=>{
+ const entries=[['sa','السعودية','وبالسعودية','وللسعودية'],['eg','مصر','وبمصر','ولمصر'],['sd','السودان','وبالسودان','وللسودان'],['so','الصومال','وبالصومال','وللصومال'],['dj','جيبوتي','وبجيبوتي','ولجيبوتي'],['km','جزر القمر','وبجزر القمر','ولجزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,,...forms]] of entries.entries()){
+  for(const form of forms){
+   for(const query of [form,'مؤشرات الأسواق '+form,form+' في 26/11/2026']){
+    nodes.query.value=query;
+    nodes.searchBtn.dispatch('click');
+    assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+   }
+  }
+ }
+ for(const query of ['وبمصرية','ولمصراتة','وبالسوداني','ولجيبوتيين']){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.equal(nodes.results.children.length,0,query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -277,8 +277,12 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  let decoded=raw;
  for(let i=0;i<6;i++){
   if(!isEditorialTrendAllowed(decoded)||/[\x00-\x1f\x7f]/u.test(decoded))return false;
+  const spaced=decoded.replace(/\+/g,' ');
   let next:string;
-  try{next=decodeURIComponent(decoded.replace(/\+/g,' '));}catch{return false;}
+  // The original URL must decode cleanly. On later passes a literal percent
+  // produced by %25 is valid data, not a new malformed URI escape.
+  // Still inspect any remaining encoded layer or newly exposed plus separator.
+  try{next=i===0||/%[0-9a-f]{2}/i.test(spaced)?decodeURIComponent(spaced):spaced;}catch{return false;}
   if(next===decoded)return true;
   decoded=next;
  }

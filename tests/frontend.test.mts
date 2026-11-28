@@ -696,3 +696,29 @@ test('dot-separated dates select archive dates instead of matching unrelated hea
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('attached Arabic country prepositions preserve original six-country archive links without requests',async()=>{
+ const entries=[['sa','السعودية','بالسعودية','للسعودية'],['eg','مصر','بمصر','لمصر'],['sd','السودان','بالسودان','للسودان'],['so','الصومال','بالصومال','للصومال'],['dj','جيبوتي','بجيبوتي','لجيبوتي'],['km','جزر القمر','بجزر القمر','لجزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,,...forms]] of entries.entries()){
+  for(const form of forms){
+   for(const query of [form,'مؤشرات الأسواق '+form,form+' في 26/11/2026']){
+    nodes.query.value=query;
+    nodes.searchBtn.dispatch('click');
+    assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+   }
+  }
+ }
+ for(const query of ['وبمصرية','بمصراتة','بالسوداني','لجيبوتيين']){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.equal(nodes.results.children.length,0,query);
+ }
+ nodes.query.value='بجزر القمر';
+ nodes.countrySelect.value='مصر';
+ nodes.countrySelect.dispatch('change');
+ assert.equal(nodes.results.children.length,0);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -384,7 +384,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // variants of metadata keys; otherwise a relative URL can look like prose.
   const destinationKey=decodedKey.normalize('NFKC')
    .replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
-  if(/^links$/iu.test(destinationKey)&&!isEditorialFeedLinksAllowed(entry))return false;
+  // Plural URL aliases are destinations, not free-text metadata.
+  // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
+  const pluralDestinationKey=destinationKey.replace(/[_-]/gu,'');
+  if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
+     !isEditorialFeedLinksAllowed(entry))return false;
   if(/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
    if(typeof entry==='string')return isEditorialSourceUrlAllowed(entry);
    // Optional destinations can be absent, but a scalar URL field must not

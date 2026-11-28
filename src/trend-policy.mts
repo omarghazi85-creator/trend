@@ -309,7 +309,9 @@ export type EditorialObservation={
 function isEditorialFeedLinkObjectAllowed(value:unknown):boolean {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const record=value as Record<string,unknown>;
- const keys=['href','url'].filter(key=>Object.hasOwn(record,key));
+ // XML feed parsers expose Atom attributes as @href or @_href.
+ // Require every supplied destination alias to pass the same HTTPS gate.
+ const keys=Object.keys(record).filter(key=>/^(?:@_?)?(?:href|url)$/iu.test(key));
  return keys.length>0&&keys.every(key=>isEditorialSourceUrlAllowed(record[key]));
 }
 // A plural Atom link field must contain destinations, not arbitrary labels.

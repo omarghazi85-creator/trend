@@ -132,7 +132,15 @@ function render(){
  // connector between the topic and country, not part of either label.
  const meaningful=terms.length>1||dates.length?terms.filter(term=>term!=='في'):terms;
  const searchTerms=meaningful.length||dates.length?meaningful:terms;
+ // A complete country label is a geographical constraint, not just a
+ // substring in a different country's headline (e.g. مصر in مصرف).
+ // Preserve free-text searches spanning several countries and explicit topic searches.
+ const phrase=' '+searchTerms.join(' ')+' ';
+ const namedCountries=COUNTRY_NAMES.filter(name=>
+  [normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>phrase.includes(' '+alias+' ')));
+ const queryCountry=namedCountries.length===1&&typeSelect.value!=='topic'?namedCountries[0]:'';
  const selected=allItems.filter(item=>{
+  if(queryCountry&&item.country!==queryCountry)return false;
   if((country&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
   const title=normalizeArabic(item.title),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');

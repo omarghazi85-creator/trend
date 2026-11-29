@@ -744,3 +744,24 @@ test('Arabic conjunction attached to country prepositions keeps six-country orig
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('attached Arabic conjunctions and official country labels preserve six-country links',async()=>{
+ const entries=[['sa','السعودية','المملكة العربية السعودية'],['eg','مصر','جمهورية مصر العربية'],['sd','السودان','جمهورية السودان'],['so','الصومال','جمهورية الصومال الفيدرالية'],['dj','جيبوتي','جمهورية جيبوتي'],['km','جزر القمر','اتحاد جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,name,official]] of entries.entries()){
+  const forms=['و'+name,'و'+official,'ب'+official,'وب'+official,'ل'+(official.startsWith('ال')?official.slice(1):official),'ول'+(official.startsWith('ال')?official.slice(1):official)];
+  for(const form of forms)for(const query of [form,'مؤشرات الأسواق '+form,form+' في 26/11/2026']){
+   nodes.query.value=query;
+   nodes.searchBtn.dispatch('click');
+   assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+  }
+ }
+ for(const query of ['ومصرية','وبجمهورية السوداني','ولجمهورية جيبوتيين','وجمهورية','وباتحاد','وللمملكة']){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');assert.equal(nodes.results.children.length,0,query);
+ }
+ nodes.query.value='وباتحاد جزر القمر';nodes.countrySelect.value='مصر';nodes.countrySelect.dispatch('change');
+ assert.equal(nodes.results.children.length,0);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

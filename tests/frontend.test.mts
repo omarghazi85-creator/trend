@@ -1017,3 +1017,21 @@ test('explicit topic category and country search works with all types selected',
  search('مصر',[topics[1].link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('explicit topic category searches without a country exclude other archive kinds',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','ملف موضوع مؤشرات الأسواق '+name,name));
+ const topics=entries.map(([,name],i)=>item('topic-'+(1200+i).toString(16),'مؤشرات الأسواق '+name,'','topic'));
+ const {nodes,requests}=setup([page(1,[...rows,...topics],false)]);
+ await flush();
+ const search=(query,kind,expected)=>{nodes.query.value=query;nodes.typeSelect.value=kind;nodes.searchBtn.dispatch('click');assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);};
+ for(const query of ['ملف موضوع','ملف موضوع، الأسواق','الأسواق ملف موضوع'])search(query,'',topics);
+ search('ملف موضوع','search',rows);
+ search('ملف موضوع','topic',topics);
+ search('الأسواق','',[...rows,...topics]);
+ for(const [i,[,name]] of entries.entries()){
+  search(name,'',[rows[i]]);
+  search('ملف موضوع '+name,'',[topics[i]]);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -816,3 +816,18 @@ test('regional month names cover all twelve Gregorian months without interpretin
  assert.deepEqual(nodes.results.children.map(n=>n.href),[titleRow.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('date connectors match the archive day while retaining ordinary headline terms and links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>['2026-11-26','2026-11-27'].map(day=>item(code+'-search-'+day,'مؤشرات الأسواق',name)));
+ const titleRow=item('topic-ab12','يوم السوق','','topic');
+ const {nodes,requests}=setup([page(1,[...rows,titleRow],false)]);
+ await flush();
+ for(const [i,[,name]] of entries.entries())for(const connector of ['يوم','بتاريخ','تاريخ','بتاريخ:'])for(const date of ['26 نوفمبر 2026','٢٦/١١/٢٠٢٦','2026-11-26']){
+  nodes.query.value=name+' '+connector+' '+date;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i*2].link],nodes.query.value);
+ }
+ nodes.query.value='يوم السوق';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[titleRow.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

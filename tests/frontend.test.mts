@@ -1116,3 +1116,30 @@ test('explicit topic searches respect selected country via complete headline geo
  assert.deepEqual(links(),[]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('exact plural and definite category labels work across six countries without extra requests',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const topics=entries.map(([,name],i)=>item('topic-'+(1900+i).toString(16),'مؤشرات الأسواق '+name,'','topic'));
+ const weekly=entries.map(([code,name])=>item(code+'-week-2026-11-26','مؤشرات الأسواق '+name,name,'weekly'));
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق '+name,name));
+ const mixed=item('eg-search-2026-11-25','ملفات الموضوعات والحصائل الأسبوعية في مصر','مصر');
+ const {nodes,requests}=setup([page(1,[...topics,...weekly,...rows,mixed],false)]);
+ await flush();
+ const search=(query,kind,expected)=>{
+  nodes.query.value=query;nodes.typeSelect.value=kind;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const label of ['ملفات الموضوعات','ملفات المواضيع','ملفات موضوعات','ملفات مواضيع','ملف الموضوع']){
+  search(label,'',topics);
+  for(const [i,[,name]] of entries.entries())search(label+'، '+name+' الأسواق','',[topics[i]]);
+ }
+ for(const label of ['حصائل أسبوعية','الحصائل الأسبوعية','الحصيلة الأسبوعية']){
+  search(label,'',weekly);
+  for(const [i,[,name]] of entries.entries())search(label+' - '+name+' الأسواق','',[weekly[i]]);
+ }
+ search('ملفات، الموضوعات مصر','',[topics[1]]);
+ search('ملفات الموضوعات والحصائل الأسبوعية','search',[mixed]);
+ search('ملفات الموضوعاتية','',[]);
+ search('الأسواق','',[...topics,...weekly,...rows]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

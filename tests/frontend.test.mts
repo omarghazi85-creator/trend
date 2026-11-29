@@ -846,3 +846,18 @@ test('punctuated Arabic archive date expressions retain the six original country
  assert.deepEqual(nodes.results.children.map(n=>n.href),[titleRow.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('Arabic day-month punctuation preserves the original six country detail links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>['2026-11-26','2026-11-27'].map(day=>item(code+'-search-'+day,'مؤشرات الأسواق',name)));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,name]] of entries.entries())for(const date of ['26، نوفمبر 2026','٢٦،تشرين الثاني،٢٠٢٦','26, نونبر, 2026','۲۶,نوفمبر ۲۰۲۶']){
+  nodes.query.value=name+' بتاريخ '+date;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i*2].link],nodes.query.value);
+ }
+ for(const date of ['31، نوفمبر 2026','26، نوفمبر 2025','126، نوفمبر 2026']){
+  nodes.query.value=date;nodes.searchBtn.dispatch('click');assert.equal(nodes.results.children.length,0,date);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

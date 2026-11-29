@@ -93,7 +93,9 @@ const officialCountryNames=[
 // complete country phrases in the query, never titles or archive URLs.
 const attachedCountryNames=COUNTRY_NAMES.map(countryName=>{
  const name=normalizeArabic(countryName);
- const forms=attachedForms(name);
+ // Apply attached Arabic prefixes to alternate spellings as well as canonical names.
+ const aliases=[...(countryAliases.get(countryName)||[])].filter(alias=>/^\p{Script=Arabic}/u.test(alias));
+ const forms=[name,...aliases].flatMap(attachedForms);
  const phrase=forms.map(form=>form.split(/\s+/u).join('[\\s\\p{P}]+')).join('|');
  return [new RegExp('(?<![\\p{L}\\p{N}])(?:'+phrase+')(?![\\p{L}\\p{N}])','gu'),name];
 });

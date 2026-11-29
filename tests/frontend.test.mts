@@ -765,3 +765,24 @@ test('attached Arabic conjunctions and official country labels preserve six-coun
  assert.equal(nodes.results.children.length,0);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+test('attached Arabic alternate country spellings preserve original archive destinations',async()=>{
+ const entries=[['so','الصومال',['صوماليا','سوماليا']],['dj','جيبوتي',['جیبوتی','دجيبوتي']],['km','جزر القمر',['جزرالقمر']],['sy','سوريا',['سورية']],['sa','السعودية',[]],['eg','مصر',[]],['sd','السودان',[]]];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,,aliases]] of entries.entries())for(const alias of aliases){
+  for(const form of ['و'+alias,'ب'+alias,'ل'+alias,'وب'+alias,'ول'+alias])
+   for(const query of [form,'مؤشرات الأسواق '+form,form+' في 26/11/2026']){
+    nodes.query.value=query;nodes.searchBtn.dispatch('click');
+    assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+   }
+ }
+ for(const query of ['بصوماليانا','ودجيبوتيين','وبجزرالقمري','ولسوريةنا']){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');assert.equal(nodes.results.children.length,0,query);
+ }
+ nodes.query.value='وبصوماليا';nodes.countrySelect.value='مصر';nodes.countrySelect.dispatch('change');
+ assert.equal(nodes.results.children.length,0);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

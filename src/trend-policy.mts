@@ -209,7 +209,7 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  }
  // A source can be embedded in responsive-image candidates, lazy-loading
  // attributes, a poster, or inline CSS without appearing in href/src.
- const attributes=/(?:^|[\s</])(href|src|srcset|data-srcset|imagesrcset|data-lazy-srcset|data-original-srcset|poster|data-poster|data-src|data-lazy-src|data-original|data-original-src|data-href|data-lazy-href|data-url|data-link|xlink:href|action|formaction|background|cite|longdesc|style)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
+ const attributes=/(?:^|[\s</])(href|src|srcset|data-srcset|imagesrcset|data-lazy-srcset|data-original-srcset|poster|data-poster|data-src|data-lazy-src|data-original|data-original-src|data-href|data-lazy-href|data-url|data-link|data-bg|data-background|data-background-image|data-lazy-background|ping|attributionsrc|xlink:href|action|formaction|background|cite|longdesc|style)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
  const normalizeDestination=(value:string):string=>value.normalize('NFKC')
    .replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'')
    .toLowerCase();
@@ -221,7 +221,12 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
    // Each candidate is a separate URL; checking only the start of the whole
    // attribute misses an unsafe second candidate after a legitimate first.
    if(value.split(',').some(unsafe))return true;
-  }else if(name==='style'){
+  }else if(name==='ping'||name==='attributionsrc'){
+   // HTML URL lists can contain a second destination after a safe first one.
+   if(value.split(/[\t\n\f\r ]+/u).some(unsafe))return true;
+  }else if(name==='style'||name==='data-bg'||name==='data-background'||name==='data-background-image'||name==='data-lazy-background'){
+   // Lazy background values can be either bare URLs or CSS url() expressions.
+   if(unsafe(value))return true;
    // CSS url() can carry an executable scheme hidden behind safe headlines.
    const css=normalizeDestination(value);
    if(/url\((?:"|')?(?:javascript|vbscript|data|file|blob):/u.test(css))return true;

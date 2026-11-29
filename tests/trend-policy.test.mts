@@ -821,3 +821,26 @@ test('lazy media and responsive preload destinations are screened before archive
   assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true,country);
  }
 });
+
+test('lazy background and multi-destination HTML attributes are screened',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const background=['data-bg','data-background','data-background-image','data-lazy-background'];
+ const list=['ping','attributionsrc'];
+ const schemes=['javascript:void(0)','java&#115;cript:void(0)','data:image/svg+xml,example','blob:https://news.example.com/media'];
+ for(const country of countries){
+  const label='حصيلة '+country;
+  for(const field of background){
+   for(const scheme of schemes){
+    assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="'+scheme+'">خبر</div>'),false,country+' '+field+' '+scheme);
+    assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="url('+scheme+')">خبر</div>'),false,country+' '+field+' CSS '+scheme);
+   }
+   assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="https://news.example.com/photo.jpg">خبر</div>'),true);
+   assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="url(https://news.example.com/photo.jpg)">خبر</div>'),true);
+  }
+  for(const field of list){
+   for(const scheme of schemes)assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26" '+field+'="https://news.example.com/a '+scheme+'">التفاصيل</a>'),false,country+' '+field+' '+scheme);
+   assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26" '+field+'="https://news.example.com/a https://news.example.com/b">التفاصيل</a>'),true);
+  }
+  assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true);
+ }
+});

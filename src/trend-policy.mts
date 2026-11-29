@@ -201,6 +201,9 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // Stylesheet elements can fetch remote resources and change visible content
  // after admission; allow screened inline style attributes, not active stylesheets.
  if(/<\s*\/?\s*(?:style|link)(?=[\s/>])/iu.test(inspected))return true;
+ // Embedded browsing contexts display an unscreened document even with HTTPS.
+ // Retain ordinary links to the original source, not nested active documents.
+ if(/<\s*\/?\s*(?:iframe|frame|frameset|fencedframe|portal)(?=[\s/>])/iu.test(inspected))return true;
  // Browsers accept <svg/onload=...> and <img/src=...> as attributes.
  // Do not let oversized tags skip the bounded event-handler scanner.
  if(/<\s*[a-z][^<>]{4097}/iu.test(inspected))return true;

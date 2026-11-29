@@ -916,3 +916,32 @@ test('active stylesheets cannot enter observation text fields after headline scr
   }
  }
 });
+
+
+test('external observation text cannot embed an unscreened browsing context',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const fields=['description','excerpt','summary','caption','content','subtitle','body','text'];
+ const blocked=[
+  '<iframe src="https://news.example.com/item"></iframe>',
+  '<IFRAME/src=https://news.example.com/item>',
+  '<frame src="https://news.example.com/item">',
+  '<frameset><frame src="https://news.example.com/item"></frameset>',
+  '<fencedframe src="https://news.example.com/item"></fencedframe>',
+  '<portal src="https://news.example.com/item"></portal>',
+  '&lt;iframe src="https://news.example.com/item"&gt;&lt;/iframe&gt;',
+  '%3Ciframe%20src%3Dhttps%3A%2F%2Fnews.example.com%2Fitem%3E'
+ ];
+ const retained=[
+  '<a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>',
+  '<a href="https://news.example.com/item">المصدر</a>',
+  '<video src="https://news.example.com/clip.mp4"></video>',
+  '<img src="https://news.example.com/photo.jpg">',
+  '<b>خبر</b>',
+  'تقرير عن iframe و frameset'
+ ];
+ for(const country of countries)for(const field of fields){
+  const title='حصيلة '+country;
+  for(const markup of blocked)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,0,country+' '+field+' '+markup);
+  for(const markup of retained)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,1,country+' '+field+' '+markup);
+ }
+});

@@ -888,3 +888,25 @@ test('complete country searches use validated geography rather than overlapping 
  assert.equal(nodes.results.children.length,0);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('topic and multi-country searches reject partial country words without changing detail links',async()=>{
+ const sa=item('sa-search-2026-11-26','مؤشرات مصرف محلي','السعودية');
+ const valid=item('topic-ab12','مؤشرات الأسواق في مصر والسعودية','','topic');
+ const invalid=item('topic-ab13','مؤشرات مصرف محلي في السعودية','','topic');
+ const other=item('topic-ab14','مؤشرات جزر القمر وجيبوتي','','topic');
+ const otherInvalid=item('topic-ab15','مؤشرات جزر القمرية وجيبوتي','','topic');
+ const {nodes,requests}=setup([page(1,[sa,valid,invalid,other,otherInvalid],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);
+ };
+ search('مصر السعودية',[valid.link]);
+ search('جزر القمر جيبوتي',[other.link]);
+ nodes.typeSelect.value='topic';nodes.typeSelect.dispatch('change');
+ search('مصر',[valid.link]);
+ search('جزر القمر',[other.link]);
+ search('مصرف',[invalid.link]);
+ search('القمرية',[otherInvalid.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

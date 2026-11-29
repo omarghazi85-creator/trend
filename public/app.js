@@ -69,6 +69,15 @@ const countryAliases=new Map([
 ].map(([name,aliases])=>[name,new Set(aliases.map(normalizeArabic))]));
 // Official names are recognized only as complete phrases, never as generic
 // aliases such as "republic", "union" or "جمهورية". Search-only normalization.
+function attachedForms(name){
+ const prefixes=['ب'+name,'ل'+(name.startsWith('ال')?name.slice(1):name)];
+ return ['و'+name,...prefixes,...prefixes.map(form=>'و'+form)];
+}
+function officialPhrase(alias){
+ const name=normalizeArabic(alias);
+ const forms=/^\p{Script=Arabic}/u.test(name)?[name,...attachedForms(name)]:[name];
+ return forms.map(form=>form.split(/[\s\p{P}]+/u).join('[\\s\\p{P}]+')).join('|');
+}
 const officialCountryNames=[
  ["السعودية",["Kingdom of Saudi Arabia","Royaume d’Arabie saoudite","المملكة العربية السعودية","Saudi Arabia","Arabie saoudite"]],
  ["مصر",["Arab Republic of Egypt","République arabe d’Égypte","جمهورية مصر العربية"]],
@@ -77,15 +86,14 @@ const officialCountryNames=[
  ["جيبوتي",["Republic of Djibouti","République de Djibouti","جمهورية جيبوتي"]],
  ["جزر القمر",["Union of the Comoros","Union des Comores","اتحاد جزر القمر"]]
 ].flatMap(([name,aliases])=>aliases.map(alias=>[
- new RegExp('(?<![\\p{L}\\p{N}])'+normalizeArabic(alias).split(/[\s\p{P}]+/u).join('[\\s\\p{P}]+')+'(?![\\p{L}\\p{N}])','gu'),
+ new RegExp('(?<![\\p{L}\\p{N}])(?:'+officialPhrase(alias)+')(?![\\p{L}\\p{N}])','gu'),
  normalizeArabic(name)
 ]));
 // Arabic attaches common prepositions to country names. Normalize only
 // complete country phrases in the query, never titles or archive URLs.
 const attachedCountryNames=COUNTRY_NAMES.map(countryName=>{
  const name=normalizeArabic(countryName);
- const prefixes=['ب'+name,'ل'+(name.startsWith('ال')?name.slice(1):name)];
- const forms=[...prefixes,...prefixes.map(form=>'و'+form)];
+ const forms=attachedForms(name);
  const phrase=forms.map(form=>form.split(/\s+/u).join('[\\s\\p{P}]+')).join('|');
  return [new RegExp('(?<![\\p{L}\\p{N}])(?:'+phrase+')(?![\\p{L}\\p{N}])','gu'),name];
 });

@@ -151,7 +151,10 @@ function render(){
  const phrase=' '+searchTerms.join(' ')+' ';
  const namedCountries=COUNTRY_NAMES.filter(name=>
   [normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>phrase.includes(' '+alias+' ')));
- const queryCountry=namedCountries.length===1&&typeSelect.value!=='topic'?namedCountries[0]:'';
+ // An explicit topic category in the query must work like the topic selector,
+ // even while the selector remains on all archive types.
+ const topicQuery=typeSelect.value==='topic'||(!typeSelect.value&&namedCountries.length>0&&phrase.includes(' '+normalizeArabic(kindLabels.topic)+' '));
+ const queryCountry=namedCountries.length===1&&!topicQuery?namedCountries[0]:'';
  // Geography is checked against metadata or complete headline labels.
  // Remove only recognized whole country phrases from remaining free-text terms.
  // This permits Arabic queries against English/French titles and vice versa.
@@ -164,6 +167,7 @@ function render(){
  }
  const residualTerms=residual.trim().split(/\s+/u).filter(Boolean);
  const selected=allItems.filter(item=>{
+  if(topicQuery&&item.kind!=='topic')return false;
   if(queryCountry&&item.country!==queryCountry)return false;
   // Topic files and multi-country queries may mention countries in headlines.
   // Require complete country phrases there too, not substrings of other words.

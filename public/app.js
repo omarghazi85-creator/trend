@@ -141,6 +141,14 @@ function render(){
  const queryCountry=namedCountries.length===1&&typeSelect.value!=='topic'?namedCountries[0]:'';
  const selected=allItems.filter(item=>{
   if(queryCountry&&item.country!==queryCountry)return false;
+  // Topic files and multi-country queries may mention countries in headlines.
+  // Require complete country phrases there too, not substrings of other words.
+  if(!queryCountry&&namedCountries.length){
+   const titlePhrase=' '+[...officialCountryNames,...attachedCountryNames].reduce((value,[pattern,name])=>value.replace(pattern,name),normalizeArabic(item.title))
+    .replace(/[\s\p{P}]+/gu,' ').trim()+' ';
+   if(namedCountries.some(name=>item.country!==name&&
+    ![normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>titlePhrase.includes(' '+alias+' '))))return false;
+  }
   if((country&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
   const title=normalizeArabic(item.title),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');

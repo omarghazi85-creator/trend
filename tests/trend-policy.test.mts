@@ -801,3 +801,23 @@ test('literal percent encoded in source links remains valid without weakening ne
   }
  }
 });
+
+test('lazy media and responsive preload destinations are screened before archive admission',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const scalar=['data-lazy-src','data-original','data-original-src','data-poster','data-lazy-href','data-url','data-link','background','cite','longdesc'];
+ const sets=['imagesrcset','data-lazy-srcset','data-original-srcset'];
+ for(const country of countries){
+  const label='حصيلة '+country;
+  for(const field of scalar){
+   for(const scheme of ['javascript:void(0)','java&#115;cript:void(0)','data:image/svg+xml,example','blob:https://news.example.com/media']){
+    assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="'+scheme+'">'),false,country+' '+field+' '+scheme);
+   }
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/photo.jpg">'),true,country+' '+field);
+  }
+  for(const field of sets){
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/a.jpg 1x, java%73cript:void(0) 2x">'),false,country+' '+field);
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/a.jpg 1x, https://news.example.com/b.jpg 2x">'),true,country+' '+field);
+  }
+  assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true,country);
+ }
+});

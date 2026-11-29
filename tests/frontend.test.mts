@@ -1088,3 +1088,31 @@ test('ambiguous category searches do not silently prioritize topic files',async(
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('explicit topic searches respect selected country via complete headline geography',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia','السعوديةون'],['eg','مصر','Egypt','مصرف'],['sd','السودان','Soudan','السوداني'],['so','الصومال','Somalia','الصومالي'],['dj','جيبوتي','Djibouti','جيبوتيين'],['km','جزر القمر','Comores','جزر القمرية']];
+ const topics=entries.map(([,name,alias],i)=>item('topic-'+(1700+i).toString(16),'مؤشرات الأسواق '+alias,'','topic'));
+ const falseTopics=entries.map(([,name,alias,partial],i)=>item('topic-'+(1800+i).toString(16),'مؤشرات الأسواق '+partial,'','topic'));
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const joint=item('topic-fedc','مؤشرات الأسواق في مصر والسعودية','','topic');
+ const {nodes,requests}=setup([page(1,[...topics,...falseTopics,...rows,joint],false)]);
+ await flush();
+ const links=()=>nodes.results.children.map(n=>n.href);
+ for(const [i,[,name]] of entries.entries()){
+  const expected=[topics[i].link,...(i<2?[joint.link]:[])];
+  nodes.typeSelect.value='topic';nodes.query.value='مؤشرات الأسواق';
+  nodes.countrySelect.value=name;nodes.countrySelect.dispatch('change');
+  assert.deepEqual(links(),expected,name);
+  nodes.typeSelect.value='';nodes.query.value='ملف موضوع مؤشرات الأسواق';
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(links(),expected,name);
+  nodes.query.value='';nodes.searchBtn.dispatch('click');
+  assert.deepEqual(links(),[rows[i].link],name);
+ }
+ nodes.typeSelect.value='topic';nodes.query.value='مصر';
+ nodes.countrySelect.value='السعودية';nodes.countrySelect.dispatch('change');
+ assert.deepEqual(links(),[joint.link]);
+ nodes.countrySelect.value='جيبوتي';nodes.countrySelect.dispatch('change');
+ assert.deepEqual(links(),[]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

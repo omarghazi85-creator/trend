@@ -1035,3 +1035,27 @@ test('explicit topic category searches without a country exclude other archive k
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('complete archive category labels select the intended kind even when other headlines contain them',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const labels={search:'كلمات البحث',music:'الأغاني الأكثر تشغيلًا',weekly:'حصيلة أسبوعية'};
+ const title='مؤشرات الأسواق '+Object.values(labels).join(' ');
+ const rows=entries.flatMap(([code,name])=>Object.keys(labels).map(kind=>
+  item(code+'-'+(kind==='weekly'?'week':kind)+'-2026-11-26',title,name,kind)));
+ const topic=item('topic-a123',title,'','topic');
+ const {nodes,requests}=setup([page(1,[...rows,topic],false)]);
+ await flush();
+ const search=(query,kind,expected)=>{nodes.query.value=query;nodes.typeSelect.value=kind;nodes.searchBtn.dispatch('click');assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);};
+ for(const [kind,label] of Object.entries(labels)){
+  search(label,'',rows.filter(row=>row.kind===kind));
+  for(const [,name] of entries){
+   const expected=rows.filter(row=>row.country===name&&row.kind===kind);
+   search(label+'، '+name,'',expected);
+   search(name+' - '+label+' الأسواق','',expected);
+  }
+ }
+ search('الأسواق','',[...rows,topic]);
+ search('حصيلة أسبوعية','search',rows.filter(row=>row.kind==='search'));
+ search('كلمات البحث','weekly',rows.filter(row=>row.kind==='weekly'));
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

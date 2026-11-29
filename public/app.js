@@ -151,13 +151,12 @@ function render(){
  const phrase=' '+searchTerms.join(' ')+' ';
  const namedCountries=COUNTRY_NAMES.filter(name=>
   [normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>phrase.includes(' '+alias+' ')));
- // An explicit topic category in the query (even without a country) must work like the topic selector,
- // even while the selector remains on all archive types.
- const topicQuery=typeSelect.value==='topic'||(!typeSelect.value&&phrase.includes(' '+normalizeArabic(kindLabels.topic)+' '));
- // A complete category label is a type constraint, not merely headline text.
- // Keep the explicit selector authoritative and ambiguous multi-label queries unchanged.
+ // A single complete category label is a type constraint, not merely headline text.
+ // Keep the explicit selector authoritative and ambiguous multi-label queries as free text.
  const explicitKinds=Object.keys(kindLabels).filter(kind=>phrase.includes(' '+normalizeArabic(kindLabels[kind])+' '));
  const inferredKind=!typeSelect.value&&explicitKinds.length===1?explicitKinds[0]:'';
+ // Topic files use headline geography only when that category is selected or unambiguously inferred.
+ const topicQuery=typeSelect.value==='topic'||inferredKind==='topic';
  const queryCountry=namedCountries.length===1&&!topicQuery?namedCountries[0]:'';
  // Geography is checked against metadata or complete headline labels.
  // Remove only recognized whole country phrases from remaining free-text terms.

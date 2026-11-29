@@ -228,8 +228,17 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
    // Lazy background values can be either bare URLs or CSS url() expressions.
    if(unsafe(value))return true;
    // CSS url() can carry an executable scheme hidden behind safe headlines.
-   const css=normalizeDestination(value);
+   const css=normalizeDestination(value.replace(/\/\*[\s\S]*?\*\//gu,''));
    if(/url\((?:"|')?(?:javascript|vbscript|data|file|blob):/u.test(css))return true;
+   // CSS image-set() also accepts quoted URLs without url(). Track function
+   // nesting so unrelated content strings and nested type() labels stay inert.
+   const imageSets:boolean[]=[];
+   for(const token of css.matchAll(/"[^"]*"|'[^']*'|(?:[a-z_-][a-z0-9_-]*)?\(|\)/gu)){
+    const part=token[0];
+    if(part.endsWith('('))imageSets.push(/^(?:-webkit-)?image-set\($/u.test(part));
+    else if(part===')')imageSets.pop();
+    else if(imageSets.at(-1)&&unsafe(part.slice(1,-1)))return true;
+   }
   }else if(unsafe(value))return true;
  }
  return false;

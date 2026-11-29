@@ -151,9 +151,9 @@ function render(){
  const phrase=' '+searchTerms.join(' ')+' ';
  const namedCountries=COUNTRY_NAMES.filter(name=>
   [normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>phrase.includes(' '+alias+' ')));
- // An explicit topic category in the query must work like the topic selector,
+ // An explicit topic category in the query (even without a country) must work like the topic selector,
  // even while the selector remains on all archive types.
- const topicQuery=typeSelect.value==='topic'||(!typeSelect.value&&namedCountries.length>0&&phrase.includes(' '+normalizeArabic(kindLabels.topic)+' '));
+ const topicQuery=typeSelect.value==='topic'||(!typeSelect.value&&phrase.includes(' '+normalizeArabic(kindLabels.topic)+' '));
  const queryCountry=namedCountries.length===1&&!topicQuery?namedCountries[0]:'';
  // Geography is checked against metadata or complete headline labels.
  // Remove only recognized whole country phrases from remaining free-text terms.

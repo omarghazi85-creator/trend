@@ -885,3 +885,19 @@ test('CSS quoted URL line continuations cannot conceal excluded schemes',()=>{
   assert.equal(isEditorialTrendAllowed('حصيلة '+country+" <div "+field+"='background-image:"+safe+"'>خبر</div>"),true);
  }
 });
+
+
+test('SVG active attribute mutation cannot replace a screened source destination',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ for(const country of countries){
+  for(const tag of ['animate','set','ANIMATE','SET'])for(const name of ['href','xlink:href','src'])for(const attr of ['to','values']){
+   const markup='حصيلة '+country+' <svg><a href="https://news.example.com/item"><'+tag+' attributeName="'+name+'" '+attr+'="javascript:void(0)" /></a></svg>';
+   assert.equal(isEditorialTrendAllowed(markup),false,markup);
+  }
+  for(const markup of [
+   'حصيلة '+country+' <svg><path d="M0 0 L10 10"/></svg>',
+   'حصيلة '+country+' <svg><a href="https://news.example.com/item"><text>مصدر</text></a></svg>',
+   'حصيلة '+country+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'
+  ])assert.equal(isEditorialTrendAllowed(markup),true,markup);
+ }
+});

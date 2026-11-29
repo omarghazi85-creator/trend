@@ -195,6 +195,9 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // conceals an event handler, srcdoc document, or active-content element.
  // Inspect only markup tags: ordinary text such as "onload=ready" is allowed.
  if(/<\s*\/?\s*(?:script|object|embed|base|meta)\b/iu.test(inspected))return true;
+ // SVG SMIL can mutate a previously safe href after the markup is admitted.
+ // Reject the active mutation elements; static SVG paths and links stay valid.
+ if(/<\s*\/?\s*(?:animate|set)(?=[\s/>])/iu.test(inspected))return true;
  // Browsers accept <svg/onload=...> and <img/src=...> as attributes.
  // Do not let oversized tags skip the bounded event-handler scanner.
  if(/<\s*[a-z][^<>]{4097}/iu.test(inspected))return true;

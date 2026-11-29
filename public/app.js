@@ -128,11 +128,23 @@ const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})[\\s,،]+('+[...
 function normalizeNamedDates(query){
  return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+arabicMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'));
 }
+// Search-only aliases for the archive's exact category labels, including
+// common plural and definite forms. Do not change headings or permalinks.
+const categoryAliases=[
+ ['topic',['ملفات الموضوعات','ملفات المواضيع','ملفات موضوعات','ملفات مواضيع','ملف الموضوع']],
+ ['weekly',['حصائل أسبوعية','الحصائل الأسبوعية','الحصيلة الأسبوعية']]
+].flatMap(([kind,aliases])=>aliases.map(alias=>[
+ new RegExp('(?<![\\p{L}\\p{N}])و?'+normalizeArabic(alias).split(/\s+/u).join('[\\s\\p{P}]+')+'(?![\\p{L}\\p{N}])','gu'),
+ normalizeArabic(kindLabels[kind])
+]));
+function normalizeCategoryPhrases(value){
+ return categoryAliases.reduce((text,[pattern,label])=>text.replace(pattern,label),value);
+}
 function render(){
  resultBox.replaceChildren();
  if(!loaded)return;
  if(currentPage===0&&loadError){statusBox.textContent=loadError;return;}
- const normalizedQuery=[...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeNamedDates(normalizeArabic(queryInput.value)));
+ const normalizedQuery=normalizeCategoryPhrases([...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeNamedDates(normalizeArabic(queryInput.value))));
  // A full ISO-style date refers to the archive day, not arbitrary title fragments.
  // Accept year-first or unambiguous day-first dates in Arabic, Persian or Latin digits.
  // Slash, hyphen or dot separators are search-only; preserve original links.
@@ -183,7 +195,7 @@ function render(){
     ![normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>titlePhrase.includes(' '+alias+' '))))return false;
   }
   if((country&&!topicQuery&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
-  const title=normalizeArabic(item.title),name=normalizeArabic(item.country);
+  const title=normalizeCategoryPhrases(normalizeArabic(item.title)),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');
   return residualTerms.every(term=>title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
  });

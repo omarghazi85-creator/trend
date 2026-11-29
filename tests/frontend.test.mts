@@ -1059,3 +1059,32 @@ test('complete archive category labels select the intended kind even when other 
  search('كلمات البحث','weekly',rows.filter(row=>row.kind==='weekly'));
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('ambiguous category searches do not silently prioritize topic files',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const labels=['ملف موضوع','كلمات البحث','حصيلة أسبوعية'];
+ const title='مؤشرات الأسواق '+labels.join(' ');
+ const rows=entries.flatMap(([code,name])=>[
+  item(code+'-search-2026-11-26',title+' '+name,name),
+  item(code+'-week-2026-11-26',title+' '+name,name,'weekly')
+ ]);
+ const topics=entries.map(([,name],i)=>item('topic-'+(1500+i).toString(16),title+' '+name,'','topic'));
+ const {nodes,requests}=setup([page(1,[...rows,...topics],false)]);
+ await flush();
+ const search=(query,kind,expected)=>{nodes.query.value=query;nodes.typeSelect.value=kind;nodes.searchBtn.dispatch('click');assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);};
+ search(labels[0]+'، '+labels[1],'',[...rows,...topics]);
+ search(labels[1]+' - '+labels[0],'',[...rows,...topics]);
+ search(labels.join(' '),'',[...rows,...topics]);
+ search(labels[0],'',topics);
+ search(labels[1],'',rows.filter(row=>row.kind==='search'));
+ search(labels[2],'',rows.filter(row=>row.kind==='weekly'));
+ for(const [i,[,name]] of entries.entries()){
+  const local=rows.filter(row=>row.country===name);
+  search(name+' '+labels[0]+' '+labels[1],'',local);
+  search(name+' '+labels[0]+' '+labels[2],'',local);
+  search(name+' '+labels[0]+' '+labels[1],'search',local.filter(row=>row.kind==='search'));
+  search(name+' '+labels[0]+' '+labels[1],'topic',[topics[i]]);
+  search(name+' '+labels[0],'',[topics[i]]);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

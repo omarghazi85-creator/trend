@@ -99,11 +99,24 @@ const attachedCountryNames=COUNTRY_NAMES.map(countryName=>{
  const phrase=forms.map(form=>form.split(/\s+/u).join('[\\s\\p{P}]+')).join('|');
  return [new RegExp('(?<![\\p{L}\\p{N}])(?:'+phrase+')(?![\\p{L}\\p{N}])','gu'),name];
 });
+// Gregorian month names used across Arab countries, including regional spellings.
+// Convert only complete day/month/year expressions, never standalone month words.
+const arabicMonthNumbers=new Map([
+ ['يناير','كانون الثاني','جانفي'],['فبراير','شباط','فيفري'],['مارس','اذار'],
+ ['ابريل','نيسان','افريل'],['مايو','ايار','ماي'],['يونيو','حزيران','جوان'],
+ ['يوليو','تموز','جويلية','يوليوز'],['اغسطس','اب','اوت','غشت'],
+ ['سبتمبر','ايلول','شتنبر'],['اكتوبر','تشرين الاول'],
+ ['نوفمبر','تشرين الثاني','نونبر'],['ديسمبر','كانون الاول','دجنبر']
+].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
+const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+('+[...arabicMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')\\s+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+function normalizeNamedDates(query){
+ return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+arabicMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'));
+}
 function render(){
  resultBox.replaceChildren();
  if(!loaded)return;
  if(currentPage===0&&loadError){statusBox.textContent=loadError;return;}
- const normalizedQuery=[...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeArabic(queryInput.value))
+ const normalizedQuery=[...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeNamedDates(normalizeArabic(queryInput.value)))
   // Recognize complete multiword UAE names without treating generic words
   // such as "arab" or "united" as country aliases by themselves.
   .replace(/\bunited[\s\p{P}]+arab[\s\p{P}]+emirates\b|\bemirats[\s\p{P}]+arabes[\s\p{P}]+unis\b/gu,'uae');

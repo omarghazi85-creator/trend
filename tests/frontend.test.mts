@@ -861,3 +861,30 @@ test('Arabic day-month punctuation preserves the original six country detail lin
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('complete country searches use validated geography rather than overlapping headline words',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia'],['eg','مصر','Egypt'],['sd','السودان','Soudan'],['so','الصومال','Somalia'],['dj','جيبوتي','Djibouti'],['km','جزر القمر','Comores']];
+ const rows=entries.map(([code,name],i)=>item(code+'-search-2026-11-26','مؤشرات الأسواق في '+entries[(i+1)%entries.length][1]+' '+entries[(i+1)%entries.length][2],name));
+ const bank=item('sd-week-2026-11-26','مصرف محلي ومؤشرات الأسواق','السودان','weekly');
+ const topic=item('topic-ab12','مؤشرات الأسواق في مصر والسعودية','','topic');
+ const {nodes,requests}=setup([page(1,[...rows,bank,topic],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);
+ };
+ for(const [i,[,name,alias]] of entries.entries()){
+  for(const query of [name,alias,name+' مؤشرات الأسواق',alias+' 26/11/2026','مؤشرات الأسواق في '+name]){
+   const expected=[rows[i].link];
+   if(name==='السودان')expected.push(bank.link);
+   search(query,expected);
+  }
+ }
+ search('مصرف',[bank.link]);
+ search('مصر السعودية',[rows[0].link,topic.link]);
+ nodes.query.value='مصر';nodes.typeSelect.value='topic';nodes.typeSelect.dispatch('change');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[topic.link]);
+ nodes.typeSelect.value='';nodes.countrySelect.value='السودان';nodes.countrySelect.dispatch('change');
+ assert.equal(nodes.results.children.length,0);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

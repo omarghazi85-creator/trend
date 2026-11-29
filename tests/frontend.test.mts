@@ -786,3 +786,33 @@ test('attached Arabic alternate country spellings preserve original archive dest
  assert.equal(nodes.results.children.length,0);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('Arabic Gregorian month names search archive dates without changing six-country links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>['2026-11-26','2026-11-27'].map(day=>item(code+'-search-'+day,'مؤشرات الأسواق',name)));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[,name]] of entries.entries())for(const month of ['نوفمبر','تشرين الثاني','نونبر','تشرين   الثاني'])
+  for(const date of ['26 '+month+' 2026','٢٦ '+month+' ٢٠٢٦','۲۶ '+month+' ۲۰۲۶']){
+   nodes.query.value='مؤشرات الأسواق '+name+' في '+date;nodes.searchBtn.dispatch('click');
+   assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i*2].link],nodes.query.value);
+  }
+ for(const query of ['31 نوفمبر 2026','26 نوفمبر 2025','26 نوفمبر 2026 و27 نوفمبر 2026','126 نوفمبر 2026','26 نوفمبر 20260']){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');assert.equal(nodes.results.children.length,0,query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});
+test('regional month names cover all twelve Gregorian months without interpreting standalone month words as dates',async()=>{
+ const months=['جانفي','فيفري','آذار','أفريل','ماي','جوان','يوليوز','غشت','شتنبر','تشرين الأول','نونبر','دجنبر'];
+ const rows=months.map((_,i)=>item('eg-search-2026-'+String(i+1).padStart(2,'0')+'-05','مؤشرات الأسواق','مصر'));
+ const titleRow=item('eg-search-2026-03-06','فعاليات نوفمبر','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,titleRow],false)]);
+ await flush();
+ for(const [i,month] of months.entries()){
+  nodes.query.value='5 '+month+' 2026';nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],month);
+ }
+ nodes.query.value='نوفمبر';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[titleRow.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

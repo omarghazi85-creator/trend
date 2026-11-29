@@ -937,3 +937,49 @@ test('complete geographic aliases match topic headlines across languages without
  search('Egyptian',[wrong.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+test('short official country names resolve to original detail links across six countries',async()=>{
+ const entries=[['sa','السعودية','المملكة السعودية'],['eg','مصر','جمهورية مصر'],['sd','السودان','Republic of Sudan'],['so','الصومال','Republic of Somalia'],['dj','جيبوتي','جمهورية دجيبوتي'],['km','جزر القمر','Union of Comoros']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const topics=entries.map(([,name,alias],i)=>item('topic-'+(100+i).toString(16),'مؤشرات '+alias+' الأسواق','','topic'));
+ const {nodes,requests}=setup([page(1,[...rows,...topics],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);
+ };
+ for(const [i,[,name,alias]] of entries.entries()){
+  search(alias,[rows[i].link]);
+  search(alias+' الأسواق 26/11/2026',[rows[i].link]);
+ }
+ nodes.typeSelect.value='topic';
+ for(const [i,[,name,alias]] of entries.entries()){
+  search(name,[topics[i].link]);
+  search(alias,[topics[i].link]);
+ }
+ search('جمهورية',[topics[1].link,topics[4].link]);
+ search('Republic',[topics[2].link,topics[3].link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});
+
+test('full UAE names match both query and topic headline without changing URLs',async()=>{
+ const uae=item('ae-search-2026-11-26','مؤشرات الأسواق','الإمارات');
+ const egypt=item('eg-search-2026-11-26','مؤشرات الأسواق','مصر');
+ const combined=item('topic-ac12','مؤشرات Egypt و United Arab Emirates','','topic');
+ const french=item('topic-ac13','مؤشرات Émirats arabes unis','','topic');
+ const arabic=item('topic-ac14','مؤشرات الإمارات العربية المتحدة','','topic');
+ const unrelated=item('topic-ac15','مؤشرات United Arab Markets','','topic');
+ const {nodes,requests}=setup([page(1,[uae,egypt,combined,french,arabic,unrelated],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);
+ };
+ for(const query of ['United Arab Emirates','Émirats arabes unis','الإمارات العربية المتحدة'])search(query,[uae.link]);
+ nodes.typeSelect.value='topic';
+ for(const query of ['الإمارات','United Arab Emirates','Émirats arabes unis','الإمارات العربية المتحدة'])search(query,[combined.link,french.link,arabic.link]);
+ search('مصر الإمارات',[combined.link]);
+ search('United Arab Markets',[unrelated.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

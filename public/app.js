@@ -108,7 +108,7 @@ const arabicMonthNumbers=new Map([
  ['سبتمبر','ايلول','شتنبر'],['اكتوبر','تشرين الاول'],
  ['نوفمبر','تشرين الثاني','نونبر'],['ديسمبر','كانون الاول','دجنبر']
 ].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
-const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+('+[...arabicMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})[\\s,،]+('+[...arabicMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
 function normalizeNamedDates(query){
  return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+arabicMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'));
 }

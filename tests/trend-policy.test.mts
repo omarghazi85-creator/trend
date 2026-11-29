@@ -901,3 +901,18 @@ test('SVG active attribute mutation cannot replace a screened source destination
   ])assert.equal(isEditorialTrendAllowed(markup),true,markup);
  }
 });
+
+
+test('active stylesheets cannot enter observation text fields after headline screening',()=>{
+ const countries=["السعودية","مصر","السودان","الصومال","جيبوتي","جزر القمر"];
+ const fields=["description","excerpt","summary","caption","content","subtitle","body","text"];
+ const blocked=["<style>@import 'https://news.example.com/style.css';</style>","<STYLE>p{display:none}</STYLE>","<link rel=\"stylesheet\" href=\"https://news.example.com/style.css\">","<LINK/rel=stylesheet href=https://news.example.com/style.css>","&lt;style&gt;p{display:none}&lt;/style&gt;","%3Clink%20rel%3Dstylesheet%3E"];
+ const retained=["<b>خبر</b>","<div style=\"color:blue\">خبر</div>","<a href=\"/trend-archive/sa-search-2026-11-26\">التفاصيل</a>","<a href=\"https://news.example.com/item\">المصدر</a>"];
+ for(const country of countries){
+  const title='حصيلة '+country;
+  for(const field of fields){
+   for(const markup of blocked)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,0,markup);
+   for(const markup of retained)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,1,markup);
+  }
+ }
+});

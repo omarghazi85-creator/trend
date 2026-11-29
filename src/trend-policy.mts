@@ -198,6 +198,9 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // SVG SMIL can mutate a previously safe href after the markup is admitted.
  // Reject the active mutation elements; static SVG paths and links stay valid.
  if(/<\s*\/?\s*(?:animate|set)(?=[\s/>])/iu.test(inspected))return true;
+ // Stylesheet elements can fetch remote resources and change visible content
+ // after admission; allow screened inline style attributes, not active stylesheets.
+ if(/<\s*\/?\s*(?:style|link)(?=[\s/>])/iu.test(inspected))return true;
  // Browsers accept <svg/onload=...> and <img/src=...> as attributes.
  // Do not let oversized tags skip the bounded event-handler scanner.
  if(/<\s*[a-z][^<>]{4097}/iu.test(inspected))return true;

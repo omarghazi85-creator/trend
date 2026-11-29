@@ -869,3 +869,19 @@ test('quoted CSS image-set destinations are screened without rejecting safe CSS 
   assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true);
  }
 });
+
+
+test('CSS quoted URL line continuations cannot conceal excluded schemes',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const fields=['style','data-bg','data-background-image','data-lazy-background'];
+ for(const country of countries)for(const field of fields)for(const ending of ['\n','\r','\r\n','\f']){
+  for(const scheme of ['java|script:void(0)','da|ta:image/png;base64,AAAA','fi|le:///tmp/a.png','bl|ob:https://news.example.com/media']){
+   const escaped=scheme.replace('|','\\'+ending);
+   for(const css of ['url("'+escaped+'")','image-set("'+escaped+'" 1x,"https://news.example.com/a.jpg" 2x)','-webkit-image-set("https://news.example.com/a.jpg" 1x,"'+escaped+'" 2x)']){
+    assert.equal(isEditorialTrendAllowed('حصيلة '+country+" <div "+field+"='background-image:"+css+"'>خبر</div>"),false);
+   }
+  }
+  const safe='url("https://news.example.com/pho\\'+ending+'to.jpg")';
+  assert.equal(isEditorialTrendAllowed('حصيلة '+country+" <div "+field+"='background-image:"+safe+"'>خبر</div>"),true);
+ }
+});

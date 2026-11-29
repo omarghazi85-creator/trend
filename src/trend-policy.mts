@@ -155,9 +155,9 @@ const obfuscatedBrandPatterns=['onlyfans','pornhub','xvideos','xnxx','xhamster',
  * entity-escaped markup; strip ASCII whitespace/control inside the scheme as
  * browsers may ignore it. This validates text without fetching any URL.
  */
-/** CSS hexadecimal and single-character escapes must not conceal source schemes. */
+/** CSS escapes, including quoted-string line continuations, must not conceal source schemes. */
 function decodeCssEscapes(raw:string):string {
- return raw.replace(/\\([0-9a-f]{1,6})(?:\r\n|[\t\n\r\f ])?|\\([^\r\n\f])/giu, (_match,hex:string|undefined,plain:string|undefined)=>{
+ return raw.replace(/\\([0-9a-f]{1,6})(?:\r\n|[\t\n\r\f ])?|\\(?:\r\n|[\r\n\f])|\\([^\r\n\f])/giu, (_match,hex:string|undefined,plain:string|undefined)=>{
   if(hex){
    const point=parseInt(hex,16);
    return point>0&&point<=0x10ffff&&(point<0xd800||point>0xdfff)?String.fromCodePoint(point):'\uFFFD';

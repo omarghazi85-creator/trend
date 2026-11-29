@@ -85,7 +85,22 @@ const officialCountryNames=[
  ["الصومال",["Federal Republic of Somalia","République fédérale de Somalie","جمهورية الصومال الفيدرالية","جمهورية الصومال","Republic of Somalia"]],
  ["جيبوتي",["Republic of Djibouti","République de Djibouti","جمهورية جيبوتي","جمهورية دجيبوتي"]],
  ["جزر القمر",["Union of the Comoros","Union of Comoros","Union des Comores","اتحاد جزر القمر","The Comoros"]],
- ["الإمارات",["United Arab Emirates","Émirats arabes unis","الإمارات العربية المتحدة"]]
+ ["الإمارات",["United Arab Emirates","Émirats arabes unis","الإمارات العربية المتحدة"]],
+ ["الكويت",["دولة الكويت","State of Kuwait","État du Koweït"]],
+ ["قطر",["دولة قطر","State of Qatar","État du Qatar"]],
+ ["البحرين",["مملكة البحرين","Kingdom of Bahrain","Royaume de Bahreïn"]],
+ ["عُمان",["سلطنة عمان","Sultanate of Oman","Sultanat d’Oman"]],
+ ["الأردن",["المملكة الأردنية الهاشمية","Hashemite Kingdom of Jordan","Royaume hachémite de Jordanie"]],
+ ["لبنان",["الجمهورية اللبنانية","Lebanese Republic","République libanaise"]],
+ ["العراق",["جمهورية العراق","Republic of Iraq","République d’Irak"]],
+ ["سوريا",["الجمهورية العربية السورية","Syrian Arab Republic","République arabe syrienne"]],
+ ["فلسطين",["دولة فلسطين","State of Palestine","État de Palestine"]],
+ ["اليمن",["الجمهورية اليمنية","Republic of Yemen","République du Yémen"]],
+ ["ليبيا",["دولة ليبيا","State of Libya","État de Libye"]],
+ ["تونس",["الجمهورية التونسية","Tunisian Republic","République tunisienne"]],
+ ["الجزائر",["الجمهورية الجزائرية الديمقراطية الشعبية","People’s Democratic Republic of Algeria","République algérienne démocratique et populaire"]],
+ ["المغرب",["المملكة المغربية","Kingdom of Morocco","Royaume du Maroc"]],
+ ["موريتانيا",["الجمهورية الإسلامية الموريتانية","Islamic Republic of Mauritania","République islamique de Mauritanie"]]
 ].flatMap(([name,aliases])=>aliases.map(alias=>[
  new RegExp('(?<![\\p{L}\\p{N}])(?:'+officialPhrase(alias)+')(?![\\p{L}\\p{N}])','gu'),
  normalizeArabic(name)

@@ -139,6 +139,17 @@ function render(){
  const namedCountries=COUNTRY_NAMES.filter(name=>
   [normalizeArabic(name),...(countryAliases.get(name)||[])].some(alias=>phrase.includes(' '+alias+' ')));
  const queryCountry=namedCountries.length===1&&typeSelect.value!=='topic'?namedCountries[0]:'';
+ // Geography is checked against metadata or complete headline labels.
+ // Remove only recognized whole country phrases from remaining free-text terms.
+ // This permits Arabic queries against English/French titles and vice versa.
+ const matchedLabels=namedCountries.flatMap(name=>[normalizeArabic(name),...(countryAliases.get(name)||[])])
+  .sort((a,b)=>b.length-a.length);
+ let residual=phrase;
+ for(const alias of matchedLabels){
+  const escaped=alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
+  residual=residual.replace(new RegExp('(^| )'+escaped+'(?= |$)','gu'),' ');
+ }
+ const residualTerms=residual.trim().split(/\s+/u).filter(Boolean);
  const selected=allItems.filter(item=>{
   if(queryCountry&&item.country!==queryCountry)return false;
   // Topic files and multi-country queries may mention countries in headlines.
@@ -152,7 +163,7 @@ function render(){
   if((country&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
   const title=normalizeArabic(item.title),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');
-  return searchTerms.every(term=>title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
+  return residualTerms.every(term=>title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
  });
  for(const item of selected)resultBox.append(itemNode(item));
  const resultStatus=selected.length?'عدد الحصائل المطابقة ضمن أحدث البيانات المحمّلة: '+selected.length+'؛ افتح الأرشيف الأصلي لاستعراض المزيد.':'لا توجد نتائج مطابقة ضمن أحدث الحصائل المحمّلة. استخدم الأرشيف الأصلي للبحث الأوسع.';

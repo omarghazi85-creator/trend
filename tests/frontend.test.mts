@@ -997,3 +997,23 @@ test('official names for remaining Arab countries resolve original archive URLs 
  for(const [i,[,name,...aliases]] of entries.entries())for(const query of [name,...aliases])search(query,topics.slice(i*3,i*3+3).map(row=>row.link));
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('explicit topic category and country search works with all types selected',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia'],['eg','مصر','Egypt'],['sd','السودان','Soudan'],['so','الصومال','Somalia'],['dj','جيبوتي','Djibouti'],['km','جزر القمر','Comores']];
+ const topics=entries.map(([,name,alias],i)=>item('topic-'+(1100+i).toString(16),'مؤشرات '+alias+' الأسواق','','topic'));
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','ملف موضوع مؤشرات الأسواق '+name,name));
+ const unrelated=item('topic-abcd','مؤشرات مصرف محلي والقمرية','','topic');
+ const {nodes,requests}=setup([page(1,[...rows,...topics,unrelated],false)]);
+ await flush();
+ const search=(query,expected)=>{nodes.query.value=query;nodes.searchBtn.dispatch('click');assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);};
+ for(const [i,[,name,alias]] of entries.entries()){
+  search(name,[rows[i].link]);
+  search('ملف موضوع، '+name+' الأسواق',[topics[i].link]);
+  search(alias+' ملف موضوع',[topics[i].link]);
+ }
+ nodes.typeSelect.value='search';
+ search('ملف موضوع مصر',[rows[1].link]);
+ nodes.typeSelect.value='topic';
+ search('مصر',[topics[1].link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

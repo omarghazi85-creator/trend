@@ -983,3 +983,17 @@ test('full UAE names match both query and topic headline without changing URLs',
  search('United Arab Markets',[unrelated.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+test('official names for remaining Arab countries resolve original archive URLs in three languages',async()=>{
+ const entries=[["kw","الكويت","دولة الكويت","State of Kuwait","État du Koweït"],["qa","قطر","دولة قطر","State of Qatar","État du Qatar"],["bh","البحرين","مملكة البحرين","Kingdom of Bahrain","Royaume de Bahreïn"],["om","عُمان","سلطنة عمان","Sultanate of Oman","Sultanat d’Oman"],["jo","الأردن","المملكة الأردنية الهاشمية","Hashemite Kingdom of Jordan","Royaume hachémite de Jordanie"],["lb","لبنان","الجمهورية اللبنانية","Lebanese Republic","République libanaise"],["iq","العراق","جمهورية العراق","Republic of Iraq","République d’Irak"],["sy","سوريا","الجمهورية العربية السورية","Syrian Arab Republic","République arabe syrienne"],["ps","فلسطين","دولة فلسطين","State of Palestine","État de Palestine"],["ye","اليمن","الجمهورية اليمنية","Republic of Yemen","République du Yémen"],["ly","ليبيا","دولة ليبيا","State of Libya","État de Libye"],["tn","تونس","الجمهورية التونسية","Tunisian Republic","République tunisienne"],["dz","الجزائر","الجمهورية الجزائرية الديمقراطية الشعبية","People’s Democratic Republic of Algeria","République algérienne démocratique et populaire"],["ma","المغرب","المملكة المغربية","Kingdom of Morocco","Royaume du Maroc"],["mr","موريتانيا","الجمهورية الإسلامية الموريتانية","Islamic Republic of Mauritania","République islamique de Mauritanie"]];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const topics=entries.flatMap(([,name,...aliases],i)=>aliases.map((alias,j)=>item('topic-'+(1000+i*3+j).toString(16),'مؤشرات '+alias+' الأسواق','','topic')));
+ const {nodes,requests}=setup([page(1,[...rows,...topics],false)]);
+ await flush();
+ const search=(query,expected)=>{nodes.query.value=query;nodes.searchBtn.dispatch('click');assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);};
+ for(const [i,[,name,...aliases]] of entries.entries())for(const alias of aliases){search(alias,[rows[i].link]);search(alias+' الأسواق 26/11/2026',[rows[i].link]);}
+ nodes.typeSelect.value='topic';
+ for(const [i,[,name,...aliases]] of entries.entries())for(const query of [name,...aliases])search(query,topics.slice(i*3,i*3+3).map(row=>row.link));
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

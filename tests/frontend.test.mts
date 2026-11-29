@@ -910,3 +910,30 @@ test('topic and multi-country searches reject partial country words without chan
  search('القمرية',[otherInvalid.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('complete geographic aliases match topic headlines across languages without substring collisions',async()=>{
+ const entries=[['السعودية','Saudi Arabia','saoudite'],['مصر','Egypt','Égypte'],['السودان','Sudan','Soudan'],['الصومال','Somalia','Somalie'],['جيبوتي','Djibouti','جمهورية جيبوتي'],['جزر القمر','Comoros','Comores']];
+ const rows=entries.flatMap(([name,en],i)=>[
+  item('topic-'+(100+i).toString(16),'مؤشرات '+en+' الأسواق','','topic'),
+  item('topic-'+(200+i).toString(16),'مؤشرات '+name+' الاقتصاد','','topic')
+ ]);
+ const wrong=item('topic-aaa','مؤشرات Egyptian ومصرف والقمرية','','topic');
+ const {nodes,requests}=setup([page(1,[...rows,wrong],false)]);
+ await flush();
+ nodes.typeSelect.value='topic';
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected,query);
+ };
+ for(const [i,[name,en,alias]] of entries.entries()){
+  for(const query of [name,en,alias]){
+   search(query,[rows[2*i].link,rows[2*i+1].link]);
+   search(query+' الأسواق',[rows[2*i].link]);
+   search(query+' الاقتصاد',[rows[2*i+1].link]);
+  }
+ }
+ search('Egypt القمرية',[]);
+ search('مصرف',[wrong.link]);
+ search('Egyptian',[wrong.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

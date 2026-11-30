@@ -132,9 +132,12 @@ function normalizeNamedDates(query){
 // common plural and definite forms. Do not change headings or permalinks.
 const categoryAliases=[
  ['topic',['ملفات الموضوعات','ملفات المواضيع','ملفات موضوعات','ملفات مواضيع','ملف الموضوع']],
- ['weekly',['حصائل أسبوعية','الحصائل الأسبوعية','الحصيلة الأسبوعية']]
-].flatMap(([kind,aliases])=>aliases.map(alias=>[
- new RegExp('(?<![\\p{L}\\p{N}])و?'+normalizeArabic(alias).split(/\s+/u).join('[\\s\\p{P}]+')+'(?![\\p{L}\\p{N}])','gu'),
+ ['weekly',['حصائل أسبوعية','الحصائل الأسبوعية','الحصيلة الأسبوعية']],
+ ['search',[]],['music',[]]
+].flatMap(([kind,aliases])=>[...aliases,kindLabels[kind]].map(alias=>[
+ // Canonical and alternate labels accept attached Arabic conjunctions and
+ // prepositions only at whole-word boundaries, as with country names.
+ new RegExp('(?<![\\p{L}\\p{N}])(?:'+officialPhrase(alias)+')(?![\\p{L}\\p{N}])','gu'),
  normalizeArabic(kindLabels[kind])
 ]));
 function normalizeCategoryPhrases(value){

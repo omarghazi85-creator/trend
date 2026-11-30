@@ -517,3 +517,24 @@ test('source URL gate rejects empty userinfo and invalid terminal DNS labels',()
  const bad=blocked.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
  assert.deepEqual(filterTrendObservations([...bad,...good]),good);
 });
+
+
+test('XML-prefixed plural destination fields require safe HTTPS before aggregation',async()=>{
+ const fields=['@urls','@_hrefs','@_media_urls','@_enclosures','@_links','@_source_uris','@_srcs','@_enclosure'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'الأسواق المحلية',source:'google',observedAt:'2026-11-28T08:00:00Z'};
+  const url='https://example.com/news';
+  const bad=fields.flatMap(key=>[
+   {...base,extra:{[key]:['/relative']},score:999},
+   {...base,extra:{[key]:[url,'/relative']},score:999}
+  ]);
+  const good=fields.map(key=>({...base,extra:{[key]:[url]}}));
+  const other={...base,extra:{'@_duration':30,notes:['local news']}};
+  assert.deepEqual(filterTrendObservations([...bad,...good,other]),[...good,other],country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',[...good,other]);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...bad,...good,other]);
+  assert.equal(clean.terms.length,1,country);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

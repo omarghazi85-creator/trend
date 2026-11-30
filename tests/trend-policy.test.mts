@@ -945,3 +945,30 @@ test('external observation text cannot embed an unscreened browsing context',()=
   for(const markup of retained)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,1,country+' '+field+' '+markup);
  }
 });
+
+
+test('bounded decoder fails closed on unresolved fixed-width Unicode and hex escapes',async()=>{
+ const {decodeEditorialText}=await import('../src/trend-policy.mts');
+ const wrap=(value:string,depth:number)=>{
+  for(let i=0;i<depth;i++)value=value.replace(/\\/g,()=>String.raw`\u005c`);
+  return value;
+ };
+ const blocked=[String.raw`\u0070ornhub`,String.raw`\x70ornhub`,String.raw`\U0070ornhub`,String.raw`\X70ornhub`]
+  .flatMap(value=>[6,7,8,12,16].map(depth=>wrap(value,depth)));
+ for(const value of blocked){
+  assert.equal(decodeEditorialText(value),null,value);
+  assert.equal(isEditorialTrendAllowed(value),false,value);
+ }
+ const safe=[
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'].map(value=>[value,value]),
+  [String.raw`\u0627خبار`,'اخبار'],[String.raw`\x41rabia`,'Arabia'],
+  [String.raw`\u{1f327}`,'🌧'],[wrap(String.raw`\u0627خبار`,5),'اخبار'],
+  [String.raw`path\unknown`,String.raw`path\unknown`]
+ ];
+ for(const [raw,expected] of safe){
+  assert.equal(decodeEditorialText(raw),expected,raw);
+  assert.equal(isEditorialTrendAllowed(raw),true,raw);
+ }
+ const good=safe.map(([title])=>({title}));
+ assert.deepEqual(filterTrendObservations([...blocked.map(title=>({title})),...good]),good);
+});

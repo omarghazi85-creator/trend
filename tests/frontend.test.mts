@@ -1369,3 +1369,29 @@ test('French first day and English ordinal dates preserve exact country archive 
  assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('English day-first ordinal dates preserve country links and literal headlines',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const days=['01','02','03','11','12','13','21','22','23','26'];
+ const rows=entries.flatMap(([code,name])=>days.map(day=>item(code+'-search-2026-11-'+day,'Markets',name)));
+ const literal=item('eg-search-2026-11-24','21st Century Markets','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,literal],false)]);
+ await flush();
+ for(const [code,name] of entries){
+  for(const [day,suffix] of [['01','st'],['02','nd'],['03','rd'],['11','th'],['12','th'],['13','th'],['21','st'],['22','nd'],['23','rd'],['26','th']]){
+   const expected=rows.find(row=>row.link.endsWith(code+'-search-2026-11-'+day)).link;
+   for(const date of [Number(day)+suffix+' November 2026','the '+Number(day)+suffix+' of November 2026']){
+    nodes.query.value='Markets '+name+' on '+date;
+    nodes.searchBtn.dispatch('click');
+    assert.deepEqual(nodes.results.children.map(n=>n.href),[expected],nodes.query.value);
+   }
+  }
+ }
+ nodes.query.value='Markets مصر on the 11st of November 2026';
+ nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[]);
+ nodes.query.value='21st Century Markets';
+ nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

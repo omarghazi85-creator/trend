@@ -297,7 +297,9 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  if(host.length>253||!host.includes('.')||reserved.test(host)||
     /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(host)||host.startsWith('[')||
     host.split('.').some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label)))return false;
- const raw=[url.hostname,url.pathname,url.search,url.hash].join(' ');
+ // Retain the original URL too: URL parsing removes dot segments, which
+ // could otherwise hide encoded controls from the bounded decoding checks.
+ const raw=[url.hostname,url.pathname,url.search,url.hash,value].join(' ');
  let decoded=raw;
  for(let i=0;i<6;i++){
   if(!isEditorialTrendAllowed(decoded)||/[\x00-\x1f\x7f]|\p{Bidi_Control}/u.test(decoded))return false;
@@ -311,7 +313,7 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
   decoded=next;
  }
  // Reject a remaining nested escape instead of accepting partially decoded input.
- return isEditorialTrendAllowed(decoded)&&!/%[0-9a-f]{2}/i.test(decoded)&&!/\p{Bidi_Control}/u.test(decoded);
+ return isEditorialTrendAllowed(decoded)&&!/%[0-9a-f]{2}/i.test(decoded)&&!/[\x00-\x1f\x7f]|\p{Bidi_Control}/u.test(decoded);
 }
 /** Shared pre-admission policy for source observations and archive records. */
 export type EditorialObservation={

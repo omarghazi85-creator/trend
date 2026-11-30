@@ -1264,3 +1264,23 @@ test('source and destination country connectors preserve details without droppin
  search('الأسواق من السودان مصر',[]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('Arabic fi is a country or date connector only when geographically contextual',async()=>{
+ const a=item('eg-search-2026-11-26','الأسواق في القاهرة','مصر');
+ const b=item('eg-search-2026-11-25','الأسواق القاهرة','مصر');
+ const c=item('sd-search-2026-11-26','الأسواق','السودان');
+ const d=item('eg-search-2026-11-24','الأسواق القاهرة فيلم','مصر');
+ const {nodes,requests}=setup([page(1,[a,b,c,d],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ search('الأسواق في القاهرة',[a]);
+ search('الأسواق القاهرة',[a,b,d]);
+ search('الأسواق في مصر',[a,b,d]);
+ search('الأسواق في السودان',[c]);
+ search('الأسواق في 26 نوفمبر 2026',[a,c]);
+ search('26/11/2026 في',[a,c]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

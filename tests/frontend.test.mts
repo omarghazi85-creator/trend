@@ -1171,3 +1171,27 @@ test('attached Arabic category labels retain exact category and internal links a
  search('الأسواق',[...topics,...weekly,...rows,...music]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('French and English complete dates search existing archive links without extra requests',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia'],['eg','مصر','Egypt'],['sd','السودان','Soudan'],['so','الصومال','Somalie'],['dj','جيبوتي','Djibouti'],['km','جزر القمر','Comores']];
+ const months=[['January','janvier'],['February','février'],['March','mars'],['April','avril'],['May','mai'],['June','juin'],['July','juillet'],['August','août'],['September','septembre'],['October','octobre'],['November','novembre'],['December','décembre']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق',name));
+ const monthly=months.map((_,i)=>item('eg-search-2026-'+String(i+1).padStart(2,'0')+'-05','مؤشرات الأسواق','مصر'));
+ const titleRows=[item('dj-search-2026-03-06','فعاليات novembre','جيبوتي'),item('km-search-2026-03-07','فعاليات May','جزر القمر')];
+ const {nodes,requests}=setup([page(1,[...rows,...monthly,...titleRows],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const [i,[,name,alias]] of entries.entries()){
+  for(const query of [alias+' le 26 novembre 2026',alias+' on November 26, 2026',name+' ٢٦ novembre ٢٠٢٦',name+' 26 November 2026',name+' 26 نوفمبر 2026'])search(query,[rows[i]]);
+ }
+ for(const [i,[en,fr]] of months.entries()){
+  for(const date of ['5 '+en+' 2026','5 '+fr+' 2026',en+' 5, 2026'])search('مصر '+date,[monthly[i]]);
+ }
+ for(const query of ['جيبوتي 31 novembre 2026','مصر 5 February 2025','مصر November 26, 20260','مصر 26 November 2026 27 novembre 2026'])search(query,[]);
+ search('novembre',[titleRows[0]]);
+ search('May',[titleRows[1]]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

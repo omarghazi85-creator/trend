@@ -1426,3 +1426,29 @@ test('English and French category phrases resolve exact country detail links wit
  assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('multilingual country conjunctions join complete geographic labels without changing topic URLs',async()=>{
+ const both=item('topic-ac01','الأسواق في السودان والصومال','','topic');
+ const three=item('topic-ac02','الأسواق في السودان والصومال وجيبوتي','','topic');
+ const islands=item('topic-ac03','الأسواق في مصر والسعودية وجزر القمر','','topic');
+ const partial=item('topic-ac04','الأسواق في السودان','','topic');
+ const literal=item('eg-search-2026-11-26','Research and markets','مصر');
+ const unrelated=item('eg-search-2026-11-25','Research markets','مصر');
+ const {nodes,requests}=setup([page(1,[both,three,islands,partial,literal,unrelated],false)]);
+ await flush();
+ for(const [query,expected] of [
+  ['topic file Sudan and Somalia',[both,three]],
+  ['dossier thématique Soudan et Somalie',[both,three]],
+  ['topic file Sudan and Somalia and Djibouti',[three]],
+  ['dossier thématique Soudan et Somalie et Djibouti',[three]],
+  ['topic file Saudi Arabia and Egypt and Comoros',[islands]],
+  ['dossier thématique Arabie saoudite et Égypte et Comores',[islands]],
+  ['research and markets Egypt',[literal]],
+  ['research et Egypt',[]]
+ ]){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

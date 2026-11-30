@@ -457,3 +457,26 @@ test('source URL controls cannot survive dot-segment removal or the final decodi
   ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
  ])assert.equal(isEditorialSourceUrlAllowed(url),true,url);
 });
+
+
+test('source URL controls are rejected after HTML entity decoding and include C1 controls',()=>{
+ const controls=[...Array.from({length:32},(_,i)=>128+i),0x061c,0x200e,0x200f,0x202a,0x202b,0x202c,0x202d,0x202e,0x2066,0x2067,0x2068,0x2069];
+ for(const cp of controls){
+  for(const encoded of ['&#'+cp+';','&#x'+cp.toString(16)+';',encodeURIComponent(String.fromCodePoint(cp))]){
+   for(const part of ['?q=one','/one','#one']){
+    const url='https://example.com/news'+part+encoded+'two';
+    assert.equal(isEditorialSourceUrlAllowed(url),false,JSON.stringify(url));
+   }
+  }
+ }
+ for(const entity of ['&lrm;','&rlm;','&Tab;','&NewLine;']){
+  assert.equal(isEditorialSourceUrlAllowed('https://example.com/news?q=one'+entity+'two'),false,entity);
+ }
+ for(const url of [
+  'https://example.com/news?q=100%25',
+  'https://example.com/news?q=market+today',
+  'https://example.com/news?q=a%20b',
+  'https://example.com/news?q=one&amp;page=2',
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
+ ])assert.equal(isEditorialSourceUrlAllowed(url),true,url);
+});

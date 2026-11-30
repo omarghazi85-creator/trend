@@ -124,11 +124,15 @@ const gregorianMonthNumbers=new Map([
  ['سبتمبر','ايلول','شتنبر','September','septembre'],['اكتوبر','تشرين الاول','October','octobre'],
  ['نوفمبر','تشرين الثاني','نونبر','November','novembre'],['ديسمبر','كانون الاول','دجنبر','December','décembre']
 ].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
-const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})[\\s,،]+('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(1er|\\d{1,2})[\\s,،]+('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
 function normalizeNamedDates(query){
- return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+gregorianMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'))
-  .replace(/(?<![\p{L}\p{N}])(january|february|march|april|may|june|july|august|september|october|november|december)[\s,،]+(\d{1,2})[\s,،]+(\d{4})(?![\p{L}\p{N}])/gu,
-   (_,month,day,year)=>year+'-'+gregorianMonthNumbers.get(month)+'-'+day.padStart(2,'0'));
+ return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+gregorianMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.replace(/er$/u,'').padStart(2,'0'))
+  .replace(/(?<![\p{L}\p{N}])(january|february|march|april|may|june|july|august|september|october|november|december)[\s,،]+(\d{1,2})(st|nd|rd|th)?[\s,،]+(\d{4})(?![\p{L}\p{N}])/gu,
+   (whole,month,day,suffix,year)=>{
+    const n=Number(day);
+    const expected=n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+    return suffix&&suffix!==expected?whole:year+'-'+gregorianMonthNumbers.get(month)+'-'+day.padStart(2,'0');
+   });
 }
 // Search-only aliases for the archive's exact category labels, including
 // common plural and definite forms. Do not change headings or permalinks.

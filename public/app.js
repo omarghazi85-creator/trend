@@ -145,6 +145,10 @@ const categoryAliases=[
 function normalizeCategoryPhrases(value){
  return categoryAliases.reduce((text,[pattern,label])=>text.replace(pattern,label),value);
 }
+// French elision precedes country names with an apostrophe, not a space.
+// Remove it only before a recognized country phrase, never from ordinary titles.
+const frenchCountryElisionPattern=new RegExp("(?<![\\p{L}\\p{N}])(?:d|l)['’](?=(?:"+COUNTRY_NAMES.flatMap(name=>[normalizeArabic(name),...(countryAliases.get(name)||[])])
+ .map(alias=>alias.split(/\s+/u).join('\\s+')).join('|')+")(?![\\p{L}\\p{N}]))",'gu');
 function render(){
  resultBox.replaceChildren();
  if(!loaded)return;
@@ -157,7 +161,7 @@ function render(){
  const dates=Array.from(normalizedQuery.matchAll(datePattern),m=>m[1]
   ?m[1]+'-'+m[3].padStart(2,'0')+'-'+m[4].padStart(2,'0')
   :m[8]+'-'+m[7].padStart(2,'0')+'-'+m[5].padStart(2,'0'));
- const terms=normalizedQuery.replace(datePattern,' ').trim().split(/[\s\p{P}]+/u).filter(Boolean);
+ const terms=normalizedQuery.replace(datePattern,' ').replace(frenchCountryElisionPattern,'').trim().split(/[\s\p{P}]+/u).filter(Boolean);
  // A standalone Arabic preposition in a multiword query is usually a
  // connector between the topic and country, not part of either label.
  const meaningful=terms.length>1||dates.length?terms.filter(term=>term!=='في'):terms;

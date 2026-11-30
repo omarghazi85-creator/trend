@@ -480,3 +480,20 @@ test('source URL controls are rejected after HTML entity decoding and include C1
   ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
  ])assert.equal(isEditorialSourceUrlAllowed(url),true,url);
 });
+
+
+test('source URL gate rejects decoded backslashes while preserving multilingual source paths',()=>{
+ const encodings=['%5c','%5C','%255c','%25255c','&#92;','&#x5c;','&bsol;','&amp;bsol;','%26bsol%3B','%26%2392%3B'];
+ const blocked=encodings.flatMap(encoded=>['/news/one','/news?q=one','/news#one'].map(part=>'https://example.com'+part+encoded+'two'));
+ const safe=[
+  'https://example.com/news','https://example.com/news?q=100%25',
+  'https://example.com/news?q=a%2Fb','https://example.com/news?q=a%252Fb',
+  'https://example.com/news?q=one&amp;page=2',
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
+ ];
+ for(const url of blocked)assert.equal(isEditorialSourceUrlAllowed(url),false,url);
+ for(const url of safe)assert.equal(isEditorialSourceUrlAllowed(url),true,url);
+ const good=safe.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
+ const bad=blocked.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
+ assert.deepEqual(filterTrendObservations([...bad,...good]),good);
+});

@@ -1324,3 +1324,21 @@ test('country articles in natural French and English preserve internal detail li
  assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('French dated country queries and English dated forms preserve archive permalinks',async()=>{
+ const entries=[['sa','السعودية','Arabie saoudite'],['eg','مصر','Égypte'],['sd','السودان','Soudan'],['so','الصومال','Somalie'],['dj','جيبوتي','Djibouti'],['km','جزر القمر','Comores']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','Markets',name));
+ const older=entries.map(([code,name])=>item(code+'-search-2026-11-25','Markets',name));
+ const literal=item('eg-search-2026-11-24','Marché du port','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,...older,literal],false)]);
+ await flush();
+ for(const [i,[code,name,label]] of entries.entries()){
+  for(const query of ['Markets '+label+' du 26 novembre 2026','Markets '+label+' du 26/11/2026','Markets '+name+' dated November 26, 2026','Markets '+name+' بتاريخ 26 نوفمبر 2026']){
+   nodes.query.value=query;nodes.searchBtn.dispatch('click');
+   assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+  }
+ }
+ nodes.query.value='Marché du port';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

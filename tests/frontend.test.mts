@@ -1284,3 +1284,26 @@ test('Arabic fi is a country or date connector only when geographically contextu
  search('26/11/2026 في',[a,c]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+test('unconsumed geographic connectors match complete headline words, not substrings',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const pairs=[['من','منحة'],['عن','عنصر'],['في','فيلم'],['in','winter'],['from','fromage'],['en','energy'],['au','automobile'],['aux','auxiliary'],['dans','dansant'],['de','delight'],['du','durable'],['des','design'],['a','market'],['pour','pourquoi']];
+ const rows=pairs.map(([word,fragment],i)=>{
+  const [code,name]=entries[i%entries.length],label='case'+String(i).padStart(2,'0');
+  const yes=item(code+'-search-2026-11-26-'+label+'-yes',label+' ('+word+') Cairo',name);
+  const no=item(code+'-search-2026-11-26-'+label+'-no',label+' '+fragment+' Cairo',name);
+  return {word,label,yes,no,name};
+ });
+ const {nodes,requests}=setup([page(1,rows.flatMap(row=>[row.yes,row.no]),false)]);
+ await flush();
+ for(const {word,label,yes,no,name} of rows){
+  nodes.query.value=label+' '+word;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[yes.link],word);
+  nodes.query.value=label;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[yes.link,no.link],label);
+  nodes.query.value=label+' '+word+' '+name;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[yes.link,no.link],word+' geographic');
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

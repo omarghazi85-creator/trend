@@ -1524,3 +1524,27 @@ test('repeated country aliases are one geographic constraint, not a literal conj
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('geographic conjunctions accept repeated prepositions without dropping headline connectors',async()=>{
+ const rows=[
+  item('topic-ab12','مؤشرات السودان والصومال','','topic'),
+  item('topic-bc23','جيبوتي وجزر القمر','','topic'),
+  item('topic-cd34','مؤشرات السعودية ومصر','','topic'),
+  item('sa-search-2026-11-26','Research and in markets','السعودية'),
+  item('eg-search-2026-11-26','Research markets','مصر')
+ ];
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [query,expected] of [
+  ['topic file in Sudan and in Somalia',[rows[0]]],
+  ['dossier thématique au Soudan et en Somalie',[rows[0]]],
+  ['topic file Djibouti & in Comoros',[rows[1]]],
+  ['topic file in Saudi Arabia and in Egypt',[rows[2]]],
+  ['research and in markets Egypt',[]]
+ ]){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -157,15 +157,13 @@ function render(){
  // A full ISO-style date refers to the archive day, not arbitrary title fragments.
  // Accept year-first or unambiguous day-first dates in Arabic, Persian or Latin digits.
  // Slash, hyphen or dot separators are search-only; preserve original links.
- const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم|le|on)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
+ const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم|في|le|on)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
  const dates=Array.from(normalizedQuery.matchAll(datePattern),m=>m[1]
   ?m[1]+'-'+m[3].padStart(2,'0')+'-'+m[4].padStart(2,'0')
   :m[8]+'-'+m[7].padStart(2,'0')+'-'+m[5].padStart(2,'0'));
  const terms=normalizedQuery.replace(datePattern,' ').replace(frenchCountryElisionPattern,'').trim().split(/[\s\p{P}]+/u).filter(Boolean);
- // A standalone Arabic preposition in a multiword query is usually a
- // connector between the topic and country, not part of either label.
- const meaningful=terms.length>1||dates.length?terms.filter(term=>term!=='في'):terms;
- const searchTerms=meaningful.length||dates.length?meaningful:terms;
+ // Preserve literal Arabic prepositions outside recognized geographic/date phrases.
+ const searchTerms=dates.length&&terms.every(term=>term==='في')?[]:terms;
  // A complete country label is a geographical constraint, not just a
  // substring in a different country's headline (e.g. مصر in مصرف).
  // Preserve free-text searches spanning several countries and explicit topic searches.
@@ -189,7 +187,7 @@ function render(){
   const escaped=alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
   // Treat Arabic/English/French geographical prepositions as connectors only
   // immediately before a recognized country, not as global stop words.
-  residual=residual.replace(new RegExp('(^| )(?:(?:in|from|en|au|aux|dans(?: +les)?|de|du|des|a|pour|من|عن) +)?'+escaped+'(?= |$)','gu'),' ');
+  residual=residual.replace(new RegExp('(^| )(?:(?:in|from|en|au|aux|dans(?: +les)?|de|du|des|a|pour|من|عن|في) +)?'+escaped+'(?= |$)','gu'),' ');
  }
  const residualTerms=residual.trim().split(/\s+/u).filter(Boolean);
  const selected=allItems.filter(item=>{
@@ -208,7 +206,7 @@ function render(){
   if((country&&!topicQuery&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
   const title=normalizeCategoryPhrases(normalizeArabic(item.title)),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');
-  return residualTerms.every(term=>title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
+  return residualTerms.every(term=>term==='في'?/(?<![\p{L}\p{N}])في(?![\p{L}\p{N}])/u.test(title):title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
  });
  for(const item of selected)resultBox.append(itemNode(item));
  const resultStatus=selected.length?'عدد الحصائل المطابقة ضمن أحدث البيانات المحمّلة: '+selected.length+'؛ افتح الأرشيف الأصلي لاستعراض المزيد.':'لا توجد نتائج مطابقة ضمن أحدث الحصائل المحمّلة. استخدم الأرشيف الأصلي للبحث الأوسع.';

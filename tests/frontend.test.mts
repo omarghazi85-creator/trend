@@ -1452,3 +1452,26 @@ test('multilingual country conjunctions join complete geographic labels without 
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('standalone Arabic country conjunctions join geographic constraints only',async()=>{
+ const pair=item('topic-ad01','مؤشرات مصر قطر','','topic');
+ const triple=item('topic-ad02','مؤشرات مصر قطر جيبوتي','','topic');
+ const partial=item('topic-ad03','مؤشرات مصر','','topic');
+ const east=item('topic-ad04','مؤشرات السودان الصومال جزر القمر','','topic');
+ const literal=item('eg-search-2026-11-26','سوق و تجارة','مصر');
+ const unrelated=item('eg-search-2026-11-25','سوق تجارة','مصر');
+ const {nodes,requests}=setup([page(1,[pair,triple,partial,east,literal,unrelated],false)]);
+ await flush();
+ for(const [query,expected] of [
+  ['ملف موضوع مصر و قطر',[pair,triple]],
+  ['ملف موضوع مصر و قطر و جيبوتي',[triple]],
+  ['ملف موضوع السودان و الصومال و جزر القمر',[east]],
+  ['ملف موضوع مصر و قطر و السودان',[]],
+  ['سوق و تجارة مصر',[literal]]
+ ]){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -461,7 +461,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
    .replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
   // Plural URL aliases are destinations, not free-text metadata.
   // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
-  const pluralDestinationKey=destinationKey.replace(/[_-]/gu,'');
+  // XML parsers may prefix plural attributes with @ or @_. Apply the
+  // same destination validation instead of treating their values as prose.
+  const pluralDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_-]/gu,'');
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !isEditorialFeedLinksAllowed(entry))return false;

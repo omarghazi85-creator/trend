@@ -1395,3 +1395,34 @@ test('English day-first ordinal dates preserve country links and literal headlin
  assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('English and French category phrases resolve exact country detail links without extra requests',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>[
+  item(code+'-search-2026-11-25','حصيلة الأسواق',name),
+  item(code+'-week-2026-11-25','حصيلة الأسواق',name,'weekly'),
+  item(code+'-music-2026-11-25','حصيلة الأسواق',name,'music')
+ ]);
+ const literal=item('eg-search-2026-11-26','Weekly market analysis','مصر');
+ const topic={...item('topic-ab12','الأسواق في السودان','','topic'),date:'2026-11-25'};
+ const {nodes,requests}=setup([page(1,[...rows,literal,topic],false)]);
+ await flush();
+ for(const [code,name] of entries){
+  for(const [kind,labels] of [['search',['search trends','tendances de recherche']],['week',['weekly roundup','bilan hebdomadaire']],['music',['most-played songs','chansons les plus jouées']]]){
+   for(const label of labels){
+    nodes.query.value=label+' '+name+' 2026-11-25';
+    nodes.searchBtn.dispatch('click');
+    assert.deepEqual(nodes.results.children.map(n=>n.href),[rows.find(row=>row.link.endsWith(code+'-'+kind+'-2026-11-25')).link],nodes.query.value);
+   }
+  }
+ }
+ for(const label of ['topic file','dossier thématique']){
+  nodes.query.value=label+' السودان';
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[topic.link]);
+ }
+ nodes.query.value='weekly market';
+ nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

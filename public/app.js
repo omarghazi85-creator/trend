@@ -81,10 +81,10 @@ function officialPhrase(alias){
 const officialCountryNames=[
  ["السعودية",["Kingdom of Saudi Arabia","Royaume d’Arabie saoudite","المملكة العربية السعودية","المملكة السعودية","Saudi Arabia","Arabie saoudite"]],
  ["مصر",["Arab Republic of Egypt","République arabe d’Égypte","جمهورية مصر العربية","جمهورية مصر","Republic of Egypt"]],
- ["السودان",["Republic of the Sudan","Republic of Sudan","République du Soudan","جمهورية السودان"]],
- ["الصومال",["Federal Republic of Somalia","République fédérale de Somalie","جمهورية الصومال الفيدرالية","جمهورية الصومال","Republic of Somalia"]],
+ ["السودان",["Republic of the Sudan","Republic of Sudan","République du Soudan","جمهورية السودان","the Sudan","le Soudan"]],
+ ["الصومال",["Federal Republic of Somalia","République fédérale de Somalie","جمهورية الصومال الفيدرالية","جمهورية الصومال","Republic of Somalia","la Somalie"]],
  ["جيبوتي",["Republic of Djibouti","République de Djibouti","جمهورية جيبوتي","جمهورية دجيبوتي"]],
- ["جزر القمر",["Union of the Comoros","Union of Comoros","Union des Comores","اتحاد جزر القمر","The Comoros"]],
+ ["جزر القمر",["Union of the Comoros","Union of Comoros","Union des Comores","اتحاد جزر القمر","The Comoros","les Comores"]],
  ["الإمارات",["United Arab Emirates","Émirats arabes unis","الإمارات العربية المتحدة"]],
  ["الكويت",["دولة الكويت","State of Kuwait","État du Koweït"]],
  ["قطر",["دولة قطر","State of Qatar","État du Qatar"]],

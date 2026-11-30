@@ -1143,3 +1143,31 @@ test('exact plural and definite category labels work across six countries withou
  search('الأسواق','',[...topics,...weekly,...rows]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('attached Arabic category labels retain exact category and internal links across six countries',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const topics=entries.map(([,name],i)=>item('topic-'+(2100+i).toString(16),'مؤشرات الأسواق '+name,'','topic'));
+ const weekly=entries.map(([code,name])=>item(code+'-week-2026-11-26','مؤشرات الأسواق '+name,name,'weekly'));
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','مؤشرات الأسواق '+name,name));
+ const music=entries.map(([code,name])=>item(code+'-music-2026-11-26','مؤشرات الأسواق '+name,name,'music'));
+ const {nodes,requests}=setup([page(1,[...topics,...weekly,...rows,...music],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const [labels,group] of [
+  [['وملف موضوع','بملفات الموضوعات','ولملف الموضوع'],topics],
+  [['وحصيلة أسبوعية','بالحصيلة الأسبوعية','وللحصائل الأسبوعية'],weekly],
+  [['وكلمات البحث','بكلمات البحث','ولكلمات البحث'],rows],
+  [['والأغاني الأكثر تشغيلًا','بالأغاني الأكثر تشغيلًا','وللأغاني الأكثر تشغيلًا'],music]
+ ]){
+  for(const label of labels){
+   search(label,group);
+   for(const [i,[,name]] of entries.entries())search(label+'، '+name+' الأسواق',[group[i]]);
+  }
+ }
+ search('بملفات الموضوعاتية',[]);
+ search('الأسواق',[...topics,...weekly,...rows,...music]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

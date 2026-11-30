@@ -1195,3 +1195,26 @@ test('French and English complete dates search existing archive links without ex
  search('May',[titleRows[1]]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('English and French geographic connectors preserve internal archive links',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia','en Arabie saoudite'],['eg','مصر','Egypt','en Égypte'],['sd','السودان','Sudan','au Soudan'],['so','الصومال','Somalia','en Somalie'],['dj','جيبوتي','Djibouti','à Djibouti'],['km','جزر القمر','Comoros','aux Comores']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','Markets marchés',name));
+ const literal=item('eg-search-2026-11-25','Made in Cairo','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,literal],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const [i,[,name,en,fr]] of entries.entries()){
+  search('Markets in '+en,[rows[i]]);
+  search('marchés '+fr,[rows[i]]);
+  search('Markets in '+name+' on November 26, 2026',[rows[i]]);
+ }
+ search('marchés du Soudan',[rows[2]]);
+ search('marchés des Comores',[rows[5]]);
+ search('Made in Cairo',[literal]);
+ search('in',[literal]);
+ search('Markets in Atlantis',[]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

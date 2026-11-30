@@ -155,6 +155,20 @@ const categoryAliases=[
 function normalizeCategoryPhrases(value){
  return categoryAliases.reduce((text,[pattern,label])=>text.replace(pattern,label),value);
 }
+// Explicit multilingual category labels belong to query interpretation only.
+// Do not rewrite literal English/French headline words for partial searches.
+const localizedCategoryAliases=[
+ ['search',['search trends','trending searches','tendances de recherche','recherches populaires']],
+ ['music',['most played songs','most-played songs','chansons les plus jouées']],
+ ['weekly',['weekly roundup','weekly roundups','weekly trends','bilan hebdomadaire','bilans hebdomadaires','tendances hebdomadaires']],
+ ['topic',['topic file','topic files','dossier thématique','dossiers thématiques']]
+].flatMap(([kind,aliases])=>aliases.map(alias=>[
+ new RegExp('(?<![\\p{L}\\p{N}])(?:'+officialPhrase(alias)+')(?![\\p{L}\\p{N}])','gu'),
+ normalizeArabic(kindLabels[kind])
+]));
+function normalizeQueryCategoryPhrases(value){
+ return normalizeCategoryPhrases(localizedCategoryAliases.reduce((text,[pattern,label])=>text.replace(pattern,label),value));
+}
 // French elision precedes country names with an apostrophe, not a space.
 // Remove it only before a recognized country phrase, never from ordinary titles.
 const frenchCountryElisionPattern=new RegExp("(?<![\\p{L}\\p{N}])(?:d|l)['’](?=(?:"+COUNTRY_NAMES.flatMap(name=>[normalizeArabic(name),...(countryAliases.get(name)||[])])
@@ -163,7 +177,7 @@ function render(){
  resultBox.replaceChildren();
  if(!loaded)return;
  if(currentPage===0&&loadError){statusBox.textContent=loadError;return;}
- const normalizedQuery=normalizeCategoryPhrases([...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeNamedDates(normalizeArabic(queryInput.value))));
+ const normalizedQuery=normalizeQueryCategoryPhrases([...officialCountryNames,...attachedCountryNames].reduce((query,[pattern,name])=>query.replace(pattern,name),normalizeNamedDates(normalizeArabic(queryInput.value))));
  // A full ISO-style date refers to the archive day, not arbitrary title fragments.
  // Accept year-first or unambiguous day-first dates in Arabic, Persian or Latin digits.
  // Slash, hyphen or dot separators are search-only; preserve original links.

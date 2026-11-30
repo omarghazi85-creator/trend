@@ -1498,3 +1498,29 @@ test('ampersands join complete country labels without rewriting literal headline
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('repeated country aliases are one geographic constraint, not a literal conjunction',async()=>{
+ const rows=[
+  item('sd-search-2026-11-26','حصيلة السودان','السودان'),
+  item('so-search-2026-11-26','حصيلة الصومال','الصومال'),
+  item('km-search-2026-11-26','حصيلة جزر القمر','جزر القمر'),
+  item('topic-ab12','مؤشرات جيبوتي والصومال','','topic'),
+  item('sa-search-2026-11-26','Research and markets','السعودية'),
+  item('eg-search-2026-11-26','Research markets','مصر')
+ ];
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [query,expected] of [
+  ['Sudan and Soudan',[rows[0]]],
+  ['Somalia & Somalie',[rows[1]]],
+  ['Comores et جزر القمر',[rows[2]]],
+  ['topic file Djibouti and جيبوتي',[rows[3]]],
+  ['research and markets Saudi Arabia',[rows[4]]],
+  ['research and markets Egypt',[]]
+ ]){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

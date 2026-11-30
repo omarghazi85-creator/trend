@@ -115,18 +115,20 @@ const attachedCountryNames=COUNTRY_NAMES.map(countryName=>{
  const phrase=forms.map(form=>form.split(/\s+/u).join('[\\s\\p{P}]+')).join('|');
  return [new RegExp('(?<![\\p{L}\\p{N}])(?:'+phrase+')(?![\\p{L}\\p{N}])','gu'),name];
 });
-// Gregorian month names used across Arab countries, including regional spellings.
-// Convert only complete day/month/year expressions, never standalone month words.
-const arabicMonthNumbers=new Map([
- ['يناير','كانون الثاني','جانفي'],['فبراير','شباط','فيفري'],['مارس','اذار'],
- ['ابريل','نيسان','افريل'],['مايو','ايار','ماي'],['يونيو','حزيران','جوان'],
- ['يوليو','تموز','جويلية','يوليوز'],['اغسطس','اب','اوت','غشت'],
- ['سبتمبر','ايلول','شتنبر'],['اكتوبر','تشرين الاول'],
- ['نوفمبر','تشرين الثاني','نونبر'],['ديسمبر','كانون الاول','دجنبر']
+// Gregorian month names in Arabic, French and English. Date conversion is
+// query-only and requires a complete day/month/year expression.
+const gregorianMonthNumbers=new Map([
+ ['يناير','كانون الثاني','جانفي','January','janvier'],['فبراير','شباط','فيفري','February','février'],['مارس','اذار','March','mars'],
+ ['ابريل','نيسان','افريل','April','avril'],['مايو','ايار','ماي','May','mai'],['يونيو','حزيران','جوان','June','juin'],
+ ['يوليو','تموز','جويلية','يوليوز','July','juillet'],['اغسطس','اب','اوت','غشت','August','août'],
+ ['سبتمبر','ايلول','شتنبر','September','septembre'],['اكتوبر','تشرين الاول','October','octobre'],
+ ['نوفمبر','تشرين الثاني','نونبر','November','novembre'],['ديسمبر','كانون الاول','دجنبر','December','décembre']
 ].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
-const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})[\\s,،]+('+[...arabicMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(\\d{1,2})[\\s,،]+('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
 function normalizeNamedDates(query){
- return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+arabicMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'));
+ return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+gregorianMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.padStart(2,'0'))
+  .replace(/(?<![\p{L}\p{N}])(january|february|march|april|may|june|july|august|september|october|november|december)[\s,،]+(\d{1,2})[\s,،]+(\d{4})(?![\p{L}\p{N}])/gu,
+   (_,month,day,year)=>year+'-'+gregorianMonthNumbers.get(month)+'-'+day.padStart(2,'0'));
 }
 // Search-only aliases for the archive's exact category labels, including
 // common plural and definite forms. Do not change headings or permalinks.
@@ -151,7 +153,7 @@ function render(){
  // A full ISO-style date refers to the archive day, not arbitrary title fragments.
  // Accept year-first or unambiguous day-first dates in Arabic, Persian or Latin digits.
  // Slash, hyphen or dot separators are search-only; preserve original links.
- const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
+ const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم|le|on)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
  const dates=Array.from(normalizedQuery.matchAll(datePattern),m=>m[1]
   ?m[1]+'-'+m[3].padStart(2,'0')+'-'+m[4].padStart(2,'0')
   :m[8]+'-'+m[7].padStart(2,'0')+'-'+m[5].padStart(2,'0'));

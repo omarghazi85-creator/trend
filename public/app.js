@@ -125,12 +125,18 @@ const gregorianMonthNumbers=new Map([
  ['نوفمبر','تشرين الثاني','نونبر','November','novembre'],['ديسمبر','كانون الاول','دجنبر','December','décembre']
 ].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
 const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(1er|\\d{1,2})[\\s,،]+('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+function ordinalSuffix(day){
+ const n=Number(day);
+ return n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+}
 function normalizeNamedDates(query){
  return query.replace(namedDatePattern,(_,day,month,year)=>year+'-'+gregorianMonthNumbers.get(month.replace(/\s+/gu,' '))+'-'+day.replace(/er$/u,'').padStart(2,'0'))
+  // English day-first ordinals also occur in British and international usage.
+  .replace(/(?<![\p{L}\p{N}])(?:the\s+)?(\d{1,2})(st|nd|rd|th)[\s,،]+(?:of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december)[\s,،]+(\d{4})(?![\p{L}\p{N}])/gu,
+   (whole,day,suffix,month,year)=>suffix!==ordinalSuffix(day)?whole:year+'-'+gregorianMonthNumbers.get(month)+'-'+day.padStart(2,'0'))
   .replace(/(?<![\p{L}\p{N}])(january|february|march|april|may|june|july|august|september|october|november|december)[\s,،]+(\d{1,2})(st|nd|rd|th)?[\s,،]+(\d{4})(?![\p{L}\p{N}])/gu,
    (whole,month,day,suffix,year)=>{
-    const n=Number(day);
-    const expected=n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+    const expected=ordinalSuffix(day);
     return suffix&&suffix!==expected?whole:year+'-'+gregorianMonthNumbers.get(month)+'-'+day.padStart(2,'0');
    });
 }

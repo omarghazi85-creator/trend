@@ -187,9 +187,9 @@ function render(){
  let residual=phrase;
  for(const alias of matchedLabels){
   const escaped=alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
-  // Treat English/French geographical prepositions as connectors only
+  // Treat Arabic/English/French geographical prepositions as connectors only
   // immediately before a recognized country, not as global stop words.
-  residual=residual.replace(new RegExp('(^| )(?:(?:in|en|au|aux|dans|de|du|des|a) +)?'+escaped+'(?= |$)','gu'),' ');
+  residual=residual.replace(new RegExp('(^| )(?:(?:in|from|en|au|aux|dans(?: +les)?|de|du|des|a|pour|من|عن) +)?'+escaped+'(?= |$)','gu'),' ');
  }
  const residualTerms=residual.trim().split(/\s+/u).filter(Boolean);
  const selected=allItems.filter(item=>{

@@ -213,8 +213,9 @@ function render(){
   .sort((a,b)=>b.length-a.length);
  let residual=phrase;
  // A conjunction between complete country names joins geographic constraints,
- // not headline words. Keep conjunctions elsewhere as literal search terms.
- if(namedCountries.length>1){
+ // not headline words. This also covers two aliases of the same country.
+ // Keep conjunctions elsewhere as literal search terms.
+ if(namedCountries.length>0){
   const labels=matchedLabels.map(alias=>alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|');
   residual=residual.replace(new RegExp('(?<= )('+labels+') +(?:and|et|و) +(?=(?:'+labels+')(?: |$))','gu'),'$1 ');
  }

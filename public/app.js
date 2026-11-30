@@ -206,7 +206,11 @@ function render(){
   if((country&&!topicQuery&&item.country!==country)||(typeSelect.value&&item.kind!==typeSelect.value)||dates.some(date=>date!==item.date))return false;
   const title=normalizeCategoryPhrases(normalizeArabic(item.title)),name=normalizeArabic(item.country);
   const kind=normalizeArabic(kindLabels[item.kind]||'');
-  return residualTerms.every(term=>term==='في'?/(?<![\p{L}\p{N}])في(?![\p{L}\p{N}])/u.test(title):title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
+  // Unconsumed geographical connectors remain literal words, not substrings of
+  // unrelated headlines or metadata (e.g. من in منحة, in in winter).
+  const literalConnectors=/^(?:in|from|en|au|aux|dans|de|du|des|a|pour|من|عن|في)$/u;
+  const titleWords=residualTerms.some(term=>literalConnectors.test(term))?new Set(title.split(/[^\p{L}\p{N}]+/u)):null;
+  return residualTerms.every(term=>literalConnectors.test(term)?titleWords?.has(term):title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
  });
  for(const item of selected)resultBox.append(itemNode(item));
  const resultStatus=selected.length?'عدد الحصائل المطابقة ضمن أحدث البيانات المحمّلة: '+selected.length+'؛ افتح الأرشيف الأصلي لاستعراض المزيد.':'لا توجد نتائج مطابقة ضمن أحدث الحصائل المحمّلة. استخدم الأرشيف الأصلي للبحث الأوسع.';

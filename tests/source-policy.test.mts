@@ -497,3 +497,23 @@ test('source URL gate rejects decoded backslashes while preserving multilingual 
  const bad=blocked.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
  assert.deepEqual(filterTrendObservations([...bad,...good]),good);
 });
+
+
+test('source URL gate rejects empty userinfo and invalid terminal DNS labels',()=>{
+ const blocked=[
+  'https://@example.com/news','https://:@example.com/news',
+  'HTTPS://@example.com/news','https://@example.com:443/news',
+  'https://example.com../news','https://example.com.../news',
+  'https://example.com%2e%2e/news','https://example.com.。/news'
+ ];
+ const safe=[
+  'https://example.com/news','https://example.com./news','https://example.com:443/news',
+  'https://example.com/news/@author','https://example.com/news?q=@author','https://example.com/news#@author',
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
+ ];
+ for(const url of blocked)assert.equal(isEditorialSourceUrlAllowed(url),false,url);
+ for(const url of safe)assert.equal(isEditorialSourceUrlAllowed(url),true,url);
+ const good=safe.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
+ const bad=blocked.map(url=>({title:'مؤشرات الأسواق',sourceUrl:url}));
+ assert.deepEqual(filterTrendObservations([...bad,...good]),good);
+});

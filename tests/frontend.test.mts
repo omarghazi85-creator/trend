@@ -1218,3 +1218,24 @@ test('English and French geographic connectors preserve internal archive links',
  search('Markets in Atlantis',[]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('French country elision matches archive details without swallowing literal apostrophes',async()=>{
+ const entries=[['eg','مصر','Égypte'],['sa','السعودية','Arabie saoudite'],['ae','الإمارات','Émirats arabes unis'],['dz','الجزائر','Algérie'],['om','عُمان','Oman'],['iq','العراق','Irak'],['dj','جيبوتي','à Djibouti'],['km','جزر القمر','aux Comores'],['sd','السودان','du Soudan'],['so','الصومال','en Somalie']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','marchés',name));
+ const literal=item('eg-search-2026-11-25',"Festival d'Atlantis",'مصر');
+ const {nodes,requests}=setup([page(1,[...rows,literal],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const [i,[,,alias]] of entries.entries()){
+  if(i<6){
+   for(const prefix of ["d'","d’","l'","l’"])search('marchés '+prefix+alias,[rows[i]]);
+  }else search('marchés '+alias,[rows[i]]);
+ }
+ search("Festival d’Atlantis",[literal]);
+ search('marchés d Égypte',[]);
+ search("marchés d'Égyptien",[]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

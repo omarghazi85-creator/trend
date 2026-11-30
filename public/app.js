@@ -207,6 +207,12 @@ function render(){
  const matchedLabels=namedCountries.flatMap(name=>[normalizeArabic(name),...(countryAliases.get(name)||[])])
   .sort((a,b)=>b.length-a.length);
  let residual=phrase;
+ // A conjunction between complete country names joins geographic constraints,
+ // not headline words. Keep conjunctions elsewhere as literal search terms.
+ if(namedCountries.length>1){
+  const labels=matchedLabels.map(alias=>alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|');
+  residual=residual.replace(new RegExp('(?<= )('+labels+') +(?:and|et) +(?=(?:'+labels+')(?: |$))','gu'),'$1 ');
+ }
  for(const alias of matchedLabels){
   const escaped=alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
   // Treat Arabic/English/French geographical prepositions as connectors only
@@ -232,7 +238,7 @@ function render(){
   const kind=normalizeArabic(kindLabels[item.kind]||'');
   // Unconsumed geographical connectors remain literal words, not substrings of
   // unrelated headlines or metadata (e.g. من in منحة, in in winter).
-  const literalConnectors=/^(?:in|from|en|au|aux|dans|de|du|des|a|pour|من|عن|في)$/u;
+  const literalConnectors=/^(?:and|et|in|from|en|au|aux|dans|de|du|des|a|pour|من|عن|في)$/u;
   const titleWords=residualTerms.some(term=>literalConnectors.test(term))?new Set(title.split(/[^\p{L}\p{N}]+/u)):null;
   return residualTerms.every(term=>literalConnectors.test(term)?titleWords?.has(term):title.includes(term)||name.includes(term)||kind.includes(term)||countryAliases.get(item.country)?.has(term));
  });

@@ -277,11 +277,15 @@ export function isEditorialTrendAllowed(title:unknown):title is string {
  */
 export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  // Bidirectional controls can disguise the displayed source path or query.
- if(typeof value!=='string'||value.length>2048||/[\s\u0000-\u001f\u007f]|\p{Bidi_Control}/u.test(value))return false;
+ if(typeof value!=='string'||value.length>2048||/[\s\p{Cc}]|\p{Bidi_Control}/u.test(value))return false;
  // The URL parser repairs malformed schemes/backslashes and removes dot
  // segments. Screen the retained original before any such normalization.
  if(!/^https:\/\/[^/?#\\]/iu.test(value)||value.includes('\\')||
     !isEditorialTrendAllowed(value))return false;
+ // The editorial decoder also resolves HTML entities; check controls there
+ // before URL parsing, which only handles percent encoding.
+ const editorialDecoded=decodeEditorialText(value);
+ if(editorialDecoded===null||/\p{Cc}|\p{Bidi_Control}/u.test(editorialDecoded))return false;
  let url:URL;
  try {url=new URL(value);}catch{return false;}
  if(url.protocol!=='https:'||!url.hostname||url.username||url.password)return false;
@@ -302,7 +306,7 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  const raw=[url.hostname,url.pathname,url.search,url.hash,value].join(' ');
  let decoded=raw;
  for(let i=0;i<6;i++){
-  if(!isEditorialTrendAllowed(decoded)||/[\x00-\x1f\x7f]|\p{Bidi_Control}/u.test(decoded))return false;
+  if(!isEditorialTrendAllowed(decoded)||/\p{Cc}|\p{Bidi_Control}/u.test(decoded))return false;
   const spaced=decoded.replace(/\+/g,' ');
   let next:string;
   // The original URL must decode cleanly. On later passes a literal percent
@@ -313,7 +317,7 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
   decoded=next;
  }
  // Reject a remaining nested escape instead of accepting partially decoded input.
- return isEditorialTrendAllowed(decoded)&&!/%[0-9a-f]{2}/i.test(decoded)&&!/[\x00-\x1f\x7f]|\p{Bidi_Control}/u.test(decoded);
+ return isEditorialTrendAllowed(decoded)&&!/%[0-9a-f]{2}/i.test(decoded)&&!/\p{Cc}|\p{Bidi_Control}/u.test(decoded);
 }
 /** Shared pre-admission policy for source observations and archive records. */
 export type EditorialObservation={

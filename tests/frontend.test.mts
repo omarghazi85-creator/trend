@@ -1239,3 +1239,28 @@ test('French country elision matches archive details without swallowing literal 
  search("marchés d'Égyptien",[]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('source and destination country connectors preserve details without dropping literal prepositions',async()=>{
+ const entries=[['sa','السعودية','Saudi Arabia'],['eg','مصر','Egypt'],['sd','السودان','Sudan'],['so','الصومال','Somalia'],['dj','جيبوتي','Djibouti'],['km','جزر القمر','Comoros']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','الأسواق Markets marchés',name));
+ const literal=item('eg-search-2026-11-25','From Cairo من القاهرة','مصر');
+ const plain=item('eg-search-2026-11-24','Cairo القاهرة','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,literal,plain],false)]);
+ await flush();
+ const search=(query,expected)=>{
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ };
+ for(const [i,[,name,alias]] of entries.entries()){
+  search('الأسواق من '+name,[rows[i]]);
+  search('الأسواق عن '+name,[rows[i]]);
+  search('Markets from '+alias,[rows[i]]);
+ }
+ search('marchés dans les Comores',[rows[5]]);
+ search('marchés pour Djibouti',[rows[4]]);
+ search('From Cairo',[literal]);
+ search('من القاهرة',[literal]);
+ search('Markets from Atlantis',[]);
+ search('الأسواق من السودان مصر',[]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

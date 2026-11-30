@@ -288,6 +288,9 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  // them as path separators even though the original link looks harmless.
  const editorialDecoded=decodeEditorialText(value);
  if(editorialDecoded===null||editorialDecoded.includes('\\')||/\p{Cc}|\p{Bidi_Control}/u.test(editorialDecoded))return false;
+ // URL silently discards empty userinfo (`@` or `:@`). Reject any raw
+ // authority credential delimiter, without touching @ in paths or queries.
+ if(value.slice(8).split(/[/?#]/u,1)[0].includes('@'))return false;
  let url:URL;
  try {url=new URL(value);}catch{return false;}
  if(url.protocol!=='https:'||!url.hostname||url.username||url.password)return false;
@@ -295,6 +298,9 @@ export function isEditorialSourceUrlAllowed(value:unknown):value is string {
  // Reject loopback, private DNS zones, IP literals (including IPv6 and
  // alternate IPv4 spellings normalized by URL), and single-label intranet
  // names before aggregation. These links are never fetched here.
+ // A single trailing DNS root dot is valid; repeated dots are empty labels.
+ // Check before trimming, including dots normalized from percent/IDNA input.
+ if(url.hostname.endsWith('..'))return false;
  const host=url.hostname.toLowerCase().replace(/\.+$/u,'');
  // Special-use names cannot be normal public media destinations. Check
  // label boundaries so legitimate names such as local-news.example.com

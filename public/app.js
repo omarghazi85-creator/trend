@@ -157,7 +157,7 @@ function render(){
  // A full ISO-style date refers to the archive day, not arbitrary title fragments.
  // Accept year-first or unambiguous day-first dates in Arabic, Persian or Latin digits.
  // Slash, hyphen or dot separators are search-only; preserve original links.
- const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم|في|le|on)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
+ const datePattern=/(?<![\p{L}\p{N}])(?:(?:بتاريخ|تاريخ|يوم|في|le|du|on|dated)[\s:،,]+)?(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\p{L}\p{N}])/gu;
  const dates=Array.from(normalizedQuery.matchAll(datePattern),m=>m[1]
   ?m[1]+'-'+m[3].padStart(2,'0')+'-'+m[4].padStart(2,'0')
   :m[8]+'-'+m[7].padStart(2,'0')+'-'+m[5].padStart(2,'0'));

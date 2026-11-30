@@ -1475,3 +1475,26 @@ test('standalone Arabic country conjunctions join geographic constraints only',a
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('ampersands join complete country labels without rewriting literal headlines',async()=>{
+ const east=item('topic-af01','مؤشرات السودان الصومال جزر القمر','','topic');
+ const horn=item('topic-af02','مؤشرات جيبوتي الصومال','','topic');
+ const north=item('topic-af03','مؤشرات السعودية مصر','','topic');
+ const partial=item('topic-af04','مؤشرات السودان','','topic');
+ const literal=item('eg-search-2026-11-26','Research & markets','مصر');
+ const unrelated=item('eg-search-2026-11-25','Research markets','مصر');
+ const {nodes,requests}=setup([page(1,[east,horn,north,partial,literal,unrelated],false)]);
+ await flush();
+ for(const [query,expected] of [
+  ['topic file Sudan&Somalia&Comoros',[east]],
+  ['dossier thématique Djibouti & Somalie',[horn]],
+  ['topic file Saudi Arabia & Egypt',[north]],
+  ['ملف موضوع السودان & الصومال & جيبوتي',[]],
+  ['research & markets Egypt',[literal]]
+ ]){
+  nodes.query.value=query;
+  nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
+ }
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

@@ -403,3 +403,32 @@ test('acronym-prefixed provider metadata keys are screened before six-country sn
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(baseline),country);
  }
 });
+
+
+test('source URLs reject bidi controls at every decoding layer while retaining ordinary multilingual URLs',async()=>{
+ const controls=[0x061c,0x200e,0x200f,0x202a,0x202b,0x202c,0x202d,0x202e,0x2066,0x2067,0x2068,0x2069];
+ const rejected:string[]=[];
+ for(const point of controls){
+  let layer=String.fromCodePoint(point);
+  for(let depth=0;depth<=6;depth++){
+   for(const prefix of ['https://example.com/news/','https://example.com/news?q=','https://example.com/news#']){
+    const url=prefix+'story'+layer+'today';
+    assert.equal(isEditorialSourceUrlAllowed(url),false,JSON.stringify(url));
+    rejected.push(url);
+   }
+   layer=encodeURIComponent(layer);
+  }
+ }
+ for(const [country,label] of [['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']]){
+  const base={country,term:'الأسواق المحلية',source:'google',observedAt:'2026-11-28T08:00:00Z',
+   sourceUrl:'https://example.com/news/'+encodeURIComponent(label)};
+  assert.equal(isEditorialSourceUrlAllowed(base.sourceUrl),true);
+  assert.equal(isEditorialSourceUrlAllowed('https://example.com/news?q='+encodeURIComponent(label)),true);
+  const bad=rejected.map(sourceUrl=>({...base,sourceUrl,score:999}));
+  assert.deepEqual(filterTrendObservations([...bad,base]),[base],country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',[base]);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...bad,base]);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

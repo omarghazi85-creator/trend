@@ -1307,3 +1307,20 @@ test('unconsumed geographic connectors match complete headline words, not substr
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+test('country articles in natural French and English preserve internal detail links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','Markets',name));
+ const literal=item('eg-search-2026-11-25','Coast de la mer','مصر');
+ const {nodes,requests}=setup([page(1,[...rows,literal],false)]);
+ await flush();
+ const cases=[['Markets in the Sudan',2],['Markets from the Sudan',2],['Markets le Soudan',2],['Markets dans le Soudan',2],['Markets la Somalie',3],['Markets de la Somalie',3],['Markets dans la Somalie',3],['Markets les Comores',5],['Markets dans les Comores',5],['Markets in Saudi Arabia',0],['Markets in Egypt',1],['Markets de Djibouti',4]];
+ for(const [query,index] of cases){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[index].link],query);
+ }
+ nodes.query.value='Coast de la mer';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[literal.link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

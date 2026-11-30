@@ -432,3 +432,28 @@ test('source URLs reject bidi controls at every decoding layer while retaining o
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+
+test('source URL controls cannot survive dot-segment removal or the final decoding layer',()=>{
+ const controls=[...Array.from({length:32},(_,i)=>i),127,0x061c,0x200e,0x200f,0x202a,0x202b,0x202c,0x202d,0x202e,0x2066,0x2067,0x2068,0x2069];
+ for(const point of controls){
+  let encoded=String.fromCodePoint(point);
+  for(let depth=1;depth<=6;depth++){
+   encoded=encodeURIComponent(encoded);
+   for(const url of [
+    'https://example.com/news/'+encoded+'/../today',
+    'https://example.com/news?q=story'+encoded+'today',
+    'https://example.com/news#story'+encoded+'today'
+   ])assert.equal(isEditorialSourceUrlAllowed(url),false,JSON.stringify(url));
+  }
+ }
+ for(const url of [
+  'https://example.com/news/a/../today',
+  'https://example.com/news?q=100%25',
+  'https://example.com/news?q=market+today',
+  'https://example.com/news?q=100%2525',
+  'https://example.com/news?q=a%20b',
+  'https://example.com/news#today',
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر','économie'].map(label=>'https://example.com/news/'+encodeURIComponent(label))
+ ])assert.equal(isEditorialSourceUrlAllowed(url),true,url);
+});

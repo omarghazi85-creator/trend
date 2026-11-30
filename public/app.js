@@ -214,10 +214,11 @@ function render(){
  let residual=phrase;
  // A conjunction between complete country names joins geographic constraints,
  // not headline words. This also covers two aliases of the same country.
+ // A repeated geographic preposition may follow the conjunction.
  // Keep conjunctions elsewhere as literal search terms.
  if(namedCountries.length>0){
   const labels=matchedLabels.map(alias=>alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|');
-  residual=residual.replace(new RegExp('(?<= )('+labels+') +(?:and|et|و) +(?=(?:'+labels+')(?: |$))','gu'),'$1 ');
+  residual=residual.replace(new RegExp('(?<= )('+labels+') +(?:and|et|و|&) +(?=(?:(?:in|from|en|au|aux|dans(?: +les)?|de|du|des|a|pour|من|عن|في) +)?(?:'+labels+')(?: |$))','gu'),'$1 ');
  }
  for(const alias of matchedLabels){
   const escaped=alias.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');

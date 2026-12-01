@@ -109,10 +109,17 @@ export default async(request:Request):Promise<Response>=>{
  if(page<1||page>MAX_PAGE)return Response.json({error:'invalid_page'},{status:400,headers:{'cache-control':'no-store'}});
  const u=new URL(API);u.searchParams.set('type','page');u.searchParams.set('parent_id',String(ARCHIVE_PARENT_ID));u.searchParams.set('number',String(PAGE_SIZE));u.searchParams.set('offset',String((page-1)*PAGE_SIZE));
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8500);
+ // Stop upstream work when the client aborts, as well as on the existing deadline.
+ const signal=AbortSignal.any([request.signal,controller.signal]);
  try{
-   const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal:controller.signal,headers:{accept:'application/json'}});
-   if(!response.ok)throw new Error('upstream_unavailable');
-   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES,controller.signal);
+   signal.throwIfAborted();
+   const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal,headers:{accept:'application/json'}});
+   if(!response.ok){
+    // Do not leave an error response streaming after the deadline is cleared.
+    void response.body?.cancel('upstream_unavailable').catch(()=>{});
+    throw new Error('upstream_unavailable');
+   }
+   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES,signal);
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('bad_wpcom_payload');
    const record=payload as Record<string,unknown>;
    if(!Array.isArray(record.posts)||record.posts.length>PAGE_SIZE||typeof record.found!=='number'||!Number.isSafeInteger(record.found)||record.found<0)throw new Error('no_pages');

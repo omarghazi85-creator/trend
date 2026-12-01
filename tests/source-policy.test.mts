@@ -780,3 +780,33 @@ test('encoded XML character-data keys cannot hide an unchecked link destination'
   for(const key of keys)check({...base,extra:{'media:enclosure':{src:safe,[key]:'caption'}}},true);
  }
 });
+
+
+test('dot-separated feed destination fields use the same admission rules as XML namespace aliases',()=>{
+ const safe='https://example.com/news',other='https://example.com/weather',relative='/relative';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T19:23:00Z'};
+  const check=(key:string,value:unknown,expected:boolean)=>{
+   const row={...base,extra:{[key]:value}};
+   assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+key+' '+JSON.stringify(value));
+  };
+  for(const key of ['xml.base','@_xml.base','xml%2ebase','xml&#46;base','xml\\u002ebase','xml.\u200bbase']){
+   check(key,safe,true);check(key,relative,false);check(key,{url:safe},false);check(key,null,false);
+  }
+  for(const key of ['atom.link','rss.link','atom%2elink','rss&#46;link','atom\\u002elink']){
+   check(key,{href:safe},true);check(key,[{href:safe},{href:other}],true);
+   check(key,[safe,other],true);check(key,{href:relative},false);check(key,{rel:'alternate'},false);check(key,[],false);
+  }
+  for(const key of ['media.enclosure','media%2eenclosure','media&#46;enclosure']){
+   check(key,{src:safe},true);check(key,{type:'image/jpeg'},false);
+   check(key,{src:relative},false);check(key,[{src:safe},{src:other}],true);
+  }
+  for(const key of ['source.urls','atom.links','media.srcs','rss.links']){
+   check(key,[safe,other],true);check(key,[safe,relative],false);
+  }
+  for(const key of ['xml:base','xml_base','xml-base','xmlBase']){
+   check(key,safe,true);check(key,relative,false);
+  }
+  check('weather.score',42,true);check('report.label','Weather report',true);
+ }
+});

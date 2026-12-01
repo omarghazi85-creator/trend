@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once} from 'node:events';
+import {gzipSync} from 'node:zlib';
 import {readBoundedJsonStream,readBoundedJson} from '../src/bounded-json.mts';
 const label='السعودية مصر السودان الصومال جيبوتي جزر القمر';
 const payload=Buffer.from(JSON.stringify({label}));
@@ -23,4 +24,18 @@ test('real HTTP truncated declared body cannot pass as complete JSON',async()=>{
 });
 test('real Request preview parsing with multilingual text respects byte limit',async()=>{
  const mk=()=>new Request('http://localhost/preview',{method:'POST',body:payload});assert.deepEqual(await readBoundedJson(mk(),payload.length),{label});await assert.rejects(readBoundedJson(mk(),payload.length-1),{message:'payload_too_large'});
+});
+
+// Fetch exposes decoded bytes; a compressed Content-Length must not bypass the bound.
+test('real gzip response enforces the decoded byte limit',async()=>{
+ const data=Buffer.from(JSON.stringify({label:label.repeat(100)}));
+ const compressed=gzipSync(data);
+ assert.ok(compressed.length<data.length-1);
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json','content-encoding':'gzip','content-length':compressed.length});res.end(compressed);},async url=>{
+  const good=await fetch(url);assert.equal(good.headers.get('content-length'),String(compressed.length));
+  assert.deepEqual(await readBoundedJsonStream(good.body,good.headers.get('content-length'),data.length),{label:label.repeat(100)});
+  assert.equal(good.body?.locked,false);
+  const bad=await fetch(url);await assert.rejects(readBoundedJsonStream(bad.body,bad.headers.get('content-length'),data.length-1),{message:'payload_too_large'});
+  assert.equal(bad.body?.locked,false);
+ });
 });

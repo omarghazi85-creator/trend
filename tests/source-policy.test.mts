@@ -611,3 +611,29 @@ test('repeated unqualified XML links require every destination at root and neste
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+test('XML Base metadata must carry a screened absolute HTTPS destination',async()=>{
+ const safe='https://example.com/news/';
+ const good=[safe,'https://news.example.com/weather/'];
+ const bad=['../news/','/news/','news/','',null,true,123,[],{href:safe},
+  '//example.com/news/','http://example.com/news/','https://onlyfans.com/news/'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-11-28T08:00:00Z'};
+  const rows=(value:unknown)=>[
+   {...base,'xml:base':value},
+   {...base,extra:{'@xml:base':value}},
+   {...base,extra:{'@_xml:base':value}},
+   {...base,extra:{$:{'xml:base':value}}},
+   {...base,extra:{_attributes:{'xml:base':value}}},
+   {...base,extra:{'xml%3Abase':value}}
+  ];
+  const allowed=good.flatMap(rows);
+  const denied=bad.flatMap(rows).map(row=>({...row,score:999}));
+  assert.deepEqual(filterTrendObservations([...denied,...allowed]),allowed,country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',allowed);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...denied,...allowed]);
+  assert.equal(clean.terms.length,1,country);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

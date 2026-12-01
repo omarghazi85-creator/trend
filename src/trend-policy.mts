@@ -465,6 +465,12 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // variants of metadata keys; otherwise a relative URL can look like prose.
   const destinationKey=decodedKey.normalize('NFKC')
    .replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
+  // XML Base controls how a downstream parser resolves relative destinations.
+  // Treat it as an explicit source URL, not a free-text metadata label.
+  // Require a screened absolute HTTPS base even inside XML attribute groups.
+  if(/^xml:base$/iu.test(destinationKey.replace(/^@_?/u,''))){
+   return isEditorialSourceUrlAllowed(entry);
+  }
   // Plural URL aliases are destinations, not free-text metadata.
   // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
   // XML parsers may prefix plural attributes with @ or @_. Apply the

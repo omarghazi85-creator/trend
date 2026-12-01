@@ -468,7 +468,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // XML Base controls how a downstream parser resolves relative destinations.
   // Treat it as an explicit source URL, not a free-text metadata label.
   // Require a screened absolute HTTPS base even inside XML attribute groups.
-  if(/^xml:base$/iu.test(destinationKey.replace(/^@_?/u,''))){
+  // Some XML-to-JSON adapters flatten namespace separators or use camelCase.
+  if(/^xml(?::|_|-)?base$/iu.test(destinationKey.replace(/^@_?/u,''))){
    return isEditorialSourceUrlAllowed(entry);
   }
   // Plural URL aliases are destinations, not free-text metadata.

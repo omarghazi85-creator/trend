@@ -637,3 +637,17 @@ test('XML Base metadata must carry a screened absolute HTTPS destination',async(
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+test('flattened XML Base aliases are screened before observation admission',()=>{
+ const safe=['https://example.com/news/','https://news.example.com/weather/'];
+ const keys=['xml_base','xml-base','xmlBase','@_xml_base','@xml-base','xml%5Fbase','xml:base'];
+ const bad=['../news/','/news/','news/','',null,true,123,[],{href:safe[0]},
+  '//example.com/news/','http://example.com/news/','https://onlyfans.com/news/'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T04:00:00Z'};
+  const denied=keys.flatMap(key=>bad.map(value=>({...base,extra:{[key]:value}})));
+  const allowed=keys.flatMap(key=>safe.map(value=>({...base,extra:{[key]:value}})));
+  const control={...base,extra:{xml_lang:'fr',media_duration:30,base:'regional'}};
+  assert.deepEqual(filterTrendObservations([...denied,...allowed,control]),[...allowed,control],country);
+ }
+});

@@ -286,8 +286,10 @@ async function loadMore(){
   const response=await fetch('/.netlify/functions/archive?page='+nextPage,{
     method:'GET',signal:controller.signal,headers:{accept:'application/json'}
   });
-  if(!response.ok)throw new Error('archive_proxy_unavailable');
+  if(controller.signal.aborted||!response.ok)throw new Error('archive_proxy_unavailable');
   const payload=await response.json();
+  // A late response must not advance the archive page after its deadline.
+  if(controller.signal.aborted)throw new Error('archive_proxy_unavailable');
   if(!payload||payload.scope!=='latest_archived_pages_only'||!Array.isArray(payload.items)||payload.items.length>100||payload.page!==nextPage||typeof payload.has_more!=='boolean')throw new Error('invalid_archive');
   // The archive proxy returns at most 100 candidates per page. Reject oversized
   // responses before filtering/rendering, keeping the current page retryable.

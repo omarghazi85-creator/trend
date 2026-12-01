@@ -718,3 +718,21 @@ test('archive rejects noncanonical pagination cache keys without an upstream req
   assert.equal(calls.length,11);
  }finally{globalThis.fetch=original;}
 });
+
+test('contradictory archive totals are never cached; coherent empty windows and counts retain one request',async()=>{
+ const base='https://preview.example/.netlify/functions/archive';
+ const original=globalThis.fetch;
+ try{
+  for(const [page,found,rows,status] of [[1,0,1,503],[1,1,2,503],[2,100,1,503],[2,101,2,503],[10,900,1,503],[1,0,0,200],[2,100,0,200],[2,101,1,200],[10,901,1,200],[10,1038,0,200]]){
+   let calls=0;
+   // Null rows deliberately isolate envelope validation from editorial classification.
+   globalThis.fetch=async()=>{calls++;return Response.json({found,posts:Array(rows).fill(null)});};
+   const result=await archive(new Request(base+'?page='+page));
+   const context='page '+page+', found '+found+', rows '+rows;
+   assert.equal(result.status,status,context);
+   assert.equal(result.headers.get('cache-control'),status===503?'no-store':'public, max-age=300, s-maxage=600',context);
+   assert.deepEqual((await result.json()).items,[],context);
+   assert.equal(calls,1,context);
+  }
+ }finally{globalThis.fetch=original;}
+});

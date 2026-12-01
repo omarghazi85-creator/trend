@@ -651,3 +651,26 @@ test('flattened XML Base aliases are screened before observation admission',()=>
   assert.deepEqual(filterTrendObservations([...denied,...allowed,control]),[...allowed,control],country);
  }
 });
+
+test('flattened namespace aliases screen destinations and preserve feed metadata',()=>{
+ const safe='https://example.com/news';
+ const singular=['atom_link','rss-link','atomLink','RSSLink','@_atom:link','@rss_link'];
+ const plural=['atom_links','rssLinks','@_rss-source-uris','media_urls'];
+ const enclosure=['rss_enclosures','mediaEnclosure','@_rss:enclosures'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T05:00:00Z'};
+  const row=(key:string,value:unknown)=>({...base,extra:{[key]:value}});
+  const denied=[
+   ...singular.flatMap(key=>['/relative',{rel:'alternate'},{href:'/relative'},[safe,'/relative']].map(value=>row(key,value))),
+   ...plural.flatMap(key=>[['/relative'],[safe,'/relative'],{rel:'alternate'}].map(value=>row(key,value))),
+   ...enclosure.flatMap(key=>[['/relative'],[{src:'/relative'}],{type:'audio/mpeg'}].map(value=>row(key,value)))
+  ];
+  const allowed=[
+   ...singular.flatMap(key=>[safe,{href:safe},[{href:safe},{url:safe}]].map(value=>row(key,value))),
+   ...plural.flatMap(key=>[[safe],[{href:safe}]].map(value=>row(key,value))),
+   ...enclosure.flatMap(key=>[[safe],{src:safe}].map(value=>row(key,value))),
+   {...base,extra:{media_duration:30,rss_category:'markets',atomTitle:'Weather'}}
+  ];
+  assert.deepEqual(filterTrendObservations([...denied,...allowed]),allowed,country);
+ }
+});

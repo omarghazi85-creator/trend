@@ -477,13 +477,14 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // XML parsers may prefix plural attributes with @ or @_. Apply the
   // same destination validation instead of treating their values as prose.
   // Recognize the standard Atom, RSS and Media RSS namespace prefixes as well.
-  const pluralDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/^(?:atom|rss|media):/iu,'').replace(/[_-]/gu,'');
+  const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_-]/gu,'');
+  const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !isEditorialFeedLinksAllowed(entry))return false;
   // Repeated Atom/RSS link elements can be represented by the singular XML key.
   // Validate every destination, including structured attributes, before recursion.
-  const namespacedLink=/^(?:atom|rss):link$/iu.test(destinationKey);
+  const namespacedLink=/^(?:atom|rss):?link$/iu.test(compactDestinationKey);
   if(namespacedLink&&!isEditorialFeedLinksAllowed(entry))return false;
   if(!namespacedLink&&/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
    if(typeof entry==='string')return isEditorialSourceUrlAllowed(entry);

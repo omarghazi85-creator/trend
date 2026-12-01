@@ -16,7 +16,7 @@ function element(tag='div'){
     setAttribute(name,value){this.attributes[name]=value;},
   };
 }
-function setup(pages){
+function setup(pages,overrides={}){
   const ids=['countries','countrySelect','query','results','status','typeSelect','loadMore','searchBtn'];
   const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
   const requests=[];
@@ -30,6 +30,7 @@ function setup(pages){
   runInNewContext(script,{
     document:{getElementById:id=>nodes[id],createElement:element},
     fetch,AbortController,setTimeout,clearTimeout,Set,Boolean,Array,String,
+    ...overrides,
   });
   return {nodes,requests};
 }
@@ -1547,4 +1548,48 @@ test('geographic conjunctions accept repeated prepositions without dropping head
   assert.deepEqual(nodes.results.children.map(n=>n.href),expected.map(row=>row.link),query);
  }
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});
+
+for(const stage of ['headers','body'])for(const initialPage of [0,1])test('archive '+stage+' deadline keeps page '+(initialPage+1)+' retryable',async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name],i)=>{
+  const row=item(code+'-search-2026-11-30','حصيلة '+name,name);
+  return i%2?{...row,link:row.link+'/'}:row;
+ });
+ const existing=initialPage?rows.slice(0,2):[],remaining=initialPage?rows.slice(2):rows;
+ const calls:string[]=[];let deadline:()=>void,reads=0,late=!initialPage;
+ const {nodes}=setup([],{
+  setTimeout(fn:()=>void,ms:number){assert.equal(ms,8500);deadline=fn;return 1;},
+  clearTimeout(){},
+  async fetch(url:string,options:{signal:AbortSignal}){
+   calls.push(url);
+   const n=Number(new URL(url,'https://preview.example').searchParams.get('page'));
+   const expiring=late;
+   if(expiring&&stage==='headers')deadline();
+   return {ok:true,async json(){
+    reads++;
+    if(expiring&&stage==='body')deadline();
+    return initialPage&&n===1?page(1,existing,true):page(initialPage+1,remaining,false);
+   }};
+  }
+ });
+ await flush();
+ if(initialPage){
+  assert.deepEqual(nodes.results.children.map(n=>n.href),existing.map(row=>row.link));
+  late=true;
+  await nodes.loadMore.dispatch('click');
+  await flush();
+ }
+ assert.deepEqual(nodes.results.children.map(n=>n.href),existing.map(row=>row.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ assert.equal(nodes.loadMore.disabled,false);
+ assert.equal(reads,initialPage+(stage==='headers'?0:1));
+ late=false;
+ await nodes.loadMore.dispatch('click');
+ await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(row=>row.link));
+ assert.equal(nodes.loadMore.hidden,true);
+ assert.doesNotMatch(nodes.status.textContent,/تعذر تحميل/);
+ const target='/.netlify/functions/archive?page='+(initialPage+1);
+ assert.deepEqual(calls,initialPage?['/.netlify/functions/archive?page=1',target,target]:[target,target]);
 });

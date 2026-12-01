@@ -106,3 +106,30 @@ test('preview request reads retain normal JSON behavior and respect request canc
  await assert.rejects(readBoundedJson(request,64),{message:'invalid_json'});
  assert.equal(request.body?.locked,false);
 });
+
+test('ready empty and tiny chunks cannot starve the abort timer',async()=>{
+ for(const chunk of [new Uint8Array(0),encode(' ')]){
+  const controller=new AbortController();let pulls=0,cancellations=0;
+  const body=new ReadableStream<Uint8Array>({pull(c){
+   if(pulls++<4096)c.enqueue(chunk);else{c.enqueue(encode('{}'));c.close();}
+  },cancel(){cancellations++;}},{highWaterMark:0});
+  const timer=setTimeout(()=>controller.abort(),0);
+  try{
+   await assert.rejects(readBoundedJsonStream(body,null,8192,controller.signal),{message:'invalid_json'});
+   assert.ok(pulls<4096);
+   assert.equal(cancellations,1);
+   assert.equal(body.locked,false);
+  }finally{clearTimeout(timer);}
+ }
+});
+
+test('cooperative reads preserve valid Arabic JSON and the exact byte limit',async()=>{
+ const expected={label:'السعودية مصر السودان الصومال جيبوتي جزر القمر'};
+ const input=encode(' '.repeat(4096)+JSON.stringify(expected));
+ let offset=0;
+ const body=new ReadableStream<Uint8Array>({pull(c){
+  if(offset===input.length)c.close();else c.enqueue(input.subarray(offset,++offset));
+ }},{highWaterMark:0});
+ assert.deepEqual(await readBoundedJsonStream(body,String(input.length),input.length,new AbortController().signal),expected);
+ assert.equal(body.locked,false);
+});

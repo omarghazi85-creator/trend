@@ -468,7 +468,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !isEditorialFeedLinksAllowed(entry))return false;
-  if(/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
+  // Repeated Atom/RSS link elements can be represented by the singular XML key.
+  // Validate every destination, including structured attributes, before recursion.
+  const namespacedLink=/^(?:atom|rss):link$/iu.test(destinationKey);
+  if(namespacedLink&&!isEditorialFeedLinksAllowed(entry))return false;
+  if(!namespacedLink&&/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
    if(typeof entry==='string')return isEditorialSourceUrlAllowed(entry);
    // Optional destinations can be absent, but a scalar URL field must not
    // bypass HTTPS validation by wrapping a relative path in an array or object.

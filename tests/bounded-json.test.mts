@@ -44,3 +44,31 @@ test('rejects an extra byte after growing to the exact limit',async()=>{
  assert.equal(cancellations,1);
  assert.equal(body.locked,false);
 });
+
+test('malformed UTF-8 and incomplete JSON fail closed without retaining a reader lock',async()=>{
+ for(const bytes of [Uint8Array.of(34,0xc3,34),Uint8Array.of(34,0xed,0xa0,0x80,34),
+  Uint8Array.of(34,0xe2,0x82),encode('{"label":'),new Uint8Array(0)]){
+  const body=new ReadableStream<Uint8Array>({start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b));c.close();}});
+  await assert.rejects(readBoundedJsonStream(body,null,64),{message:'invalid_json'});
+  assert.equal(body.locked,false);
+ }
+ await assert.rejects(readBoundedJsonStream(null,null,64),{message:'invalid_json'});
+});
+
+test('malformed declared lengths cancel before pulling or locking the body',async()=>{
+ for(const declared of ['','-1','1.5','1e2',' 4','4,4','Infinity','9007199254740993']){
+  let pulls=0,cancellations=0;
+  const body=new ReadableStream<Uint8Array>({pull(){pulls++;},cancel(){cancellations++;}},{highWaterMark:0});
+  await assert.rejects(readBoundedJsonStream(body,declared,64),{message:'payload_too_large'});
+  assert.equal(pulls,0);
+  assert.equal(cancellations,1);
+  assert.equal(body.locked,false);
+ }
+});
+
+test('upstream stream errors release the reader and do not return partial JSON',async()=>{
+ const failure=new Error('upstream read failed');let pulls=0;
+ const body=new ReadableStream<Uint8Array>({pull(c){if(pulls++===0)c.enqueue(encode('{"label":'));else c.error(failure);}},{highWaterMark:0});
+ await assert.rejects(readBoundedJsonStream(body,null,64),error=>error===failure);
+ assert.equal(body.locked,false);
+});

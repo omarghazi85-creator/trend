@@ -538,3 +538,29 @@ test('XML-prefixed plural destination fields require safe HTTPS before aggregati
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+
+test('namespaced XML destinations are screened before snapshots without rejecting metadata',async()=>{
+ const fields=['atom:links','media:urls','rss:enclosures','@_atom:hrefs','@media:source_uris','media:srcs','media:enclosure','rss:permalinks'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-11-28T08:00:00Z'};
+  const url='https://example.com/news';
+  const bad=fields.flatMap(key=>[
+   {...base,extra:{[key]:['/relative']},score:999},
+   {...base,extra:{[key]:[url,'/relative']},score:999}
+  ]);
+  const good=fields.map(key=>({...base,extra:{[key]:[url]}}));
+  const controls=[
+   {...base,extra:{'media:duration':30,'rss:category':'markets'}},
+   {...base,extra:{'atom:links':[{href:url}]}},
+   {...base,extra:{'rss:enclosures':[{'@_src':url}]}}
+  ];
+  const allowed=[...good,...controls];
+  assert.deepEqual(filterTrendObservations([...bad,...allowed]),allowed,country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',allowed);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...bad,...allowed]);
+  assert.equal(clean.terms.length,1,country);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

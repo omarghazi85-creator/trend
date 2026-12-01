@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readBoundedJsonStream} from '../src/bounded-json.mts';
+import {readBoundedJson,readBoundedJsonStream} from '../src/bounded-json.mts';
 const encode=(s:string)=>new TextEncoder().encode(s);
 
 test('oversized streams reject promptly even if cancellation never settles or rejects', {timeout:1000}, async()=>{
@@ -71,4 +71,38 @@ test('upstream stream errors release the reader and do not return partial JSON',
  const body=new ReadableStream<Uint8Array>({pull(c){if(pulls++===0)c.enqueue(encode('{"label":'));else c.error(failure);}},{highWaterMark:0});
  await assert.rejects(readBoundedJsonStream(body,null,64),error=>error===failure);
  assert.equal(body.locked,false);
+});
+
+
+test('aborted reads never accept a complete-looking prefix or await upstream cancellation',async()=>{
+ for(const cancel of [()=>new Promise<void>(()=>{}),()=>Promise.reject(new Error('cancel failed'))]){
+  const controller=new AbortController();let cancellations=0;
+  const body=new ReadableStream<Uint8Array>({start(c){c.enqueue(encode('{"label":"السودان"}'));},cancel(){cancellations++;return cancel();}});
+  const reading=readBoundedJsonStream(body,null,64,controller.signal);
+  await Promise.resolve();controller.abort();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+   await assert.rejects(Promise.race([reading,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('read stalled')),1000);})]),{message:'invalid_json'});
+   assert.equal(cancellations,1);
+   assert.equal(body.locked,false);
+  }finally{clearTimeout(timer);}
+ }
+});
+
+test('a pre-aborted stream is cancelled without pulling',async()=>{
+ const controller=new AbortController();controller.abort();let pulls=0,cancellations=0;
+ const body=new ReadableStream<Uint8Array>({pull(c){pulls++;c.enqueue(encode('{}'));c.close();},cancel(){cancellations++;}},{highWaterMark:0});
+ await assert.rejects(readBoundedJsonStream(body,null,64,controller.signal),{message:'invalid_json'});
+ assert.equal(pulls,0);
+ assert.equal(cancellations,1);
+ assert.equal(body.locked,false);
+});
+
+test('preview request reads retain normal JSON behavior and respect request cancellation',async()=>{
+ const label='الصومال جيبوتي جزر القمر السعودية مصر السودان';
+ assert.deepEqual(await readBoundedJson(new Request('https://preview.example',{method:'POST',body:JSON.stringify({label})}),256),{label});
+ const controller=new AbortController();controller.abort();
+ const request=new Request('https://preview.example',{method:'POST',body:'{}',signal:controller.signal});
+ await assert.rejects(readBoundedJson(request,64),{message:'invalid_json'});
+ assert.equal(request.body?.locked,false);
 });

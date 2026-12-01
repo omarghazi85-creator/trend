@@ -123,6 +123,9 @@ export default async(request:Request):Promise<Response>=>{
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('bad_wpcom_payload');
    const record=payload as Record<string,unknown>;
    if(!Array.isArray(record.posts)||record.posts.length>PAGE_SIZE||typeof record.found!=='number'||!Number.isSafeInteger(record.found)||record.found<0)throw new Error('no_pages');
+   // A nonempty upstream slice cannot extend beyond its reported total.
+   // Do not cache contradictory pagination metadata or request a second page.
+   if(record.posts.length>0&&(page-1)*PAGE_SIZE+record.posts.length>record.found)throw new Error('inconsistent_page_count');
    // Deduplicate only after editorial admission. A rejected duplicate must not
    // reserve a destination and suppress a valid row later in the same response.
    // Both accepted permalink forms refer to the same archive page; preserve

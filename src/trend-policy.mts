@@ -483,7 +483,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Treat it as an explicit source URL, not a free-text metadata label.
   // Require a screened absolute HTTPS base even inside XML attribute groups.
   // Some XML-to-JSON adapters flatten namespace separators or use camelCase.
-  if(/^xml(?::|_|-)?base$/iu.test(destinationKey.replace(/^@_?/u,''))){
+  if(/^xml(?::|_|-|\.)?base$/iu.test(destinationKey.replace(/^@_?/u,''))){
    return isEditorialSourceUrlAllowed(entry);
   }
   // Plural URL aliases are destinations, not free-text metadata.
@@ -491,7 +491,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // XML parsers may prefix plural attributes with @ or @_. Apply the
   // same destination validation instead of treating their values as prose.
   // Recognize the standard Atom, RSS and Media RSS namespace prefixes as well.
-  const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_-]/gu,'');
+  // Flattened XML/JSON adapters also use dot-separated namespace paths.
+  const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&

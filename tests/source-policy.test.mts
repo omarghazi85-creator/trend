@@ -704,3 +704,27 @@ test('structured src lists preserve safe media and reject mixed destinations and
   }
  }
 });
+
+test('XML link text destinations are screened without changing enclosure semantics',()=>{
+ const safe='https://example.com/news',other='https://example.com/weather',blocked='https://onlyfans.com/news';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T06:00:00Z'};
+  const check=(row:typeof base & Record<string,unknown>,expected:boolean)=>{
+   assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+  };
+  for(const key of ['#text','_text']){
+   for(const value of [{[key]:safe},{[key]:safe,href:other},[{[key]:safe},{href:other}],{[key]:safe,$:{href:other}}]){
+    check({...base,link:value},true);
+    for(const field of ['atom:link','rss:link','atomLink','links'])check({...base,extra:{[field]:value}},true);
+   }
+   for(const value of [{[key]:'/relative'},{[key]:blocked},{[key]:null},{[key]:[safe]},
+      {href:safe,[key]:'/relative'},[{[key]:safe},{[key]:blocked}],
+      {[key]:safe,$:{href:blocked}},{_attributes:{[key]:safe}}]){
+    check({...base,link:value},false);
+    for(const field of ['atom:link','rss:link','atomLink','links'])check({...base,extra:{[field]:value}},false);
+   }
+   check({...base,extra:{'media:enclosure':{[key]:safe}}},false);
+   check({...base,extra:{'media:enclosure':{src:safe,[key]:'caption'}}},true);
+  }
+ }
+});

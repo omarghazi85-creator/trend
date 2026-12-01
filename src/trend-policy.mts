@@ -463,7 +463,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
   // XML parsers may prefix plural attributes with @ or @_. Apply the
   // same destination validation instead of treating their values as prose.
-  const pluralDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_-]/gu,'');
+  // Recognize the standard Atom, RSS and Media RSS namespace prefixes as well.
+  const pluralDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/^(?:atom|rss|media):/iu,'').replace(/[_-]/gu,'');
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !isEditorialFeedLinksAllowed(entry))return false;

@@ -1593,3 +1593,46 @@ for(const stage of ['headers','body'])for(const initialPage of [0,1])test('archi
  const target='/.netlify/functions/archive?page='+(initialPage+1);
  assert.deepEqual(calls,initialPage?['/.netlify/functions/archive?page=1',target,target]:[target,target]);
 });
+
+for(const stage of ['error','late'])for(const behavior of ['pending','rejected'])for(const initialPage of [0,1])test('archive '+stage+' body cancellation '+behavior+' keeps page '+(initialPage+1)+' retryable',{timeout:1000},async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name],i)=>{
+  const row=item(code+'-search-2026-11-30','حصيلة '+name,name);
+  return i%2?{...row,link:row.link+'/'}:row;
+ });
+ const existing=initialPage?rows.slice(0,2):[],remaining=initialPage?rows.slice(2):rows;
+ const calls:string[]=[];let deadline:()=>void,reads=0,cancellations=0,failed=!initialPage;
+ const {nodes}=setup([],{
+  setTimeout(fn:()=>void,ms:number){assert.equal(ms,8500);deadline=fn;return 1;},
+  clearTimeout(){},
+  async fetch(url:string){
+   calls.push(url);
+   const n=Number(new URL(url,'https://preview.example').searchParams.get('page'));
+   if(failed){
+    if(stage==='late')deadline();
+    return {ok:stage==='late',body:new ReadableStream({cancel(){
+     cancellations++;
+     return behavior==='pending'?new Promise<void>(()=>{}):Promise.reject(new Error('cancel rejected'));
+    }}),async json(){reads++;throw new Error('unexpected body read');}};
+   }
+   return {ok:true,async json(){reads++;return initialPage&&n===1?page(1,existing,true):page(initialPage+1,remaining,false);}};
+  }
+ });
+ await flush();
+ if(initialPage){
+  assert.deepEqual(nodes.results.children.map(n=>n.href),existing.map(row=>row.link));
+  failed=true;await nodes.loadMore.dispatch('click');await flush();
+ }
+ assert.equal(cancellations,1);
+ assert.equal(reads,initialPage);
+ assert.deepEqual(nodes.results.children.map(n=>n.href),existing.map(row=>row.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ assert.equal(nodes.loadMore.disabled,false);
+ failed=false;await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(row=>row.link));
+ assert.equal(nodes.loadMore.hidden,true);
+ assert.doesNotMatch(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(reads,initialPage+1);
+ const target='/.netlify/functions/archive?page='+(initialPage+1);
+ assert.deepEqual(calls,initialPage?['/.netlify/functions/archive?page=1',target,target]:[target,target]);
+});

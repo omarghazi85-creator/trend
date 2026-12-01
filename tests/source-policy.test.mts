@@ -674,3 +674,33 @@ test('flattened namespace aliases screen destinations and preserve feed metadata
   assert.deepEqual(filterTrendObservations([...denied,...allowed]),allowed,country);
  }
 });
+
+test('structured src lists preserve safe media and reject mixed destinations and empty singular links',()=>{
+ const safe='https://example.com/news',other='https://example.com/weather';
+ const srcFields=['srcs','@_srcs','media:srcs','media_srcs','imageSrcs','rss-media-srcs'];
+ const singular=['atom:link','rss:link','atomLink','@_rss_link'];
+ const goodSrc=[{src:safe},[{src:safe},{src:other}],{$:{'@_src':safe}},
+  {_attributes:{src:safe}},[safe,{src:other}],{src:safe,href:other},null,[]];
+ const badSrc=[{src:'/relative'},[{src:safe},{src:'/relative'}],
+  {src:safe,href:'/relative'},{src:safe,$:{src:'/relative'}},{type:'image/jpeg'},[null],
+  {src:safe,href:'https://onlyfans.com/news'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T06:00:00Z'};
+  const check=(key:string,value:unknown,expected:boolean)=>{
+   const row={...base,extra:{[key]:value}};
+   assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+key+' '+JSON.stringify(value));
+  };
+  for(const key of srcFields){
+   for(const value of goodSrc)check(key,value,true);
+   for(const value of badSrc)check(key,value,false);
+  }
+  for(const key of singular){
+   for(const value of [safe,{href:safe},[safe],null])check(key,value,true);
+   for(const value of [[],[null],{rel:'alternate'}])check(key,value,false);
+  }
+  for(const key of ['links','atom:links','urls']){
+   check(key,[{src:safe}],false);
+   check(key,[{href:safe}],true);
+  }
+ }
+});

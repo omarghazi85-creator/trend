@@ -16,9 +16,17 @@ export async function readBoundedJsonStream(body:ReadableStream<Uint8Array>|null
  // chunks do not consume storage; capacity never exceeds the byte limit.
  let bytes=new Uint8Array(0);
  let size=0;
+ let reads=0;
  try{
   if(signal?.aborted){onAbort();throw new Error('invalid_json');}
   while(true){
+   // Ready tiny/empty chunks can keep the microtask queue busy indefinitely.
+   // Yield before reading the next chunk so abort timers can run without
+   // retaining a borrowed upstream view across a task boundary.
+   if(signal&&++reads%1024===0){
+    await new Promise<void>(resolve=>setTimeout(resolve,0));
+    if(signal.aborted)throw new Error('invalid_json');
+   }
    const {done,value}=await reader.read();
    // Cancellation closes a pending read even when upstream cancellation
    // never settles. Do not parse a complete-looking prefix after abort.

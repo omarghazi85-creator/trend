@@ -299,9 +299,14 @@ async function loadMore(){
   // must not advance the cursor or suppress the next page. Legacy responses
   // without these fields remain readable.
   if(payload.available_in_window!==undefined&&payload.available_in_window!==payload.items.length)throw new Error('invalid_archive_count');
+  // Fixed offsets require the same page and window sizes on both sides.
+  if((payload.per_page!==undefined&&payload.per_page!==100)||
+     (payload.max_candidates!==undefined&&payload.max_candidates!==1000)||
+     (payload.window_truncated!==undefined&&typeof payload.window_truncated!=='boolean'))throw new Error('invalid_archive_count');
   if(payload.total_public_pages!==undefined){
    const total=payload.total_public_pages;
-   if(!Number.isSafeInteger(total)||total<0||payload.items.length>Math.min(100,Math.max(0,total-(nextPage-1)*100))||payload.has_more!==(nextPage<10&&nextPage*100<total))throw new Error('invalid_archive_count');
+   if(!Number.isSafeInteger(total)||total<0||payload.items.length>Math.min(100,Math.max(0,total-(nextPage-1)*100))||payload.has_more!==(nextPage<10&&nextPage*100<total)||
+      (payload.window_truncated!==undefined&&payload.window_truncated!==(total>1000)))throw new Error('invalid_archive_count');
   }
   // The archive proxy returns at most 100 candidates per page. Reject oversized
   // responses before filtering/rendering, keeping the current page retryable.

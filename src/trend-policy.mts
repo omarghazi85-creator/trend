@@ -367,7 +367,10 @@ function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false):b
   const keys=Object.keys(group);
   if(keys.length>32)return false;
   for(const key of keys){
-   if(!fields.test(key))continue;
+   // RSS link text can be represented by #text or _text in XML-to-JSON.
+   // Only direct link text is a destination; enclosure metadata is unchanged.
+   const xmlLinkText=!allowSrc&&group===record&&(key==='#text'||key==='_text');
+   if(!fields.test(key)&&!xmlLinkText)continue;
    destinations++;
    if(!isEditorialSourceUrlAllowed(group[key]))return false;
   }

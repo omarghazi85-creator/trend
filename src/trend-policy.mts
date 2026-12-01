@@ -367,9 +367,9 @@ function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false):b
   const keys=Object.keys(group);
   if(keys.length>32)return false;
   for(const key of keys){
-   // RSS link text can be represented by #text or _text in XML-to-JSON.
+   // RSS link text can be represented by #text, _text or xml2js's _ in XML-to-JSON.
    // Only direct link text is a destination; enclosure metadata is unchanged.
-   const xmlLinkText=!allowSrc&&group===record&&(key==='#text'||key==='_text');
+   const xmlLinkText=!allowSrc&&group===record&&(key==='#text'||key==='_text'||key==='_');
    if(!fields.test(key)&&!xmlLinkText)continue;
    destinations++;
    if(!isEditorialSourceUrlAllowed(group[key]))return false;
@@ -439,6 +439,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Scan camelCase and punctuation-separated aliases; fused adjacent tokens
   // also catch "x_videos_channel" without stripping the trailing boundary.
   // Limit the window to four tokens and the key to 100 characters.
+  // xml2js uses "_" as its default character-data key, not a label.
+  // Only accept a scalar text node; recognized link objects additionally
+  // validate its value as a destination before reaching this recursion.
+  if(key==='_')return typeof entry==='string'&&
+   isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1);
   if(key.length>100)return false;
   const decodedKey=decodeEditorialText(key);
   if(decodedKey===null)return false;

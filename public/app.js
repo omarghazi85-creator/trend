@@ -295,6 +295,14 @@ async function loadMore(){
   // A late response must not advance the archive page after its deadline.
   if(controller.signal.aborted)throw new Error('archive_proxy_unavailable');
   if(!payload||payload.scope!=='latest_archived_pages_only'||!Array.isArray(payload.items)||payload.items.length>100||payload.page!==nextPage||typeof payload.has_more!=='boolean')throw new Error('invalid_archive');
+  // Validate count metadata when supplied by the proxy. A contradictory slice
+  // must not advance the cursor or suppress the next page. Legacy responses
+  // without these fields remain readable.
+  if(payload.available_in_window!==undefined&&payload.available_in_window!==payload.items.length)throw new Error('invalid_archive_count');
+  if(payload.total_public_pages!==undefined){
+   const total=payload.total_public_pages;
+   if(!Number.isSafeInteger(total)||total<0||payload.items.length>Math.min(100,Math.max(0,total-(nextPage-1)*100))||payload.has_more!==(nextPage<10&&nextPage*100<total))throw new Error('invalid_archive_count');
+  }
   // The archive proxy returns at most 100 candidates per page. Reject oversized
   // responses before filtering/rendering, keeping the current page retryable.
   const valid=payload.items.filter(validArchiveItem);

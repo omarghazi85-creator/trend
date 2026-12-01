@@ -1636,3 +1636,31 @@ for(const stage of ['error','late'])for(const behavior of ['pending','rejected']
  const target='/.netlify/functions/archive?page='+(initialPage+1);
  assert.deepEqual(calls,initialPage?['/.netlify/functions/archive?page=1',target,target]:[target,target]);
 });
+
+
+for(const [label,alter] of [
+ ['count',p=>({...p,available_in_window:p.items.length+1})],
+ ['total',p=>({...p,total_public_pages:100})],
+ ['has_more',p=>({...p,has_more:false})],
+ ['noninteger',p=>({...p,total_public_pages:205.5})]
+])test('contradictory archive '+label+' metadata keeps the next page retryable',async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name],i)=>{
+  const row=item(code+'-search-2026-11-30','حصيلة '+name,name);
+  return i%2?{...row,link:row.link+'/'}:row;
+ });
+ const enriched=(n,items,total)=>({...page(n,items,n<10&&n*100<total),available_in_window:items.length,total_public_pages:total});
+ const first=enriched(1,rows.slice(0,2),205),second=enriched(2,rows.slice(2),205),third=enriched(3,[],205);
+ const pages=[first,alter(second),second,third],calls=[];
+ const {nodes}=setup([], {async fetch(url){calls.push(url);return {ok:true,json:async()=>pages.shift()};}});
+ await flush();
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.doesNotMatch(nodes.status.textContent,/تعذر تحميل/);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.equal(nodes.loadMore.hidden,true);
+ assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=3']);
+});

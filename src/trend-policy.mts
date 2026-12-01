@@ -481,11 +481,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
-     !isEditorialFeedLinksAllowed(entry))return false;
+     !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;
   // Repeated Atom/RSS link elements can be represented by the singular XML key.
   // Validate every destination, including structured attributes, before recursion.
   const namespacedLink=/^(?:atom|rss):?link$/iu.test(compactDestinationKey);
-  if(namespacedLink&&!isEditorialFeedLinksAllowed(entry))return false;
+  if(namespacedLink&&((Array.isArray(entry)&&entry.length===0)||!isEditorialFeedLinksAllowed(entry)))return false;
   if(!namespacedLink&&/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
    if(typeof entry==='string')return isEditorialSourceUrlAllowed(entry);
    // Optional destinations can be absent, but a scalar URL field must not

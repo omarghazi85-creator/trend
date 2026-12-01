@@ -237,3 +237,49 @@ test('empty WordPress lookup must agree with available collection totals before 
   assert.deepEqual(calls,['GET']);
  }finally{globalThis.fetch=original;}
 });
+
+for(const stage of ['GET','POST'])test('WordPress '+stage+' deadline also bounds body reading',{timeout:1000},async()=>{
+ const original=globalThis.fetch, originalTimeout=AbortSignal.timeout;
+ const calls:string[]=[];let cancelled=0;let current:AbortController;
+ try{
+  AbortSignal.timeout=()=>{current=new AbortController();return current.signal;};
+  globalThis.fetch=async(_url,opts)=>{
+   const method=opts?.method??'GET';calls.push(method);
+   const payload=method==='GET'?[]:{id:991,slug:candidate.slug,status:'draft'};
+   if(method!==stage)return Response.json(payload);
+   const controller=current;assert.equal(opts?.signal,controller.signal);
+   let timer:ReturnType<typeof setTimeout>;
+   return new Response(new ReadableStream<Uint8Array>({
+    start(c){c.enqueue(new TextEncoder().encode(JSON.stringify(payload)));timer=setTimeout(()=>c.close(),50);controller.abort();},
+    cancel(){cancelled++;clearTimeout(timer);}
+   }));
+  };
+  const response=await preview(request());
+  assert.equal(response.status,502);
+  assert.equal((await response.json()).error,stage==='GET'?'wordpress_lookup_not_confirmed':'wordpress_draft_not_confirmed');
+  assert.deepEqual(calls,stage==='GET'?['GET']:['GET','POST']);
+  assert.equal(cancelled,1);
+ }finally{globalThis.fetch=original;AbortSignal.timeout=originalTimeout;}
+});
+for(const stage of ['GET','POST'])test('WordPress '+stage+' non-success response releases its body',{timeout:1000},async()=>{
+ const original=globalThis.fetch;let cancelled=0;const calls:string[]=[];
+ try{
+  globalThis.fetch=async(_url,opts)=>{
+   const method=opts?.method??'GET';calls.push(method);
+   if(method!==stage)return Response.json([]);
+   return new Response(new ReadableStream<Uint8Array>({cancel(){cancelled++;return new Promise<void>(()=>{});}}),{status:503});
+  };
+  const response=await preview(request());
+  assert.equal(response.status,502);
+  assert.equal((await response.json()).error,stage==='GET'?'wordpress_lookup_failed':'wordpress_draft_failed');
+  assert.equal(cancelled,1);
+  assert.deepEqual(calls,stage==='GET'?['GET']:['GET','POST']);
+ }finally{globalThis.fetch=original;}
+});
+test('normal draft response still succeeds with one lookup and one confirmation',async()=>{
+ const original=globalThis.fetch;const calls:string[]=[];
+ try{
+  globalThis.fetch=async(_url,opts)=>{const method=opts?.method??'GET';calls.push(method);return Response.json(method==='GET'?[]:{id:991,slug:candidate.slug,status:'draft'});};
+  const response=await preview(request());assert.equal(response.status,200);assert.equal((await response.json()).results[0].action,'created_draft');assert.deepEqual(calls,['GET','POST']);
+ }finally{globalThis.fetch=original;}
+});

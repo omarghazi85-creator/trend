@@ -754,3 +754,29 @@ test('xml2js character-data keys preserve screened link destinations and bounded
   check({...base,link:{_text:safe}},true);
  }
 });
+
+
+test('encoded XML character-data keys cannot hide an unchecked link destination',()=>{
+ const safe='https://example.com/news',other='https://example.com/weather',blocked='https://onlyfans.com/news';
+ const keys=['#t%65xt','_t%65xt','#ｔｅｘｔ','_te\u200bxt','#t&#101;xt','_t\\u0065xt'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T09:00:00Z'};
+  const check=(row:typeof base & Record<string,unknown>,expected:boolean)=>{
+   assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+  };
+  for(const field of ['link','atom:link','rss:link','atomLink','links']){
+   const row=(value:unknown)=>field==='link'?{...base,link:value}:{...base,extra:{[field]:value}};
+   for(const key of keys){
+    for(const value of [{href:safe,[key]:'/relative'},{href:safe,[key]:null},
+      {href:safe,[key]:[safe]},{href:safe,[key]:blocked}])check(row(value),false);
+    for(const value of [{[key]:safe},{href:safe,[key]:other},
+      {[key]:safe,$:{href:other}}])check(row(value),true);
+   }
+   for(const key of ['#text','_text','_']){
+    check(row({[key]:safe}),true);
+    check(row({href:safe,[key]:'/relative'}),false);
+   }
+  }
+  for(const key of keys)check({...base,extra:{'media:enclosure':{src:safe,[key]:'caption'}}},true);
+ }
+});

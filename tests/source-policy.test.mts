@@ -564,3 +564,28 @@ test('namespaced XML destinations are screened before snapshots without rejectin
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+test('singular namespaced Atom and RSS link elements accept only screened destinations',async()=>{
+ const safe='https://example.com/news',other='https://example.com/sports';
+ const good=[safe,{href:safe},{'@_href':safe},{$:{href:safe}},
+  {_attributes:{href:safe}},[{href:safe},{href:other}],
+  [{$:{href:safe}},{_attributes:{href:other}}],null];
+ const bad=['/relative','http://example.com/news',{}, {rel:'alternate'},
+  {href:'/relative'},{href:safe,$:{href:'/relative'}},
+  [{href:safe},{href:'/relative'}],[safe,'/relative'],
+  {href:safe,src:'/relative'},{href:safe,description:'onlyfans'},
+  [{href:safe},{href:'https://onlyfans.com/news'}],
+  Array.from({length:25},()=>({href:safe}))];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-11-28T08:00:00Z'};
+  const fields=['atom:link','rss:link'];
+  const allowed=fields.flatMap(key=>good.map(value=>({...base,extra:{[key]:value}})));
+  const denied=fields.flatMap(key=>bad.map(value=>({...base,extra:{[key]:value},score:999})));
+  assert.deepEqual(filterTrendObservations([...denied,...allowed]),allowed,country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',allowed);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...denied,...allowed]);
+  assert.equal(clean.terms.length,1,country);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

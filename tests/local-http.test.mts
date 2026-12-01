@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {once} from 'node:events';
+import {readBoundedJsonStream,readBoundedJson} from '../src/bounded-json.mts';
+const label='السعودية مصر السودان الصومال جيبوتي جزر القمر';
+const payload=Buffer.from(JSON.stringify({label}));
+async function withServer(handler:http.RequestListener,run:(url:string)=>Promise<void>){
+ const s=http.createServer(handler);s.listen(0,'127.0.0.1');await once(s,'listening');
+ try{await run(`http://127.0.0.1:${(s.address() as any).port}`);}finally{s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}
+}
+test('real HTTP chunked response with split Arabic UTF-8, exact byte limit',async()=>{
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json'});for(const byte of payload)res.write(Buffer.from([byte]));res.end();},async url=>{const r=await fetch(url);assert.equal(r.headers.get('content-length'),null);assert.deepEqual(await readBoundedJsonStream(r.body,r.headers.get('content-length'),payload.length),{label});assert.equal(r.body?.locked,false);});
+});
+test('real HTTP chunked response exceeding limit by one byte rejects',async()=>{
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.write(payload);res.end(' ');},async url=>{const r=await fetch(url);await assert.rejects(readBoundedJsonStream(r.body,r.headers.get('content-length'),payload.length),{message:'payload_too_large'});assert.equal(r.body?.locked,false);});
+});
+test('real HTTP incomplete stream with valid-looking prefix cannot pass after abort',async()=>{
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.write(payload);},async url=>{const c=new AbortController();const r=await fetch(url,{signal:c.signal});const p=readBoundedJsonStream(r.body,null,payload.length,c.signal);setTimeout(()=>c.abort(),25);await assert.rejects(p);assert.equal(r.body?.locked,false);});
+});
+test('real HTTP truncated declared body cannot pass as complete JSON',async()=>{
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json','content-length':payload.length+10});res.write(payload,()=>res.socket?.destroy());},async url=>{await assert.rejects(async()=>{const r=await fetch(url);await readBoundedJsonStream(r.body,r.headers.get('content-length'),payload.length+10);});});
+});
+test('real Request preview parsing with multilingual text respects byte limit',async()=>{
+ const mk=()=>new Request('http://localhost/preview',{method:'POST',body:payload});assert.deepEqual(await readBoundedJson(mk(),payload.length),{label});await assert.rejects(readBoundedJson(mk(),payload.length-1),{message:'payload_too_large'});
+});

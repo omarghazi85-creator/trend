@@ -369,7 +369,13 @@ function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false):b
   for(const key of keys){
    // RSS link text can be represented by #text, _text or xml2js's _ in XML-to-JSON.
    // Only direct link text is a destination; enclosure metadata is unchanged.
-   const xmlLinkText=!allowSrc&&group===record&&(key==='#text'||key==='_text'||key==='_');
+   // Apply the same decoded-key policy as the recursive metadata guard.
+   // A valid href must not mask an encoded or invisible text destination.
+   if(key.length>100)return false;
+   const textKey=!allowSrc&&group===record
+    ?decodeEditorialText(key)?.normalize('NFKC').replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'')
+    :undefined;
+   const xmlLinkText=textKey==='#text'||textKey==='_text'||textKey==='_';
    if(!fields.test(key)&&!xmlLinkText)continue;
    destinations++;
    if(!isEditorialSourceUrlAllowed(group[key]))return false;

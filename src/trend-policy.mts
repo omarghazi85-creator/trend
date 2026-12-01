@@ -383,6 +383,12 @@ function isEditorialFeedLinksAllowed(value:unknown):boolean {
  const allowed=(entry:unknown)=>isEditorialSourceUrlAllowed(entry)||isEditorialFeedLinkObjectAllowed(entry);
  return Array.isArray(value)?value.length<=24&&value.every(allowed):allowed(value);
 }
+// Repeated unqualified XML link elements can arrive as a nonempty array.
+// Keep singular null/empty values and malformed mixed arrays rejected.
+function isEditorialSingularFeedLinkAllowed(value:unknown):boolean {
+ return value!==undefined&&value!==null&&
+  (!Array.isArray(value)||value.length>0)&&isEditorialFeedLinksAllowed(value);
+}
 // RSS enclosures are media destinations, even when an XML parser exposes
 // URL attributes with @ or @_ prefixes. Metadata alone is not an enclosure.
 function isEditorialEnclosuresAllowed(value:unknown):boolean {
@@ -478,7 +484,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
    // bypass HTTPS validation by wrapping a relative path in an array or object.
    // Atom/RSS link objects are legitimate containers; their own href is screened.
    if(entry!==undefined&&entry!==null&&
-      (!/^link$/iu.test(destinationKey)||!isEditorialFeedLinkObjectAllowed(entry)))return false;
+      (!/^link$/iu.test(destinationKey)||!isEditorialSingularFeedLinkAllowed(entry)))return false;
   }
   const isRootLabel=depth===0&&/^(?:title|name|term|description|excerpt|summary|caption|content|subtitle|body|text)$/u.test(key);
   // XML attribute dictionaries can add one scalar metadata leaf at depth five.
@@ -542,7 +548,7 @@ export function isEditorialObservationAllowed(item:EditorialObservation):boolean
    'source_url','media_url','image_url','original_url','video_url','thumbnail_url'] as const){
   const value=item[field];
   if(value!==undefined&&!isEditorialSourceUrlAllowed(value)&&
-     !(field==='link'&&isEditorialFeedLinkObjectAllowed(value)))return false;
+     !(field==='link'&&isEditorialSingularFeedLinkAllowed(value)))return false;
  }
  // Feed libraries expose media links as arrays/objects, not just flat URLs.
  // Unknown nested markup or source destinations must fail closed as well.

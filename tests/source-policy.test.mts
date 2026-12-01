@@ -589,3 +589,25 @@ test('singular namespaced Atom and RSS link elements accept only screened destin
   assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
  }
 });
+
+test('repeated unqualified XML links require every destination at root and nested levels',async()=>{
+ const safe='https://example.com/news',other='https://example.com/weather';
+ const good=[[safe],[{href:safe},{url:other}],
+  [{$:{href:safe}},{_attributes:{href:other}}],[safe,{href:other}]];
+ const bad=[[],[null],[{}],[safe,'/relative'],
+  [{href:safe},{href:'http://example.com/news'}],
+  [{href:safe},{href:'https://onlyfans.com/news'}],
+  [{href:safe,description:'onlyfans'}],Array(25).fill(safe),[[safe]]];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-11-28T08:00:00Z'};
+  const rows=(link:unknown)=>[{...base,link},{...base,extra:{link}}];
+  const allowed=good.flatMap(rows);
+  const denied=bad.flatMap(rows).map(row=>({...row,score:999}));
+  assert.deepEqual(filterTrendObservations([...denied,...allowed]),allowed,country);
+  const clean=makeTrendSnapshot(country,'2026-11-28',allowed);
+  const mixed=makeTrendSnapshot(country,'2026-11-28',[...denied,...allowed]);
+  assert.equal(clean.terms.length,1,country);
+  assert.deepEqual(mixed,clean,country);
+  assert.equal(await snapshotDigest(mixed),await snapshotDigest(clean),country);
+ }
+});

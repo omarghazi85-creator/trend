@@ -728,3 +728,29 @@ test('XML link text destinations are screened without changing enclosure semanti
   }
  }
 });
+
+
+test('xml2js character-data keys preserve screened link destinations and bounded metadata',()=>{
+ const safe='https://example.com/news',other='https://example.com/weather',blocked='https://onlyfans.com/news';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-01T08:00:00Z'};
+  const check=(row:typeof base & Record<string,unknown>,expected:boolean)=>{
+   assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+  };
+  for(const field of ['link','atom:link','rss:link','atomLink','links']){
+   const row=(value:unknown)=>field==='link'?{...base,link:value}:{...base,extra:{[field]:value}};
+   for(const value of [{_:safe},{_:safe,href:other},{_:safe,$:{href:other}},[{_:safe},{href:other}]])
+    check(row(value),true);
+   for(const value of [{_:blocked},{_:'/relative',href:safe},{_:[safe]},{_:null,href:safe},
+     {_:safe,$:{href:blocked}},{_attributes:{_:safe}}])
+    check(row(value),false);
+  }
+  check({...base,extra:{description:{_:'Weather report'}}},true);
+  check({...base,extra:{description:{_:['Weather report']}}},false);
+  check({...base,extra:{description:{_:'pornography'}}},false);
+  check({...base,extra:{'media:enclosure':{url:safe,_:'Weather report'}}},true);
+  check({...base,extra:{'media:enclosure':{_:safe}}},false);
+  check({...base,link:{'#text':safe}},true);
+  check({...base,link:{_text:safe}},true);
+ }
+});

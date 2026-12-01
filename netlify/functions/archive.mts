@@ -112,7 +112,7 @@ export default async(request:Request):Promise<Response>=>{
  try{
    const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal:controller.signal,headers:{accept:'application/json'}});
    if(!response.ok)throw new Error('upstream_unavailable');
-   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES);
+   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES,controller.signal);
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('bad_wpcom_payload');
    const record=payload as Record<string,unknown>;
    if(!Array.isArray(record.posts)||record.posts.length>PAGE_SIZE||typeof record.found!=='number'||!Number.isSafeInteger(record.found)||record.found<0)throw new Error('no_pages');

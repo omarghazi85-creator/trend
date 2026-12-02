@@ -114,7 +114,9 @@ export default async(request:Request):Promise<Response>=>{
  try{
    signal.throwIfAborted();
    const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal,headers:{accept:'application/json'}});
-   if(!response.ok){
+   // The list endpoint must return a complete, authoritative HTTP 200 response.
+   // Do not cache accepted/partial/non-authoritative responses as archive pages.
+   if(response.status!==200){
     // Do not leave an error response streaming after the deadline is cleared.
     void response.body?.cancel('upstream_unavailable').catch(()=>{});
     throw new Error('upstream_unavailable');

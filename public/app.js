@@ -304,6 +304,10 @@ async function loadMore(){
   if((payload.per_page!==undefined&&payload.per_page!==100)||
      (payload.max_candidates!==undefined&&payload.max_candidates!==1000)||
      (payload.window_truncated!==undefined&&typeof payload.window_truncated!=='boolean'))throw new Error('invalid_archive_count');
+  // Even legacy responses without a total must respect the fixed window.
+  // A truncated window necessarily has more slices until the final page.
+  if((nextPage===10&&payload.has_more)||
+     (payload.window_truncated===true&&payload.has_more!==(nextPage<10)))throw new Error('invalid_archive_count');
   if(payload.total_public_pages!==undefined){
    const total=payload.total_public_pages;
    if(!Number.isSafeInteger(total)||total<0||payload.items.length>Math.min(100,Math.max(0,total-(nextPage-1)*100))||payload.has_more!==(nextPage<10&&nextPage*100<total)||

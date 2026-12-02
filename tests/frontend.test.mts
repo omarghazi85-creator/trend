@@ -1748,3 +1748,24 @@ test('attached Arabic conjunctions with repeated geographic prepositions preserv
  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[3].link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('natural Arabic day-month-year connectors preserve country archive links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>[
+  item(code+'-search-2026-11-26','حصيلة '+name,name),
+  item(code+'-search-2026-11-27','حصيلة '+name,name)
+ ]);
+ rows.push(item('eg-search-2026-11-28','نتائج من القاهرة عام جديد','مصر'));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[code,name]] of entries.entries()){
+  for(const date of ['٢٦ من نوفمبر ٢٠٢٦','26 نوفمبر عام 2026','٢٦ من نوفمبر من سنة ٢٠٢٦','26 من نوفمبر من عام 2026']){
+   const query='كلمات البحث في '+name+' يوم '+date;
+   nodes.query.value=query;nodes.searchBtn.dispatch('click');
+   assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i*2].link],query);
+  }
+ }
+ nodes.query.value='نتائج من القاهرة عام جديد مصر';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[12].link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

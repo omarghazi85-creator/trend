@@ -124,7 +124,7 @@ const gregorianMonthNumbers=new Map([
  ['سبتمبر','ايلول','شتنبر','September','septembre'],['اكتوبر','تشرين الاول','October','octobre'],
  ['نوفمبر','تشرين الثاني','نونبر','November','novembre'],['ديسمبر','كانون الاول','دجنبر','December','décembre']
 ].flatMap((aliases,i)=>aliases.map(alias=>[normalizeArabic(alias),String(i+1).padStart(2,'0')])));
-const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(1er|\\d{1,2})[\\s,،]+('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(\\d{4})(?![\\p{L}\\p{N}])','gu');
+const namedDatePattern=new RegExp('(?<![\\p{L}\\p{N}])(1er|\\d{1,2})[\\s,،]+(?:من[\\s,،]+)?('+[...gregorianMonthNumbers.keys()].map(name=>name.replace(/ /g,'\\s+')).join('|')+')[\\s,،]+(?:(?:من[\\s,،]+)?(?:عام|سنه)[\\s,،]+)?(\\d{4})(?![\\p{L}\\p{N}])','gu');
 function ordinalSuffix(day){
  const n=Number(day);
  return n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');

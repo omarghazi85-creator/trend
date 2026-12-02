@@ -39,3 +39,39 @@ test('real gzip response enforces the decoded byte limit',async()=>{
   assert.equal(bad.body?.locked,false);
  });
 });
+
+// Node 22 Fetch may accept a missing gzip trailer when decoded JSON is complete.
+// This test does not assert integrity of wire bytes hidden by automatic decompression.
+test('real gzip response with corrupt checksum or incomplete compressed JSON rejects',async()=>{
+ const compressed=gzipSync(payload);
+ const corrupt=Buffer.from(compressed);corrupt[corrupt.length-8]^=1;
+ for(const data of [corrupt,compressed.subarray(0,Math.floor(compressed.length/2))]){
+  await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json','content-encoding':'gzip','content-length':data.length});res.end(data);},async url=>{
+   const r=await fetch(url);
+   await assert.rejects(readBoundedJsonStream(r.body,r.headers.get('content-length'),1024));
+   assert.equal(r.body?.locked,false);
+  });
+ }
+});
+
+test('real HTTP malformed UTF-8 is rejected rather than replaced in Arabic archive text',async()=>{
+ const data=Buffer.concat([Buffer.from('{"label":"السودان '),Buffer.from([0xc3]),Buffer.from('"}')]);
+ await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json','content-length':data.length});res.end(data);},async url=>{
+  const r=await fetch(url);
+  await assert.rejects(readBoundedJsonStream(r.body,r.headers.get('content-length'),1024),{message:'invalid_json'});
+  assert.equal(r.body?.locked,false);
+ });
+});
+
+test('reader cancellation alone closes the unfinished real HTTP response', {timeout:2000},async()=>{
+ let closed!:()=>void;
+ const disconnected=new Promise<void>(resolve=>{closed=resolve;});
+ await withServer((_req,res)=>{res.once('close',closed);res.writeHead(200,{'content-type':'application/json'});res.write(payload);},async url=>{
+  const r=await fetch(url);const c=new AbortController();
+  const reading=readBoundedJsonStream(r.body,null,1024,c.signal);
+  c.abort();
+  await assert.rejects(reading,{message:'invalid_json'});
+  assert.equal(r.body?.locked,false);
+  await disconnected;
+ });
+});

@@ -1769,3 +1769,24 @@ test('natural Arabic day-month-year connectors preserve country archive links',a
  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[12].link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+test('compound Arabic date connectors preserve six-country archive links',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>[
+  item(code+'-search-2026-11-26','حصيلة '+name,name),
+  item(code+'-search-2026-11-27','حصيلة '+name,name)
+ ]);
+ rows.push(item('eg-search-2026-11-28','نتائج في يوم جديد','مصر'));
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[code,name]] of entries.entries()){
+  for(const date of ['في يوم ٢٦ نوفمبر ٢٠٢٦','في تاريخ 26/11/2026','يوم ٢٦ من شهر نوفمبر ٢٠٢٦','في يوم 26 من شهر نوفمبر عام 2026','يوم ٢٦ من نوفمبر ٢٠٢٦']){
+   const query='كلمات البحث في '+name+' '+date;
+   nodes.query.value=query;nodes.searchBtn.dispatch('click');
+   assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i*2].link],query);
+  }
+ }
+ nodes.query.value='نتائج في يوم جديد مصر';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[12].link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

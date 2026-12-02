@@ -972,3 +972,33 @@ test('bounded decoder fails closed on unresolved fixed-width Unicode and hex esc
  const good=safe.map(([title])=>({title}));
  assert.deepEqual(filterTrendObservations([...blocked.map(title=>({title})),...good]),good);
 });
+
+
+test('legacy semicolonless HTML punctuation is decoded before title admission in six countries',async()=>{
+ const {decodeEditorialText,isEditorialTitleAllowed}=await import('../src/trend-policy.mts');
+ const blocked=[
+  '&ltscript&gtalert(1)&lt/script&gt',
+  '&LTiframe src=https://example.com/news&GTمحتوى&LT/iframe&GT',
+  '&ltspan hidden&gtمحتوى&lt/span&gt',
+  '&ltimg src=&quotjavascript:alert(1)&quot&gt',
+  '&amp;ltscript&amp;gtalert(1)&amp;lt/script&amp;gt'
+ ];
+ const safe=[
+  ['5 &lt 10','5 < 10'],['&quotWeather report&quot','"Weather report"'],
+  ['&LTb&GTنشرة&LT/b&GT','<b>نشرة</b>'],['Météo du jour','Météo du jour']
+ ];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  for(const raw of blocked){
+   const title=country+' '+raw;
+   assert.equal(isEditorialTitleAllowed(title),false,title);
+   assert.deepEqual(filterTrendObservations([{title}]),[],title);
+  }
+  for(const [raw,expected] of safe){
+   const title=country+' '+raw;
+   assert.equal(decodeEditorialText(title),country+' '+expected,title);
+   assert.equal(isEditorialTitleAllowed(title),true,title);
+   const row={title};
+   assert.deepEqual(filterTrendObservations([row]),[row],title);
+  }
+ }
+});

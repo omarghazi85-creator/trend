@@ -27,7 +27,7 @@ function cleanTrendDisplay(value:string):string {
   // Match the editorial key's invisible-character coverage to avoid retaining
   // visually identical variants and generating unnecessary snapshot writes.
   .replace(/\p{Default_Ignorable_Code_Point}/gu,'')
-  .replace(/[\u0000-\u001f\u007f]/gu,' ')
+  .replace(/[\u0000-\u001f\u007f-\u009f]/gu,' ')
   .replace(/\s+/gu,' ').trim();
 }
 function canonicalDisplay(a:string,b:string):string {

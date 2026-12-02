@@ -329,3 +329,24 @@ test('C1 layout controls do not create duplicate shadow snapshot labels in six p
   }
  }
 });
+
+
+test('isolated UTF-16 surrogates cannot alter shadow snapshots in six countries',async()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'أخبار الأسواق',source:'google',observedAt:'2026-12-02T07:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,'2026-12-02',[base]);
+  const digest=await snapshotDigest(expected);
+  for(const value of ['أخبار\uD800 الأسواق','أخبار\uDC00 الأسواق','أخبار\\uD800 الأسواق','أخبار\\uDC00 الأسواق']){
+   for(const row of [{...base,term:value,score:99},{...base,extra:{caption:value},score:99}]){
+    const actual=makeTrendSnapshot(country,'2026-12-02',[base,row]);
+    assert.deepEqual(actual,expected,country);
+    assert.equal(await snapshotDigest(actual),digest,country);
+   }
+  }
+  for(const [term,label] of [['أخبار الأسواق','أخبار الأسواق'],['أخبار 😀','أخبار 😀'],['أخبار \\uD83D\\uDE00','أخبار 😀'],['Météo du jour','Météo du jour']]){
+   const actual=makeTrendSnapshot(country,'2026-12-02',[{...base,term}]);
+   assert.equal(actual.terms.length,1,country);
+   assert.equal(actual.terms[0].term,label,country);
+  }
+ }
+});

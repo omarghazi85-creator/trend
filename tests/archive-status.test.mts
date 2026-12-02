@@ -16,3 +16,43 @@ for(const status of [202,203,206,200]){
   }finally{globalThis.fetch=original;}
  });
 }
+
+for(const headers of [
+ {'content-range':'bytes 0-20/100'},
+ {'content-encoding':'x-unknown'},
+ {'content-encoding':'identity, identity'},
+ {'content-encoding':''}
+] as Record<string,string>[]){
+ test('archive rejects misleading HTTP 200 '+JSON.stringify(headers),async()=>{
+  const original=globalThis.fetch;let calls=0,cancellations=0;
+  const bytes=new TextEncoder().encode(JSON.stringify({found:posts.length,posts}));
+  globalThis.fetch=async()=>{
+   calls++;
+   return new Response(new ReadableStream<Uint8Array>({
+    pull(c){c.enqueue(bytes);},cancel(){cancellations++;}
+   },{highWaterMark:0}),{status:200,headers});
+  };
+  try{
+   const res=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+   assert.equal(calls,1);
+   assert.equal(res.status,503);
+   assert.equal(res.headers.get('cache-control'),'no-store');
+   assert.equal(cancellations,1);
+   assert.deepEqual((await res.json()).items,[]);
+  }finally{globalThis.fetch=original;}
+ });
+}
+for(const encoding of [null,'identity','gzip','x-gzip','deflate','br']){
+ test('archive preserves six country links for supported coding '+encoding,async()=>{
+  const original=globalThis.fetch;let calls=0;
+  // A Fetch response already contains decoded bytes for supported compression.
+  globalThis.fetch=async()=>{calls++;return Response.json({found:posts.length,posts},
+   {headers:encoding===null?{}:{'content-encoding':encoding}});};
+  try{
+   const res=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+   assert.equal(calls,1);
+   assert.equal(res.status,200);
+   assert.deepEqual((await res.json()).items.map((x:{link:string})=>x.link),posts.map(p=>p.URL));
+  }finally{globalThis.fetch=original;}
+ });
+}

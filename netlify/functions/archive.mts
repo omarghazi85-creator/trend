@@ -116,12 +116,16 @@ export default async(request:Request):Promise<Response>=>{
    const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal,headers:{accept:'application/json'}});
    // The list endpoint must return a complete, authoritative HTTP 200 response.
    // Do not cache accepted/partial/non-authoritative responses as archive pages.
-   if(response.status!==200){
+   // Fetch may expose raw, parseable bytes for an unsupported or ambiguous
+   // Content-Encoding. Only accept the single codings verified in Node 22.
+   // A Content-Range on HTTP 200 also contradicts a complete archive response.
+   const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
+   if(response.status!==200||response.headers.has('content-range')||
+      (encoding!==undefined&&!['identity','gzip','x-gzip','deflate','br'].includes(encoding))){
     // Do not leave an error response streaming after the deadline is cleared.
     void response.body?.cancel('upstream_unavailable').catch(()=>{});
     throw new Error('upstream_unavailable');
    }
-   const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
    const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES,signal,!encoding||encoding==='identity');
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('bad_wpcom_payload');
    const record=payload as Record<string,unknown>;

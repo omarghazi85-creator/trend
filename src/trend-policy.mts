@@ -68,6 +68,11 @@ export function decodeHtmlEntities(raw:string):string {
  // In particular, a soft hyphen can split a prohibited brand in plain feed text.
  // Decode only these legacy separators, not arbitrary entity-like substrings.
  }).replace(/&shy(?!;)/g,'\u00ad').replace(/&nbsp(?!;)/g,' ')
+  // HTML text parsers recognize these legacy punctuation references without
+  // a semicolon, including when immediately followed by a tag name. Resolve
+  // them before the title and active-markup gates, not after admission.
+  .replace(/&(?:lt|LT)(?!;)/g,'<').replace(/&(?:gt|GT)(?!;)/g,'>')
+  .replace(/&(?:quot|QUOT)(?!;)/g,'"')
   .replace(LEGACY_LATIN_PATTERN,(_match,name:string)=>LEGACY_LATIN_ENTITIES[name]);
 }
 

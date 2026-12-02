@@ -1716,3 +1716,14 @@ for(const [status,headers] of [[202,{}],[206,{}],[200,{'content-range':'bytes 0-
   assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2']);
  });
 }
+
+
+test('isolated UTF-16 surrogates cannot reserve valid archive detail links',async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']]
+  .map(([code,name])=>item(code+'-search-2026-11-26','Économie '+name+' 👩‍💻',name));
+ const malformed=rows.flatMap(row=>['\uD800','حصيلة\uDC00','\uD800أ\uDC00'].map(title=>({...row,title})));
+ const {nodes}=setup([page(1,[...malformed,...rows],false)]);
+ await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.deepEqual(nodes.results.children.map(n=>n.children[1].textContent),rows.map(r=>r.title));
+});

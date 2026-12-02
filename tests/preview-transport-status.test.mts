@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import preview from '../netlify/functions/preview-sync.mts';
+const config:Record<string,string>={ATN_WORKER_SECRET:'test-secret-is-long-enough-to-be-valid',WP_WRITE_ENABLED:'true',WP_USERNAME:'editor',WP_APPLICATION_PASSWORD:'test-app-password'};
+(globalThis as any).Netlify={env:{get:(name:string)=>config[name]}};
+const candidate={title:'خبر تقني مؤكد ومراجع تحريرياً',slug:'trusted-technology-news-2026-11-21',content:'<p>'+'مادة عربية تحريرية مكتملة '.repeat(12)+'</p>'};
+const request=()=>new Request('https://worker.example/.netlify/functions/preview-sync',{method:'POST',headers:{'content-type':'application/json','x-atn-worker-secret':config.ATN_WORKER_SECRET},body:JSON.stringify({candidates:[candidate],writeDrafts:true})});
+const created={id:991,slug:candidate.slug,status:'draft'};
+for(const method of ['GET','POST']){
+ for(const variant of [{status:202},{status:203},{status:206},{status:200,headers:{'content-range':'bytes 0-1/100'}},{status:200,headers:{'content-encoding':'unknown'}}] as ResponseInit[]){
+  test(method+' rejects ambiguous upstream '+JSON.stringify(variant),async()=>{
+   const old=globalThis.fetch;const calls:string[]=[];let pulls=0,cancellations=0;
+   globalThis.fetch=async(_url,opts)=>{
+    const verb=opts?.method??'GET';calls.push(verb);
+    if(verb!==method)return Response.json(verb==='GET'?[]:created);
+    const body=new ReadableStream<Uint8Array>({pull(c){pulls++;c.enqueue(new TextEncoder().encode(JSON.stringify(verb==='GET'?[]:created)));c.close();},cancel(){cancellations++;}},{highWaterMark:0});
+    return new Response(body,variant);
+   };
+   try{
+    const res=await preview(request());assert.equal(res.status,502);
+    assert.equal((await res.json()).error,method==='GET'?'wordpress_lookup_failed':'wordpress_draft_failed');
+    assert.deepEqual(calls,method==='GET'?['GET']:['GET','POST']);
+    assert.equal(pulls,0);assert.equal(cancellations,1);
+   }finally{globalThis.fetch=old;}
+  });
+ }
+ test(method+' rejects a contradictory identity content length',async()=>{
+  const old=globalThis.fetch;const calls:string[]=[];
+  globalThis.fetch=async(_url,opts)=>{
+   const verb=opts?.method??'GET';calls.push(verb);
+   return Response.json(verb==='GET'?[]:created,{headers:verb===method?{'content-length':'1'}:{}});
+  };
+  try{
+   const res=await preview(request());assert.equal(res.status,502);
+   assert.equal((await res.json()).error,method==='GET'?'wordpress_lookup_not_confirmed':'wordpress_draft_not_confirmed');
+   assert.deepEqual(calls,method==='GET'?['GET']:['GET','POST']);
+  }finally{globalThis.fetch=old;}
+ });
+}
+for(const status of [200,201])test('complete GET and draft HTTP '+status+' retain normal behavior',async()=>{
+ const old=globalThis.fetch;const calls:string[]=[];
+ globalThis.fetch=async(_url,opts)=>{const verb=opts?.method??'GET';calls.push(verb);return Response.json(verb==='GET'?[]:created,{status:verb==='GET'?200:status});};
+ try{const res=await preview(request());assert.equal(res.status,200);assert.equal((await res.json()).results[0].action,'created_draft');assert.deepEqual(calls,['GET','POST']);}finally{globalThis.fetch=old;}
+});

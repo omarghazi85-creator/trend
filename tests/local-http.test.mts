@@ -75,3 +75,32 @@ test('reader cancellation alone closes the unfinished real HTTP response', {time
   await disconnected;
  });
 });
+
+for(const encoding of ['br','deflate'] as const){
+ test(`real ${encoding} response enforces the decoded byte limit without Content-Length`,async()=>{
+  const {brotliCompressSync,deflateSync}=await import('node:zlib');
+  const value={label:label.repeat(100)};
+  const data=Buffer.from(JSON.stringify(value));
+  const compressed=encoding==='br'?brotliCompressSync(data):deflateSync(data);
+  assert.ok(compressed.length<data.length-1);
+  await withServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json','content-encoding':encoding});res.write(compressed.subarray(0,Math.floor(compressed.length/2)));res.end(compressed.subarray(Math.floor(compressed.length/2)));},async url=>{
+   const good=await fetch(url);assert.equal(good.headers.get('content-length'),null);
+   assert.deepEqual(await readBoundedJsonStream(good.body,null,data.length),value);
+   assert.equal(good.body?.locked,false);
+   const bad=await fetch(url);
+   await assert.rejects(readBoundedJsonStream(bad.body,null,data.length-1),{message:'payload_too_large'});
+   assert.equal(bad.body?.locked,false);
+  });
+ });
+}
+
+test('real Request preview abort rejects a complete-looking prefix before EOF', {timeout:2000},async()=>{
+ const controller=new AbortController();let cancelled=0;
+ const body=new ReadableStream<Uint8Array>({start(c){c.enqueue(payload);},cancel(){cancelled++;}},{highWaterMark:0});
+ const request=new Request('http://localhost/preview',{method:'POST',body,duplex:'half',signal:controller.signal} as RequestInit);
+ const reading=readBoundedJson(request,payload.length);
+ controller.abort();
+ await assert.rejects(reading,{message:'invalid_json'});
+ assert.equal(cancelled,1);
+ assert.equal(request.body?.locked,false);
+});

@@ -286,7 +286,7 @@ async function loadMore(){
   const response=await fetch('/.netlify/functions/archive?page='+nextPage,{
     method:'GET',signal:controller.signal,headers:{accept:'application/json'}
   });
-  if(controller.signal.aborted||!response.ok){
+  if(controller.signal.aborted||response.status!==200||response.headers.has('content-range')){
    // Release unread error/late bodies without delaying the retry UI.
    void response.body?.cancel().catch(()=>{});
    throw new Error('archive_proxy_unavailable');

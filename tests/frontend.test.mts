@@ -25,7 +25,7 @@ function setup(pages,overrides={}){
     const page=Number(new URL(url,'https://preview.example').searchParams.get('page'));
     const body=pages[page-1];
     if(!body)return {ok:false,json:async()=>({})};
-    return {ok:true,json:async()=>body};
+    return {ok:true,status:200,headers:new Headers(),json:async()=>body};
   };
   runInNewContext(script,{
     document:{getElementById:id=>nodes[id],createElement:element},
@@ -1565,7 +1565,7 @@ for(const stage of ['headers','body'])for(const initialPage of [0,1])test('archi
    const n=Number(new URL(url,'https://preview.example').searchParams.get('page'));
    const expiring=late;
    if(expiring&&stage==='headers')deadline();
-   return {ok:true,async json(){
+   return {ok:true,status:200,headers:new Headers(),async json(){
     reads++;
     if(expiring&&stage==='body')deadline();
     return initialPage&&n===1?page(1,existing,true):page(initialPage+1,remaining,false);
@@ -1609,12 +1609,12 @@ for(const stage of ['error','late'])for(const behavior of ['pending','rejected']
    const n=Number(new URL(url,'https://preview.example').searchParams.get('page'));
    if(failed){
     if(stage==='late')deadline();
-    return {ok:stage==='late',body:new ReadableStream({cancel(){
+    return {ok:stage==='late',status:stage==='late'?200:503,headers:new Headers(),body:new ReadableStream({cancel(){
      cancellations++;
      return behavior==='pending'?new Promise<void>(()=>{}):Promise.reject(new Error('cancel rejected'));
     }}),async json(){reads++;throw new Error('unexpected body read');}};
    }
-   return {ok:true,async json(){reads++;return initialPage&&n===1?page(1,existing,true):page(initialPage+1,remaining,false);}};
+   return {ok:true,status:200,headers:new Headers(),async json(){reads++;return initialPage&&n===1?page(1,existing,true):page(initialPage+1,remaining,false);}};
   }
  });
  await flush();
@@ -1651,7 +1651,7 @@ for(const [label,alter] of [
  const enriched=(n,items,total)=>({...page(n,items,n<10&&n*100<total),available_in_window:items.length,total_public_pages:total});
  const first=enriched(1,rows.slice(0,2),205),second=enriched(2,rows.slice(2),205),third=enriched(3,[],205);
  const pages=[first,alter(second),second,third],calls=[];
- const {nodes}=setup([], {async fetch(url){calls.push(url);return {ok:true,json:async()=>pages.shift()};}});
+ const {nodes}=setup([], {async fetch(url){calls.push(url);return {ok:true,status:200,headers:new Headers(),json:async()=>pages.shift()};}});
  await flush();
  await nodes.loadMore.dispatch('click');await flush();
  assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
@@ -1679,7 +1679,7 @@ for(const [label,alter] of [
  const enriched=(n,items,total)=>({...page(n,items,n<10&&n*100<total),per_page:100,max_candidates:1000,window_truncated:total>1000,total_public_pages:total,available_in_window:items.length});
  const first=enriched(1,rows.slice(0,2),205),second=enriched(2,rows.slice(2),205),third=enriched(3,[],205);
  const pages=[first,alter(second),second,third],calls=[];
- const {nodes}=setup([], {async fetch(url){calls.push(url);return {ok:true,json:async()=>pages.shift()};}});
+ const {nodes}=setup([], {async fetch(url){calls.push(url);return {ok:true,status:200,headers:new Headers(),json:async()=>pages.shift()};}});
  await flush();
  await nodes.loadMore.dispatch('click');await flush();
  assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
@@ -1691,3 +1691,28 @@ for(const [label,alter] of [
  assert.equal(nodes.loadMore.hidden,true);
  assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=3']);
 });
+
+for(const [status,headers] of [[202,{}],[206,{}],[200,{'content-range':'bytes 0-99/200'}]]){
+ test('incomplete archive HTTP representation retains the retry cursor '+status+' '+JSON.stringify(headers),async()=>{
+  const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name])=>item(code+'-search-2026-11-26','حصيلة '+name,name));
+  const calls=[];let reads=0,cancels=0;
+  const {nodes}=setup([], {async fetch(url){
+   calls.push(url);
+   const bad=calls.length===2;
+   const payload=calls.length===1?page(1,rows.slice(0,1),true):page(2,rows.slice(1),false);
+   return {ok:true,status:bad?status:200,headers:new Headers(bad?headers:{}),body:{cancel(){cancels++;return Promise.resolve();}},async json(){reads++;return payload;}};
+  }});
+  await flush();
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[0].link]);
+  await nodes.loadMore.dispatch('click');await flush();
+  assert.equal(reads,1);assert.equal(cancels,1);
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[0].link]);
+  assert.match(nodes.status.textContent,/تعذر تحميل/);
+  assert.equal(nodes.loadMore.hidden,false);
+  await nodes.loadMore.dispatch('click');await flush();
+  assert.equal(reads,2);
+  assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+  assert.equal(nodes.loadMore.hidden,true);
+  assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2']);
+ });
+}

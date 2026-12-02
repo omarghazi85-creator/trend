@@ -68,6 +68,11 @@ export async function readBoundedJson(request:Request,maxBytes:number):Promise<u
  // Identity request bodies must match their declared byte count before any
  // preview or draft lookup can proceed. Preserve compressed-body semantics.
  const encoding=request.headers.get('content-encoding')?.trim().toLowerCase();
+ // Reject partial or unsupported representations before any draft lookup.
+ if(request.headers.has('content-range')||(encoding!==undefined&&!['identity','gzip','x-gzip','deflate','br'].includes(encoding))){
+  void request.body?.cancel('invalid_json').catch(()=>{});
+  throw new Error('invalid_json');
+ }
  const identity=encoding===undefined||encoding==='identity';
  return readBoundedJsonStream(request.body,request.headers.get('content-length'),maxBytes,signal,identity);
 }

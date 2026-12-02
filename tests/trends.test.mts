@@ -310,3 +310,22 @@ test('preserve block boundaries in shadow snapshot labels and digests across six
   }
  }
 });
+
+
+test('C1 layout controls do not create duplicate shadow snapshot labels in six priority countries',async()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'الطقس اليوم',source:'google',observedAt:'2026-12-02T06:00:00Z'};
+  const expected=makeTrendSnapshot(country,'2026-12-02',[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const control of ['\u0080','\u0085','\u0090','\u009b','\u009f']){
+   const variants=[{...base,term:'الطقس'+control+'اليوم'},
+    {...base,term:'الطقس&#'+control.codePointAt(0)+';اليوم'}];
+   for(const rows of [[variants[0]],[variants[1]],[base,...variants]]){
+    const actual=makeTrendSnapshot(country,'2026-12-02',rows);
+    assert.deepEqual(actual,expected,country+' '+control.codePointAt(0));
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+ }
+});

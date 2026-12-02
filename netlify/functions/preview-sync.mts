@@ -9,13 +9,19 @@ function authorized(request:Request):boolean {
   const secret=Netlify.env.get('ATN_WORKER_SECRET');
   return !!secret && secret.length>=24 && request.headers.get('x-atn-worker-secret')===secret;
 }
-async function requestWP(path:string,options:RequestInit):Promise<{res:Response;signal:AbortSignal}>{
+async function requestWP(path:string,options:RequestInit):Promise<{res:Response;signal:AbortSignal;complete:boolean;identity:boolean}>{
   // Keep the same deadline active for both headers and streamed response bytes.
   const signal=AbortSignal.timeout(8000);
   const res=await fetch(ORIGIN+path,{...options,redirect:'error',signal});
-  // Release failed responses without waiting for an uncooperative upstream.
-  if(!res.ok)void res.body?.cancel('wordpress_upstream_failed').catch(()=>{});
-  return {res,signal};
+  // An accepted or partial response does not establish absence or confirm a draft.
+  // Apply the same encoding admission as the public archive transport.
+  const encoding=res.headers.get('content-encoding')?.trim().toLowerCase();
+  const complete=(res.status===200||(options.method==='POST'&&res.status===201))&&
+    !res.headers.has('content-range')&&
+    (encoding===undefined||['identity','gzip','x-gzip','deflate','br'].includes(encoding));
+  // Release rejected responses without waiting for an uncooperative upstream.
+  if(!complete)void res.body?.cancel('wordpress_upstream_failed').catch(()=>{});
+  return {res,signal,complete,identity:encoding===undefined||encoding==='identity'};
 }
 export default async function(request:Request):Promise<Response>{
   if(request.method!=='POST') return Response.json({error:'method_not_allowed'},{status:405});
@@ -45,10 +51,10 @@ export default async function(request:Request):Promise<Response>{
       // Authorized lookups must include drafts/pending/private posts. A published-only lookup
       // would miss an existing draft and create a duplicate on every retry.
       if(auth)query.set('status','any');
-      const {res,signal}=await requestWP('/wp-json/wp/v2/posts?'+query.toString(),{method:'GET',headers:auth?{authorization:auth}:{}});
-      if(!res.ok)return Response.json({error:'wordpress_lookup_failed',status:res.status,results},{status:502});
+      const {res,signal,complete,identity}=await requestWP('/wp-json/wp/v2/posts?'+query.toString(),{method:'GET',headers:auth?{authorization:auth}:{}});
+      if(!complete)return Response.json({error:'wordpress_lookup_failed',status:res.status,results},{status:502});
       let lookup:unknown;
-      try{lookup=await readBoundedJsonStream(res.body,res.headers.get('content-length'),MAX_WP_RESPONSE_BYTES,signal);}
+      try{lookup=await readBoundedJsonStream(res.body,res.headers.get('content-length'),MAX_WP_RESPONSE_BYTES,signal,identity);}
       catch{return Response.json({error:'wordpress_lookup_not_confirmed',results},{status:502});}
       // An unexpected or partial lookup cannot prove absence of a post.
       // Fail closed instead of creating a draft alongside an editor's work.
@@ -72,10 +78,10 @@ export default async function(request:Request):Promise<Response>{
       continue;
     }
     try{
-      const {res,signal}=await requestWP('/wp-json/wp/v2/posts?_fields=id,slug,status',{method:'POST',headers:{authorization:auth!,'content-type':'application/json'},body:JSON.stringify(wordpressPayload(candidate))});
-      if(!res.ok)return Response.json({error:'wordpress_draft_failed',status:res.status,results},{status:502});
+      const {res,signal,complete,identity}=await requestWP('/wp-json/wp/v2/posts?_fields=id,slug,status',{method:'POST',headers:{authorization:auth!,'content-type':'application/json'},body:JSON.stringify(wordpressPayload(candidate))});
+      if(!complete)return Response.json({error:'wordpress_draft_failed',status:res.status,results},{status:502});
       let created:{id?:number;slug?:string;status?:string};
-      try{created=await readBoundedJsonStream(res.body,res.headers.get('content-length'),MAX_WP_RESPONSE_BYTES,signal) as typeof created;}
+      try{created=await readBoundedJsonStream(res.body,res.headers.get('content-length'),MAX_WP_RESPONSE_BYTES,signal,identity) as typeof created;}
       catch{return Response.json({error:'wordpress_draft_not_confirmed',results},{status:502});}
       // A WordPress success HTTP status does not prove the exact requested draft was created.
       if(!Number.isSafeInteger(created?.id)||(created.id as number)<=0||created.slug!==candidate.slug||created.status!=='draft')return Response.json({error:'wordpress_draft_not_confirmed',results},{status:502});

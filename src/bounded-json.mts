@@ -65,5 +65,9 @@ export async function readBoundedJsonStream(body:ReadableStream<Uint8Array>|null
 export async function readBoundedJson(request:Request,maxBytes:number):Promise<unknown>{
  // Bound authenticated request-body reads as well as their byte size.
  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(8000)]);
- return readBoundedJsonStream(request.body,request.headers.get('content-length'),maxBytes,signal);
+ // Identity request bodies must match their declared byte count before any
+ // preview or draft lookup can proceed. Preserve compressed-body semantics.
+ const encoding=request.headers.get('content-encoding')?.trim().toLowerCase();
+ const identity=encoding===undefined||encoding==='identity';
+ return readBoundedJsonStream(request.body,request.headers.get('content-length'),maxBytes,signal,identity);
 }

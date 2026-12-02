@@ -1727,3 +1727,24 @@ test('isolated UTF-16 surrogates cannot reserve valid archive detail links',asyn
  assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
  assert.deepEqual(nodes.results.children.map(n=>n.children[1].textContent),rows.map(r=>r.title));
 });
+
+test('attached Arabic conjunctions with repeated geographic prepositions preserve topic links',async()=>{
+ const rows=[
+  item('topic-ac21','مؤشرات السودان والصومال','','topic'),
+  item('topic-ac22','مؤشرات جيبوتي وجزر القمر','','topic'),
+  item('topic-ac23','مؤشرات السعودية ومصر','','topic'),
+  item('eg-search-2026-11-26','الأسواق وفي تطور جديد','مصر'),
+  item('eg-search-2026-11-27','الأسواق في تطور جديد','مصر')
+ ];
+ const pairs=[['السودان','الصومال'],['جيبوتي','جزر القمر'],['السعودية','مصر']];
+ const {nodes,requests}=setup([page(1,rows,false)]);
+ await flush();
+ for(const [i,[first,second]] of pairs.entries())for(const prep of ['في','من','عن']){
+  const query='ملف موضوع '+prep+' '+first+' و'+prep+' '+second;
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[i].link],query);
+ }
+ nodes.query.value='الأسواق وفي تطور مصر';nodes.searchBtn.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[3].link]);
+ assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
+});

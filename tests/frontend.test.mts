@@ -1790,3 +1790,36 @@ test('compound Arabic date connectors preserve six-country archive links',async(
  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows[12].link]);
  assert.deepEqual(requests,['/.netlify/functions/archive?page=1']);
 });
+
+
+for(const [badPage,truncated] of [[2,true],[10,undefined],[10,true]])test('legacy archive pagination contradiction at '+badPage+' truncated '+truncated+' keeps retry cursor',async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name],i)=>{
+  const row=item(code+'-search-2026-11-30','حصيلة '+name,name);
+  return i%2?{...row,link:row.link+'/'}:row;
+ });
+ const calls=[];let rejected=false;
+ const {nodes}=setup([], {async fetch(url){
+  calls.push(url);
+  const n=Number(url.split('=')[1]);
+  const items=n===1?rows.slice(0,2):n===badPage?rows.slice(2):[];
+  let payload=page(n,items,n<10);
+  if(n===badPage&&!rejected){
+   rejected=true;
+   payload={...payload,has_more:n===10};
+   if(truncated!==undefined)payload.window_truncated=truncated;
+  }else if(truncated===true)payload.window_truncated=true;
+  return {ok:true,status:200,headers:new Headers(),json:async()=>payload};
+ }});
+ await flush();
+ for(let n=2;n<badPage;n++)await nodes.loadMore.dispatch('click');
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.doesNotMatch(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,badPage===10);
+ assert.equal(calls[calls.length-1],'/.netlify/functions/archive?page='+badPage);
+ assert.equal(calls[calls.length-2],calls[calls.length-1]);
+});

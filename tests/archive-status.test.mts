@@ -24,12 +24,12 @@ for(const headers of [
  {'content-encoding':''}
 ] as Record<string,string>[]){
  test('archive rejects misleading HTTP 200 '+JSON.stringify(headers),async()=>{
-  const original=globalThis.fetch;let calls=0,cancellations=0;
+  const original=globalThis.fetch;let calls=0,cancellations=0,pulls=0;
   const bytes=new TextEncoder().encode(JSON.stringify({found:posts.length,posts}));
   globalThis.fetch=async()=>{
    calls++;
    return new Response(new ReadableStream<Uint8Array>({
-    pull(c){c.enqueue(bytes);},cancel(){cancellations++;}
+    pull(c){pulls++;c.enqueue(bytes);c.close();},cancel(){cancellations++;}
    },{highWaterMark:0}),{status:200,headers});
   };
   try{
@@ -38,6 +38,7 @@ for(const headers of [
    assert.equal(res.status,503);
    assert.equal(res.headers.get('cache-control'),'no-store');
    assert.equal(cancellations,1);
+   assert.equal(pulls,0);
    assert.deepEqual((await res.json()).items,[]);
   }finally{globalThis.fetch=original;}
  });

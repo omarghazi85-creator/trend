@@ -102,6 +102,8 @@ export function decodeEditorialText(raw:string):string|null {
  }
  if(/&(?:amp;?|#(?:x[0-9a-f]{1,6}|[0-9]{1,7});?)/i.test(decoded)||
     /%[0-9a-f]{2}/i.test(decoded)||/\\(?:u\{|u[0-9a-f]{4}|x[0-9a-f]{2})/iu.test(decoded))return null;
+ // Reject isolated UTF-16 surrogates; valid supplementary characters remain intact.
+ if(/[\uD800-\uDFFF]/u.test(decoded))return null;
  return decoded;
 }
 const terms=[

@@ -447,11 +447,36 @@ function atn_lightview_archive_focus_schema($data) {
     if (!is_array($data)) { return $data; }
     $item = atn_lightview_archive_focus_metadata();
     if (!$item) { return $data; }
+    // Collect removed list identifiers before visiting WebPage nodes (order independent).
+    $removed_lists = array();
+    foreach ($data as $node) {
+        if (is_array($node) && in_array('ItemList', (array) ($node['@type'] ?? array()), true) &&
+            isset($node['@id']) && is_string($node['@id']) && $node['@id'] !== '') {
+            $removed_lists[$node['@id']] = true;
+        }
+    }
+    $is_removed_list = static function ($entity) use ($removed_lists) {
+        $id = is_array($entity) ? ($entity['@id'] ?? null) : $entity;
+        return is_string($id) && isset($removed_lists[$id]);
+    };
     foreach ($data as $key => $node) {
         if (!is_array($node)) { continue; }
         $types = (array) ($node['@type'] ?? array());
         if (in_array('ItemList', $types, true)) { unset($data[$key]); continue; }
         if (in_array('WebPage', $types, true)) {
+            // Drop only references to lists removed from this focused graph.
+            if (isset($node['mainEntity'])) {
+                $entity = $node['mainEntity'];
+                if ($is_removed_list($entity)) {
+                    unset($data[$key]['mainEntity']);
+                } elseif (is_array($entity) && array_values($entity) === $entity) {
+                    $remaining = array_values(array_filter($entity, static function ($entry) use ($is_removed_list) {
+                        return !$is_removed_list($entry);
+                    }));
+                    if ($remaining) { $data[$key]['mainEntity'] = $remaining; }
+                    else { unset($data[$key]['mainEntity']); }
+                }
+            }
             $data[$key]['name'] = $item['name'];
             $data[$key]['description'] = $item['description'];
             $data[$key]['url'] = $item['url'];

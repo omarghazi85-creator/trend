@@ -1844,3 +1844,34 @@ test('publication timestamps cannot reserve valid archive destinations before de
  assert.deepEqual(nodes.results.children.map(n=>n.children[2].textContent),rows.map(row=>row.date));
  assert.equal(requests.length,1);
 });
+
+
+for(const badPage of [1,2])test('redirected archive response cannot advance page '+badPage,async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','حصيلة '+name,name));
+ const calls=[],modes=[];let attempts=0,reads=0,cancels=0;
+ const {nodes}=setup([],{fetch:async(url,options)=>{
+  calls.push(url);modes.push(options.redirect);
+  const n=Number(url.split('=')[1]);
+  if(n===badPage&&attempts++===0)return {
+   status:200,redirected:true,headers:new Headers(),
+   body:{cancel:async()=>{cancels++;}},
+   json:async()=>{reads++;return page(n,rows,false);}
+  };
+  return {status:200,redirected:false,headers:new Headers(),
+   json:async()=>page(n,badPage===2&&n===1?rows.slice(0,1):rows,n<badPage)};
+ }});
+ await flush();
+ if(badPage===2){await nodes.loadMore.dispatch('click');await flush();}
+ assert.equal(reads,0);
+ assert.equal(cancels,1);
+ assert.deepEqual(nodes.results.children.map(n=>n.href),badPage===1?[]:[rows[0].link]);
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ assert.equal(nodes.loadMore.disabled,false);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.equal(calls.at(-1),calls.at(-2));
+ assert.ok(modes.every(mode=>mode==='error'));
+ assert.equal(nodes.loadMore.hidden,true);
+});

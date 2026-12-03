@@ -58,7 +58,7 @@ for(const encoding of [null,'identity','gzip','x-gzip','deflate','br']){
  });
 }
 
-for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html','']){
+for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html','',"application/json; charset=UTF-8, text/html","application/json; charset=UTF-8, application/json","application/json; charset=UTF-8, application/problem+json"]){
  test('archive rejects explicit non-JSON media type before reading '+mediaType,async()=>{
   const original=globalThis.fetch;let calls=0,cancellations=0,pulls=0;
   const bytes=new TextEncoder().encode(JSON.stringify({found:posts.length,posts}));

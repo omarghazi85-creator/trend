@@ -122,9 +122,12 @@ export default async(request:Request):Promise<Response>=>{
    const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
    // Reject explicit non-JSON representations before reading or caching them.
    // Missing media type remains compatible with existing upstream responses.
-   const mediaType=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
+   const rawMediaType=response.headers.get('content-type');
+   // A repeated Content-Type can be joined by Fetch after a parameter.
+   // Reject ambiguous combined values, not just the first media token.
+   const mediaType=rawMediaType?.split(';',1)[0].trim().toLowerCase();
    if(response.status!==200||response.headers.has('content-range')||
-      (mediaType!==undefined&&mediaType!=='application/json')||
+      (mediaType!==undefined&&(mediaType!=='application/json'||rawMediaType?.includes(',')))||
       (encoding!==undefined&&!['identity','gzip','x-gzip','deflate','br'].includes(encoding))){
     // Do not leave an error response streaming after the deadline is cleared.
     void response.body?.cancel('upstream_unavailable').catch(()=>{});

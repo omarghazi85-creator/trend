@@ -1877,7 +1877,7 @@ for(const badPage of [1,2])test('redirected archive response cannot advance page
 });
 
 
-for(const badPage of [1,2])for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html',''])test('incompatible archive media type does not advance page '+badPage+' '+mediaType,async()=>{
+for(const badPage of [1,2])for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html','',"application/json; charset=UTF-8, text/html","application/json; charset=UTF-8, application/json","application/json; charset=UTF-8, application/problem+json"])test('incompatible archive media type does not advance page '+badPage+' '+mediaType,async()=>{
  const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
  const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','حصيلة '+name,name));
  const calls=[];let rejected=false,reads=0,cancels=0;

@@ -7,7 +7,7 @@ const candidate={title:'خبر تقني مؤكد ومراجع تحريرياً',
 const request=()=>new Request('https://worker.example/.netlify/functions/preview-sync',{method:'POST',headers:{'content-type':'application/json','x-atn-worker-secret':config.ATN_WORKER_SECRET},body:JSON.stringify({candidates:[candidate],writeDrafts:true})});
 const created={id:991,slug:candidate.slug,status:'draft'};
 for(const method of ['GET','POST']){
- for(const variant of [{status:202},{status:203},{status:206},{status:200,headers:{'content-range':'bytes 0-1/100'}},{status:200,headers:{'content-encoding':'unknown'}}] as ResponseInit[]){
+ for(const variant of [{status:202},{status:203},{status:206},{status:200,headers:{'content-range':'bytes 0-1/100'}},{status:200,headers:{'content-encoding':'unknown'}},...['text/html','text/plain','application/problem+json','application/json, text/html','application/json; charset=utf-8, text/html',''].map(type=>({status:200,headers:{'content-type':type}}))] as ResponseInit[]){
   test(method+' rejects ambiguous upstream '+JSON.stringify(variant),async()=>{
    const old=globalThis.fetch;const calls:string[]=[];let pulls=0,cancellations=0;
    globalThis.fetch=async(_url,opts)=>{
@@ -40,5 +40,11 @@ for(const method of ['GET','POST']){
 for(const status of [200,201])test('complete GET and draft HTTP '+status+' retain normal behavior',async()=>{
  const old=globalThis.fetch;const calls:string[]=[];
  globalThis.fetch=async(_url,opts)=>{const verb=opts?.method??'GET';calls.push(verb);return Response.json(verb==='GET'?[]:created,{status:verb==='GET'?200:status});};
+ try{const res=await preview(request());assert.equal(res.status,200);assert.equal((await res.json()).results[0].action,'created_draft');assert.deepEqual(calls,['GET','POST']);}finally{globalThis.fetch=old;}
+});
+
+for(const type of [undefined,'application/json','Application/JSON; charset=UTF-8'])test('complete lookup and draft with compatible media type '+String(type),async()=>{
+ const old=globalThis.fetch;const calls:string[]=[];
+ globalThis.fetch=async(_url,opts)=>{const verb=opts?.method??'GET';calls.push(verb);return new Response(new TextEncoder().encode(JSON.stringify(verb==='GET'?[]:created)),{status:verb==='GET'?200:201,headers:type===undefined?{}:{'content-type':type}});};
  try{const res=await preview(request());assert.equal(res.status,200);assert.equal((await res.json()).results[0].action,'created_draft');assert.deepEqual(calls,['GET','POST']);}finally{globalThis.fetch=old;}
 });

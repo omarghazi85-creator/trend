@@ -810,3 +810,31 @@ test('dot-separated feed destination fields use the same admission rules as XML 
   check('weather.score',42,true);check('report.label','Weather report',true);
  }
 });
+
+
+test('structured responsive-image destination lists are screened before six-country snapshot admission',async()=>{
+ const safe='https://example.com/one.jpg',other='https://news.example.com/two.jpg';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-03T05:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,'2026-12-03',[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const key of ['srcset','imageSrcset','data-srcset','data_lazy_srcset','media:srcset','@_srcs%65t']){
+   const row=(value:unknown,score=10)=>({...base,score,extra:{[key]:value}});
+   for(const value of [safe,safe+' 1x, '+other+' 2x',safe+' 320w, '+other+' 640w',safe+' .5x',null,'']){
+    const observation=row(value);
+    assert.deepEqual(filterTrendObservations([observation]),[observation],country+' '+key);
+    assert.deepEqual(makeTrendSnapshot(country,'2026-12-03',[observation]),expected,country+' '+key);
+   }
+   for(const value of ['/relative.jpg 1x, /next.jpg 2x',safe+' 1x, /relative.jpg 2x',safe+' 1x, javascript:alert(1) 2x',
+      safe+' 1x, https://onlyfans.com/clip 2x',safe+' 1x, https://127.0.0.1/photo 2x',safe+' 0x',safe+' 1x,',
+      safe+' 1x '+other,safe+' 1q',Array(25).fill(safe).join(','),{url:safe}]){
+    const observation=row(value,99);
+    assert.deepEqual(filterTrendObservations([observation]),[],country+' '+key+' '+JSON.stringify(value));
+    const actual=makeTrendSnapshot(country,'2026-12-03',[base,observation]);
+    assert.deepEqual(actual,expected,country+' '+key);
+    assert.equal(await snapshotDigest(actual),digest,country+' '+key);
+   }
+  }
+ }
+});

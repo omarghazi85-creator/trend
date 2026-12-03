@@ -465,6 +465,13 @@ function atn_lightview_archive_focus_schema($data) {
         $types = (array) ($node['@type'] ?? array());
         if (in_array('ItemList', $types, true)) { unset($data[$key]); continue; }
         if (in_array('WebPage', $types, true)) {
+            // Only the current archive page (or its already focused URL) is rewritten.
+            $parent_url = preg_replace('~[?&]atn_item=[^&#]+$~D', '', $item['url']);
+            $page_id = $node['@id'] ?? null;
+            $page_url = $node['url'] ?? null;
+            $id_url = is_string($page_id) ? explode('#', $page_id, 2)[0] : null;
+            if (!in_array($page_url, array($parent_url, $item['url']), true) &&
+                !in_array($id_url, array($parent_url, $item['url']), true)) { continue; }
             // Drop only references to lists removed from this focused graph.
             if (isset($node['mainEntity'])) {
                 $entity = $node['mainEntity'];

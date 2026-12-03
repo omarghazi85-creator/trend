@@ -1823,3 +1823,24 @@ for(const [badPage,truncated] of [[2,true],[10,undefined],[10,true]])test('legac
  assert.equal(calls[calls.length-1],'/.netlify/functions/archive?page='+badPage);
  assert.equal(calls[calls.length-2],calls[calls.length-1]);
 });
+
+
+test('publication timestamps cannot reserve valid archive destinations before deduplication',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.flatMap(([code,name])=>[
+  {...item(code+'-search-2026-11-26','حصيلة '+name,name),date_iso:'2026-11-27T00:00:00+03:00'},
+  {...item(code+'-search-legacy','حصيلة سابقة '+name,name),date_iso:'2026-11-16T23:59:59.123+03:00'}
+ ]);
+ rows.push({...item('topic-ab12','ملف موضوع','','topic'),date_iso:'2026-11-16T00:00:00Z'});
+ const invalid=rows.flatMap(row=>[
+  null,'2026-02-30T00:00:00Z','2026-11-26T24:00:00Z',
+  '2026-11-26T00:00:00Z\n','2026-11-26T00:00:00','2026-11-26T00:00:00+24:00',
+  ...(!row.link.includes('2026-11-26')?['2026-11-27T00:00:00Z']:[])
+ ].map(date_iso=>({...row,date_iso,title:'بيانات تالفة',link:row.link+'/'})));
+ const {nodes,requests}=setup([page(1,[...invalid,...rows],false)]);
+ await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(row=>row.link));
+ assert.deepEqual(nodes.results.children.map(n=>n.children[1].textContent),rows.map(row=>row.title));
+ assert.deepEqual(nodes.results.children.map(n=>n.children[2].textContent),rows.map(row=>row.date));
+ assert.equal(requests.length,1);
+});

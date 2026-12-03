@@ -120,7 +120,11 @@ export default async(request:Request):Promise<Response>=>{
    // Content-Encoding. Only accept the single codings verified in Node 22.
    // A Content-Range on HTTP 200 also contradicts a complete archive response.
    const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
+   // Reject explicit non-JSON representations before reading or caching them.
+   // Missing media type remains compatible with existing upstream responses.
+   const mediaType=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
    if(response.status!==200||response.headers.has('content-range')||
+      (mediaType!==undefined&&mediaType!=='application/json')||
       (encoding!==undefined&&!['identity','gzip','x-gzip','deflate','br'].includes(encoding))){
     // Do not leave an error response streaming after the deadline is cleared.
     void response.body?.cancel('upstream_unavailable').catch(()=>{});

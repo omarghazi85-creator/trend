@@ -415,6 +415,22 @@ function isEditorialEnclosuresAllowed(value:unknown):boolean {
  };
  return Array.isArray(value)?value.length<=24&&value.every(allowed):allowed(value);
 }
+// Responsive-image fields in JSON/XML are lists of destinations, not prose.
+// Bound the candidate count and require a screened absolute HTTPS URL for
+// every candidate, including those following a legitimate first image.
+function isEditorialFeedSrcsetAllowed(value:unknown):boolean {
+ if(value===undefined||value===null)return true;
+ if(typeof value!=='string'||value.length>4096)return false;
+ if(value.trim()==='')return true;
+ const candidates=value.split(',');
+ if(candidates.length>24)return false;
+ return candidates.every(candidate=>{
+  const match=/^(\S+)(?:[\t ]+([1-9]\d*w|(?:\d+(?:\.\d+)?|\.\d+)x))?$/u.exec(candidate.trim());
+  if(!match||!isEditorialSourceUrlAllowed(match[1]))return false;
+  const descriptor=match[2];
+  return descriptor===undefined||(Number.isFinite(Number(descriptor.slice(0,-1)))&&Number(descriptor.slice(0,-1))>0);
+ });
+}
 function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
@@ -501,6 +517,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // Responsive-image aliases can contain multiple external URLs. Do not
+  // let a relative or unsafe later candidate pass as generic text.
+  if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){
+   return isEditorialFeedSrcsetAllowed(entry);
+  }
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;

@@ -16,8 +16,12 @@ async function requestWP(path:string,options:RequestInit):Promise<{res:Response;
   // An accepted or partial response does not establish absence or confirm a draft.
   // Apply the same encoding admission as the public archive transport.
   const encoding=res.headers.get('content-encoding')?.trim().toLowerCase();
+  // A non-JSON or ambiguous media type cannot prove a lookup or draft result.
+  const rawMediaType=res.headers.get('content-type');
+  const mediaType=rawMediaType?.split(';',1)[0].trim().toLowerCase();
   const complete=(res.status===200||(options.method==='POST'&&res.status===201))&&
     !res.headers.has('content-range')&&
+    (mediaType===undefined||(mediaType==='application/json'&&!rawMediaType?.includes(',')))&&
     (encoding===undefined||['identity','gzip','x-gzip','deflate','br'].includes(encoding));
   // Release rejected responses without waiting for an uncooperative upstream.
   if(!complete)void res.body?.cancel('wordpress_upstream_failed').catch(()=>{});

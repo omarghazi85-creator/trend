@@ -274,6 +274,16 @@ function validArchiveItem(item){
  // A malformed complete date must not fall back to the publication day as a legacy slug.
  if(!archiveDay&&/^[a-z]{2}-(?:search|music|week)-\d{4}-\d+-\d+(?:-|$)/u.test(slug))return false;
  if(archiveDay&&archiveDay!==item.date)return false;
+ // The proxy always supplies the original publication timestamp. Validate it
+ // when present, but keep older cached responses without date_iso readable.
+ // A dated slug may precede publication; a legacy or topic date must match it.
+ if(item.date_iso!==undefined){
+  const timestamp=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$(?![\s\S])/u;
+  if(typeof item.date_iso!=='string'||!timestamp.test(item.date_iso)||!Number.isFinite(Date.parse(item.date_iso)))return false;
+  const publishedDay=item.date_iso.slice(0,10);
+  const published=new Date(publishedDay+'T00:00:00Z');
+  if(!Number.isFinite(published.getTime())||published.toISOString().slice(0,10)!==publishedDay||(!archiveDay&&publishedDay!==item.date))return false;
+ }
  if(/^topic-[a-f0-9]+$/u.test(slug))return item.country===''&&item.kind==='topic';
  const match=/^([a-z]{2})-(search|music|week)-/u.exec(slug);
  return !!match&&COUNTRY_CODES.has(match[1])&&item.country===COUNTRY_CODES.get(match[1])&&item.kind===(match[2]==='week'?'weekly':match[2]);

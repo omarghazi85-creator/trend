@@ -431,6 +431,16 @@ function isEditorialFeedSrcsetAllowed(value:unknown):boolean {
   return descriptor===undefined||(Number.isFinite(Number(descriptor.slice(0,-1)))&&Number(descriptor.slice(0,-1))>0);
  });
 }
+// Structured HTML-derived metadata can also carry space-separated external
+// destinations. Validate each one before preserving the raw observation.
+function isEditorialFeedUrlListAllowed(value:unknown):boolean {
+ if(value===undefined||value===null)return true;
+ if(typeof value!=='string'||value.length>4096)return false;
+ const trimmed=value.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu,'');
+ if(trimmed==='')return true;
+ const destinations=trimmed.split(/[\t\n\f\r ]+/u);
+ return destinations.length<=24&&destinations.every(isEditorialSourceUrlAllowed);
+}
 function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
@@ -521,6 +531,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){
    return isEditorialFeedSrcsetAllowed(entry);
+  }
+  if(/^(?:ping|attributionsrc)$/iu.test(pluralDestinationKey)){
+   return isEditorialFeedUrlListAllowed(entry);
   }
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&

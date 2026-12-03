@@ -838,3 +838,29 @@ test('structured responsive-image destination lists are screened before six-coun
   }
  }
 });
+
+
+test('structured ping and attribution destination lists are screened before six-country snapshot admission',async()=>{
+ const safe='https://example.com/a',other='https://news.example.com/b';
+ const good=[safe,safe+' '+other,'\t'+safe+'\n'+other+' ',null,''];
+ const bad=['/relative',safe+' /relative',safe+' javascript:void(0)',
+  safe+' https://onlyfans.com/clip',safe+' https://127.0.0.1/photo',
+  Array(25).fill(safe).join(' '),{url:safe},true];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-03T06:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,'2026-12-03',[base]);
+  assert.equal(expected.terms.length,1,country);
+  for(const key of ['ping','attributionsrc','@_ping','@_attribution-src','media:ping','rss:attribution_src','p%69ng']){
+   for(const value of good){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+    assert.deepEqual(makeTrendSnapshot(country,'2026-12-03',[row]),expected,country+' '+key);
+   }
+   for(const value of bad){
+    const row={...base,score:999,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    assert.deepEqual(makeTrendSnapshot(country,'2026-12-03',[base,row]),expected,country+' '+key);
+   }
+  }
+ }
+});

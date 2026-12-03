@@ -449,6 +449,7 @@ function atn_lightview_archive_focus_schema($data) {
     if (!$item) { return $data; }
     // Collect removed list identifiers before visiting WebPage nodes (order independent).
     $removed_lists = array();
+    $rewritten_pages = array();
     foreach ($data as $node) {
         if (is_array($node) && in_array('ItemList', (array) ($node['@type'] ?? array()), true) &&
             isset($node['@id']) && is_string($node['@id']) && $node['@id'] !== '') {
@@ -483,9 +484,26 @@ function atn_lightview_archive_focus_schema($data) {
             // Only rewrite Rank Math's existing page identifier, not custom IDs.
             if (isset($node['@id']) && is_string($node['@id']) &&
                 substr($node['@id'], -8) === '#webpage') {
-                $data[$key]['@id'] = $item['url'] . '#webpage';
+                $new_id = $item['url'] . '#webpage';
+                if ($node['@id'] !== $new_id) { $rewritten_pages[$node['@id']] = $new_id; }
+                $data[$key]['@id'] = $new_id;
             }
         }
+    }
+    // Keep exact JSON-LD node references aligned with rewritten page IDs.
+    if ($rewritten_pages) {
+        $rewrite_refs = static function ($value) use (&$rewrite_refs, $rewritten_pages) {
+            if (!is_array($value)) { return $value; }
+            foreach ($value as $key => $entry) {
+                if ($key === '@id' && is_string($entry) && isset($rewritten_pages[$entry])) {
+                    $value[$key] = $rewritten_pages[$entry];
+                } elseif (is_array($entry)) {
+                    $value[$key] = $rewrite_refs($entry);
+                }
+            }
+            return $value;
+        };
+        $data = $rewrite_refs($data);
     }
     return $data;
 }

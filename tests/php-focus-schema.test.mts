@@ -41,3 +41,36 @@ test('focused schema removes only references to discarded archive lists in all s
  assert.equal(Object.keys(checks).length,42);
  for(const [name,ok] of Object.entries(checks))assert.equal(ok,true,name);
 });
+
+test('focused schema updates exact page node references without changing unrelated IDs',t=>{
+ const fn=php.match(/function atn_lightview_archive_focus_schema\(\$data\) \{[\s\S]*?\n\}/)?.[0];
+ assert.ok(fn);
+ const script=fn+String.raw`
+ $focus=null;
+ function atn_lightview_archive_focus_metadata(){global $focus;return $focus;}
+ $checks=array();
+ foreach(array('sa','eg','sd','so','dj','km') as $country){
+  $base='https://arabiatrend.com/trend-archive/'.$country.'-search-2026-11-29/';
+  $old=$base.'#webpage';$url=$base.'?atn_item=fixture';$new=$url.'#webpage';
+  $other='https://arabiatrend.com/#website';$custom=$base.'#custom';$list=$base.'#list';
+  $g=array('article'=>array('@type'=>'Article','mainEntityOfPage'=>array('@id'=>$old),'subjectOf'=>array(array('@id'=>$old),array('@id'=>$other)), 'description'=>$old),'page'=>array('@type'=>'WebPage','@id'=>$old,'mainEntity'=>array('@id'=>$list)),'list'=>array('@type'=>'ItemList','@id'=>$list),'website'=>array('@type'=>'WebSite','@id'=>$other),'custom'=>array('@type'=>'Thing','@id'=>$custom,'url'=>$base));
+  $focus=null;$checks[$country.' archive']=atn_lightview_archive_focus_schema($g)===$g;
+  $focus=array('name'=>'عنوان','description'=>'وصف','url'=>$url);$r=atn_lightview_archive_focus_schema($g);
+  $checks[$country.' page']=$r['page']['@id']===$new&&$r['page']['url']===$url;
+  $checks[$country.' direct']=$r['article']['mainEntityOfPage']['@id']===$new;
+  $checks[$country.' nested']=$r['article']['subjectOf'][0]['@id']===$new;
+  $checks[$country.' unrelated']=$r['article']['subjectOf'][1]['@id']===$other&&$r['website']===$g['website'];
+  $checks[$country.' literal']=$r['article']['description']===$old;
+  $checks[$country.' custom']=$r['custom']===$g['custom'];
+  $checks[$country.' removed']=!isset($r['list'])&&!isset($r['page']['mainEntity']);
+  $checks[$country.' idempotent']=atn_lightview_archive_focus_schema($r)===$r;
+ }
+ echo json_encode($checks);
+ `;
+ const result=spawnSync('php',['-r',script],{encoding:'utf8'});
+ if(result.error && (result.error as NodeJS.ErrnoException).code==='ENOENT'){t.skip('PHP unavailable');return;}
+ assert.equal(result.status,0,result.stderr);
+ const checks=JSON.parse(result.stdout);
+ assert.equal(Object.keys(checks).length,54);
+ for(const [name,ok] of Object.entries(checks))assert.equal(ok,true,name);
+});

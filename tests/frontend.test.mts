@@ -1875,3 +1875,33 @@ for(const badPage of [1,2])test('redirected archive response cannot advance page
  assert.ok(modes.every(mode=>mode==='error'));
  assert.equal(nodes.loadMore.hidden,true);
 });
+
+
+for(const badPage of [1,2])for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html',''])test('incompatible archive media type does not advance page '+badPage+' '+mediaType,async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-11-26','حصيلة '+name,name));
+ const calls=[];let rejected=false,reads=0,cancels=0;
+ const {nodes}=setup([],{fetch:async(url)=>{
+  calls.push(url);
+  const n=Number(url.split('=')[1]);
+  if(n===badPage&&!rejected){rejected=true;return {
+   status:200,headers:new Headers({'content-type':mediaType}),
+   body:{cancel:async()=>{cancels++;}},
+   json:async()=>{reads++;return page(n,rows,false);}
+  };}
+  return {status:200,headers:new Headers({'content-type':'application/json; charset=UTF-8'}),
+   json:async()=>page(n,badPage===2&&n===1?rows.slice(0,1):rows,n<badPage)};
+ }});
+ await flush();
+ if(badPage===2){await nodes.loadMore.dispatch('click');await flush();}
+ assert.equal(reads,0);
+ assert.equal(cancels,1);
+ assert.deepEqual(nodes.results.children.map(n=>n.href),badPage===1?[]:[rows[0].link]);
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.hidden,false);
+ assert.equal(nodes.loadMore.disabled,false);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(row=>row.link));
+ assert.equal(calls.at(-1),calls.at(-2));
+ assert.equal(nodes.loadMore.hidden,true);
+});

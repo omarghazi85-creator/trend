@@ -447,12 +447,24 @@ function atn_lightview_archive_focus_schema($data) {
     if (!is_array($data)) { return $data; }
     $item = atn_lightview_archive_focus_metadata();
     if (!$item) { return $data; }
+    // Identify only lists owned by this archive or focused URL; preserve foreign lists.
+    $parent_url = preg_replace('~[?&]atn_item=[^&#]+$~D', '', $item['url']);
+    $page_urls = array($parent_url, $item['url']);
+    $is_archive_list = static function ($node) use ($page_urls) {
+        if (!is_array($node) || !in_array('ItemList', (array) ($node['@type'] ?? array()), true)) { return false; }
+        $id = $node['@id'] ?? null;
+        $url = $node['url'] ?? null;
+        $id_url = is_string($id) ? explode('#', $id, 2)[0] : null;
+        // Do not discard a list explicitly identified with a different page.
+        if (is_string($url) && $url !== '' && !in_array($url, $page_urls, true)) { return false; }
+        if (is_string($id_url) && $id_url !== '' && !in_array($id_url, $page_urls, true)) { return false; }
+        return in_array($url, $page_urls, true) || in_array($id_url, $page_urls, true);
+    };
     // Collect removed list identifiers before visiting WebPage nodes (order independent).
     $removed_lists = array();
     $rewritten_pages = array();
     foreach ($data as $node) {
-        if (is_array($node) && in_array('ItemList', (array) ($node['@type'] ?? array()), true) &&
-            isset($node['@id']) && is_string($node['@id']) && $node['@id'] !== '') {
+        if ($is_archive_list($node) && isset($node['@id']) && is_string($node['@id']) && $node['@id'] !== '') {
             $removed_lists[$node['@id']] = true;
         }
     }
@@ -463,10 +475,12 @@ function atn_lightview_archive_focus_schema($data) {
     foreach ($data as $key => $node) {
         if (!is_array($node)) { continue; }
         $types = (array) ($node['@type'] ?? array());
-        if (in_array('ItemList', $types, true)) { unset($data[$key]); continue; }
+        if (in_array('ItemList', $types, true)) {
+            if ($is_archive_list($node)) { unset($data[$key]); }
+            continue;
+        }
         if (in_array('WebPage', $types, true)) {
             // Only the current archive page (or its already focused URL) is rewritten.
-            $parent_url = preg_replace('~[?&]atn_item=[^&#]+$~D', '', $item['url']);
             $page_id = $node['@id'] ?? null;
             $page_url = $node['url'] ?? null;
             $id_url = is_string($page_id) ? explode('#', $page_id, 2)[0] : null;

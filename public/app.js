@@ -298,7 +298,11 @@ async function loadMore(){
     method:'GET',redirect:'error',signal:controller.signal,headers:{accept:'application/json'}
   });
   // The archive API is a fixed same-origin endpoint; never follow or accept a redirected representation.
-  if(controller.signal.aborted||response.redirected||response.status!==200||response.headers.has('content-range')){
+  // The proxy returns JSON. Reject an explicit incompatible media type before reading the body.
+  // Older cached responses without a Content-Type remain compatible.
+  const mediaType=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
+  if(controller.signal.aborted||response.redirected||response.status!==200||response.headers.has('content-range')||
+     (mediaType!==undefined&&mediaType!=='application/json')){
    // Release unread error/late bodies without delaying the retry UI.
    void response.body?.cancel().catch(()=>{});
    throw new Error('archive_proxy_unavailable');

@@ -57,3 +57,38 @@ for(const encoding of [null,'identity','gzip','x-gzip','deflate','br']){
   }finally{globalThis.fetch=original;}
  });
 }
+
+for(const mediaType of ['text/html','text/plain','application/problem+json','application/json, text/html','']){
+ test('archive rejects explicit non-JSON media type before reading '+mediaType,async()=>{
+  const original=globalThis.fetch;let calls=0,cancellations=0,pulls=0;
+  const bytes=new TextEncoder().encode(JSON.stringify({found:posts.length,posts}));
+  globalThis.fetch=async()=>{
+   calls++;
+   return new Response(new ReadableStream<Uint8Array>({
+    pull(c){pulls++;c.enqueue(bytes);c.close();},cancel(){cancellations++;}
+   },{highWaterMark:0}),{status:200,headers:{'content-type':mediaType}});
+  };
+  try{
+   const res=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+   assert.equal(calls,1);
+   assert.equal(res.status,503);
+   assert.equal(res.headers.get('cache-control'),'no-store');
+   assert.equal(cancellations,1);
+   assert.equal(pulls,0);
+   assert.deepEqual((await res.json()).items,[]);
+  }finally{globalThis.fetch=original;}
+ });
+}
+for(const mediaType of [null,'application/json','Application/JSON; Charset=UTF-8']){
+ test('archive retains six country links for compatible media type '+mediaType,async()=>{
+  const original=globalThis.fetch;let calls=0;
+  const bytes=new TextEncoder().encode(JSON.stringify({found:posts.length,posts}));
+  globalThis.fetch=async()=>{calls++;return new Response(bytes,{headers:mediaType===null?{}:{'content-type':mediaType}});};
+  try{
+   const res=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+   assert.equal(calls,1);
+   assert.equal(res.status,200);
+   assert.deepEqual((await res.json()).items.map((x:{link:string})=>x.link),posts.map(p=>p.URL));
+  }finally{globalThis.fetch=original;}
+ });
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const file=fileURLToPath(new URL('../community/wordpress.php',import.meta.url));
+const file=fileURLToPath(new URL('../community/owner-routes.php',import.meta.url));
 // WordPress function and wpdb contract doubles, with no live mail or database.
 const fixture=`
 class WP_User {
@@ -33,6 +33,24 @@ class WiringDB {
 }
 $db=new WiringDB();$now=strtotime('2026-12-05T00:21:00+03:00');$w=new ATN_Community_WordPress($db,$now);
 $r=$w->requests();
+class WP_REST_Request {
+ private $method;private $data;private $nonce;private $type;
+ function __construct($method,$data=[],$nonce='wp_rest-nonce',$type=true){$this->method=$method;$this->data=$data;$this->nonce=$nonce;$this->type=$type;}
+ function get_header($name){return $this->nonce;}
+ function get_method(){return $this->method;}
+ function is_json_content_type(){return $this->type;}
+ function get_body(){return json_encode($this->data);}
+ function get_json_params(){return $this->data;}
+}
+class WP_REST_Response {
+ public $data;public $status;public $headers=[];
+ function __construct($data,$status){$this->data=$data;$this->status=$status;}
+ function header($name,$value){$this->headers[$name]=$value;}
+}
+$routes=[];
+function register_rest_route($ns,$path,$args){global $routes;$routes[$path]=[$ns,$args];}
+function wp_create_nonce($action){return $action.'-nonce';}
+$controller=new ATN_Community_Owner_Routes($w);
 function fail($fn){try{$fn();return 'unexpected';}catch(Throwable $e){return $e->getMessage();}}
 `;
 function run(body:string){
@@ -59,4 +77,32 @@ test('WordPress adapter enforces persistent quota and never sends mail after exh
 test('weak secrets, failed mail and untrusted peer syntax fail closed',()=>{
  const [weak,delivery,verify,rows]=run("$salt='short';$a=fail(fn()=>new ATN_Community_WordPress($db,$now));$send=false;$b=fail(fn()=>$r->requestProof('POST','atn_community_enrollment_request-nonce','SA'));$c=$w->verification('192.0.2.7, 192.0.2.8')->verify('GET',str_repeat('a',64));echo json_encode([$a,$b,$c,$db->rows]);");
  assert.equal(weak,'community_secret_unavailable');assert.equal(delivery,'delivery_failed');assert.equal(verify.status,503);assert.deepEqual(rows,[]);
+});
+
+test('owner routes register only explicitly, with distinct methods and permission callbacks',()=>{
+ const [before,paths,methods,permissions,calls]=run("$before=count($routes);$controller->register();$paths=array_keys($routes);$methods=[];$permissions=[];foreach($routes as $route){$methods[]=$route[1]['methods'];$permissions[]=call_user_func($route[1]['permission_callback'],new WP_REST_Request('GET'));}echo json_encode([$before,$paths,$methods,$permissions,$db->calls]);");
+ assert.equal(before,0);
+ assert.deepEqual(paths,['/membership','/enrollment-request','/enrollment-confirm','/membership-renew']);
+ assert.deepEqual(methods,['GET','POST','POST','POST']);assert.deepEqual(permissions,[true,true,true,true]);assert.deepEqual(calls,[]);
+});
+test('owner routes reject missing REST nonce and invalid session before database or mail',()=>{
+ const [a,b,c,calls,mail]=run("$a=$controller->handle('view',new WP_REST_Request('GET',[],'bad'));$session='';$b=$controller->handle('view',new WP_REST_Request('GET'));$session='session-token';$c=$controller->handle('enrollment_request',new WP_REST_Request('GET'));echo json_encode([$a,$b,$c,$db->calls,$mail]);");
+ assert.equal(a.status,403);assert.equal(b.status,403);assert.equal(c.status,405);
+ for(const r of [a,b,c])assert.equal(r.headers['Cache-Control'],'private, no-store, max-age=0');
+ assert.deepEqual(calls,[]);assert.deepEqual(mail,[]);
+});
+test('owner routes reject extra identity, malformed payload, oversized proof and non-JSON before service calls',()=>{
+ const [out,calls,mail]=run("$out=[];foreach([new WP_REST_Request('POST',['nonce'=>'n','country'=>'SA','user_id'=>9]),new WP_REST_Request('POST',['nonce'=>[],'country'=>'SA']),new WP_REST_Request('POST',['nonce'=>'n','country'=>'SA'],'wp_rest-nonce',false),new WP_REST_Request('POST',['nonce'=>'n','country'=>null])] as $req){$out[]=$controller->handle('enrollment_request',$req)->status;}$out[]=$controller->handle('enrollment_confirm',new WP_REST_Request('POST',['nonce'=>'n','country'=>'SA','proof'=>str_repeat('x',3000)]))->status;$out[]=$controller->handle('membership_renew',new WP_REST_Request('POST',['nonce'=>'n','revision'=>'1']))->status;echo json_encode([$out,$db->calls,$mail]);");
+ assert.deepEqual(out,[400,400,400,400,400,400]);assert.deepEqual(calls,[]);assert.deepEqual(mail,[]);
+});
+test('owner REST flow issues action nonces, sends proof only to account email and returns private owner state',()=>{
+ const [view,send,confirm,other,mail]=run("$view=$controller->handle('view',new WP_REST_Request('GET'));$n=$view->data['nonces'];$send=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>$n['enrollment_request'],'country'=>'SA']));$proof=explode(\"\\n\\n\",$mail[0][2])[1];$confirm=$controller->handle('enrollment_confirm',new WP_REST_Request('POST',['nonce'=>$n['enrollment_confirm'],'country'=>'SA','proof'=>$proof]));$user->ID=9;$other=$controller->handle('view',new WP_REST_Request('GET'));echo json_encode([$view,$send,$confirm,$other,count($mail)]);");
+ assert.equal(view.data.member,null);assert.equal(send.status,200);assert.deepEqual(send.data,{status:'verification_requested'});
+ assert.equal(confirm.status,200);assert.equal(confirm.data.level,'reader');assert.equal(confirm.data.number,'AT-000001');assert.equal(other.data.member,null);assert.equal(mail,1);
+ for(const r of [view,send,confirm,other]){assert.equal(r.headers['Cache-Control'],'private, no-store, max-age=0');assert.equal(r.headers['X-Robots-Tag'],'noindex, nofollow, noarchive');}
+ assert.ok(!('email' in confirm.data));assert.ok(!('user_id' in confirm.data));
+});
+test('owner REST routes map expected failures without revealing internal errors',()=>{
+ const [csrf,delivery,proof,missing]=run("$csrf=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'bad','country'=>'SA']));$send=false;$delivery=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_request-nonce','country'=>'SA']));$proof=$controller->handle('enrollment_confirm',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_confirm-nonce','country'=>'SA','proof'=>'bad']));$missing=$controller->handle('membership_renew',new WP_REST_Request('POST',['nonce'=>'atn_community_membership_renew-nonce','revision'=>1]));echo json_encode([$csrf,$delivery,$proof,$missing]);");
+ assert.deepEqual([csrf.status,delivery.status,proof.status,missing.status],[403,503,400,404]);assert.deepEqual(delivery.data,{error:'community_unavailable'});
 });

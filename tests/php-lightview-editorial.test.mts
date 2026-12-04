@@ -400,3 +400,24 @@ test('native archive routes and focus accept canonical compound suffixes across 
  assert.equal(result.status,0,result.stderr);
  assert.deepEqual(JSON.parse(result.stdout),[...good.map(slug=>[origin+slug+'/','2026-11-19',true]),...malformed.map(()=>['','2026-11-21',false])]);
 });
+
+
+test('PHP direct archive guard matches worker explicit Arabic inflections in six countries', t=>{
+ const runtime=spawnSync('php',['-v'],{encoding:'utf8'});
+ if(runtime.error){t.skip('PHP CLI unavailable');return;}
+ const policy=php.match(/function atn_lightview_archive_title_allowed\(\$title\) \{[\s\S]*?\n\}/)?.[0];
+ assert.ok(policy);
+ const countries=['السودان','الصومال','جيبوتي','جزر القمر','السعودية','مصر'];
+ const blocked=['الأفلام الإباحية','المحتوى الإباحي','والإباحية','بالإباحية','للإباحيات','فالإباحيون','وَبِالإِبَاحِيَّة','الأفلام الإباح&#x64A;ة'];
+ const safe=['إباحة استخدام الأراضي','استباحة الممتلكات','أخبار الطقس المحلية','الاقتصاد المحلي','Essex county'];
+ const samples=countries.flatMap(country=>[
+  ...blocked.flatMap(term=>[country+' '+term,'<p>'+country+' '+term+'</p>']),
+  ...safe.map(term=>country+' '+term)
+ ]);
+ const expected=countries.flatMap(()=>[...blocked.flatMap(()=>[false,false]),...safe.map(()=>true)]);
+ const script='function wp_strip_all_tags($s){return strip_tags($s);}\n'+policy+
+  '\necho json_encode(array_map("atn_lightview_archive_title_allowed",json_decode(stream_get_contents(STDIN),true)));';
+ const result=spawnSync('php',['-r',script],{input:JSON.stringify(samples),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),expected);
+});

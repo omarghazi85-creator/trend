@@ -210,6 +210,13 @@ function atn_lightview_archive_title_allowed($title) {
             return false;
         }
     }
+    // Match the worker's explicit Arabic inflection rule. Attached articles,
+    // conjunctions and prepositions must not bypass the direct archive guard.
+    // Keep the same whole-word boundaries; إباحة and استباحة are not descriptors.
+    $explicit_arabic = '~(?<![\p{L}\p{N}])(?:[وف]?(?:(?:[بك]?ال|لل|[بكل])?))?اباح(?:ي(?:ه|ات|ون|ين)?)(?![\p{L}\p{N}])~u';
+    if (preg_match($explicit_arabic, $title) || preg_match($explicit_arabic, $raw_title)) {
+        return false;
+    }
     // Match only distinctive excluded source names split by punctuation or whitespace.
     // Archive pages and legacy cache entries must use the same admission
     // standard as the external worker, without matching ordinary substrings.

@@ -552,6 +552,12 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
      :typeof candidate!=='object'||Array.isArray(candidate))))return false;
    // Structured media objects still pass through the bounded recursive gate.
   }
+  // Open Graph and Twitter Card adapters flatten media properties into
+  // namespaced keys. Screen exact destination aliases without treating
+  // descriptive properties (e.g. og:image:alt or twitter:card) as URLs.
+  if(/^(?:(?:og|opengraph):?(?:image|video|audio)|twitter:?(?:image|player)(?::?stream)?)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){

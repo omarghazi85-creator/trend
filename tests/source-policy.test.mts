@@ -964,3 +964,34 @@ test('repeated image and Media RSS content destinations are screened before snap
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('Open Graph and Twitter Card media destinations are screened before six-country snapshot admission',async()=>{
+ const safe='https://news.example.com/market.jpg';
+ const keys=['og:image','og_image','og.image','ogImage','openGraphImage','og:video','og:audio',
+  'twitter:image','twitter_image','twitter:player','twitter:player:stream','twitterPlayerStream','@_og:image','og%3aimage'];
+ const invalid=['/relative.jpg','news.example.com/photo.jpg','//news.example.com/photo.jpg',
+  'http://news.example.com/photo.jpg','https://127.0.0.1/photo.jpg','https://onlyfans.com/photo','javascript:void(0)','',true,[safe],{url:safe}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const day='2026-12-04',base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const key of keys){
+   for(const value of [safe,null]){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+    assert.deepEqual(makeTrendSnapshot(country,day,[row]),expected,country+' '+key);
+   }
+   for(const value of invalid){
+    const row={...base,extra:{[key]:value},score:999};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected,country+' '+key);
+    assert.equal(await snapshotDigest(actual),digest,country+' '+key);
+   }
+  }
+  const prose={...base,extra:{'og:image:alt':'Market report','twitter:card':'summary_large_image','og:video:type':'video/mp4'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

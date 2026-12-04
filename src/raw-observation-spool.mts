@@ -3,7 +3,8 @@
  * Only JSON observations admitted by the same snapshot gate may reach disk.
  */
 import {createHash,randomUUID} from 'node:crypto';
-import {link,open,readFile,unlink} from 'node:fs/promises';
+import {link,open,unlink} from 'node:fs/promises';
+import {constants} from 'node:fs';
 import {join} from 'node:path';
 import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 
@@ -19,6 +20,30 @@ function canonicalJson(value:unknown):string {
   return '{'+Object.keys(object).sort().map(key=>JSON.stringify(key)+':'+canonicalJson(object[key])).join(',')+'}';
  }
  return JSON.stringify(value);
+}
+
+// Retry verification must not follow symlinks, block on a FIFO, or allocate
+// memory according to the size of an unexpected existing file.
+async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
+ const expected=Buffer.from(body,'utf8');
+ const handle=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+  .catch(error=>{
+   if(['ELOOP','ENOENT','ENOTDIR'].includes((error as NodeJS.ErrnoException).code??''))return null;
+   throw error;
+  });
+ if(!handle)return false;
+ try{
+  const info=await handle.stat();
+  if(!info.isFile()||info.size!==expected.length)return false;
+  const actual=Buffer.alloc(expected.length+1);
+  let offset=0;
+  while(offset<actual.length){
+   const {bytesRead}=await handle.read(actual,offset,actual.length-offset,offset);
+   if(bytesRead===0)break;
+   offset+=bytesRead;
+  }
+  return offset===expected.length&&actual.subarray(0,offset).equals(expected);
+ }finally{await handle.close();}
 }
 
 export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;rejected:number;digest:string|null;file:string|null};
@@ -58,7 +83,7 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
   try{await link(temp,file);}
   catch(error){
    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-   if(await readFile(file,'utf8')!==body)throw new Error('raw_spool_digest_conflict');
+   if(!await matchesStoredBatch(file,body))throw new Error('raw_spool_digest_conflict');
    return {status:'unchanged',accepted:admitted.length,rejected,digest,file};
   }
   return {status:'stored',accepted:admitted.length,rejected,digest,file};

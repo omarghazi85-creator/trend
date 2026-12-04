@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -62,5 +62,29 @@ test('invalid input and conflicting files fail closed without replacing the stor
  await writeFile(r.file!,'corrupt');
  await assert.rejects(persistRawObservationBatch(directory,batch('sa',[row('sa')])),/raw_spool_digest_conflict/);
  assert.equal(await readFile(r.file!,'utf8'),'corrupt');
+ assert.equal((await readdir(directory)).length,1);
+}));
+
+test('retry refuses a symlink even when its destination contains exactly the expected batch',()=>withDirectory(async directory=>{
+ const input=batch('dj',[row('dj')]);
+ const r=await persistRawObservationBatch(directory,input);
+ const target=join(directory,'existing-target.json');
+ const original=await readFile(r.file!);
+ await writeFile(target,original);
+ await unlink(r.file!);
+ await symlink(target,r.file!);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.equal((await lstat(r.file!)).isSymbolicLink(),true);
+ assert.deepEqual(await readFile(target),original);
+ assert.deepEqual((await readdir(directory)).sort(),[r.file!.split('/').pop()!,'existing-target.json'].sort());
+}));
+
+test('retry rejects oversized existing files without replacing them or leaving temporary files',()=>withDirectory(async directory=>{
+ const input=batch('km',[row('km')]);
+ const r=await persistRawObservationBatch(directory,input);
+ // Sparse file: exercise the size check without allocating a large fixture.
+ await truncate(r.file!,2*1024*1024);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.equal((await lstat(r.file!)).size,2*1024*1024);
  assert.equal((await readdir(directory)).length,1);
 }));

@@ -365,3 +365,640 @@ test('visible excluded terms split by quoted markup or comments fail pre-admissi
   assert.deepEqual(filterTrendObservations([safe,bad]),[safe],country);
  }
 });
+
+
+test('invisible-only labels fail shared pre-admission across six countries',()=>{
+ const hidden=['\u0301','\u05b0','\u0901','\u06d6','\u0001','\u0085',
+  '\u200b\u0301','\u0640','\uFE0F','\u034F','\u{E0100}','\u0301\u200d\u05b0',
+  '&#x301;','<span>\u0301</span>'];
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ for(const country of countries){
+  const safe={title:country+' – مؤشرات الأسواق',source:'google'};
+  const invalid=hidden.flatMap(label=>[
+   {...safe,title:label},
+   {...safe,name:label},
+   {...safe,term:label}
+  ]);
+  for(const label of hidden)assert.equal(isEditorialTrendAllowed(label),false,label);
+  assert.deepEqual(filterTrendObservations([safe,...invalid]),[safe],country);
+ }
+ for(const label of [...countries,'Économie','⚽','2026','الطَّقس'])
+  assert.equal(isEditorialTrendAllowed(label),true,label);
+});
+
+
+test('combining marks and control bytes cannot conceal distinctive excluded brands across six countries',()=>{
+ const blocked=["pórnhub","pórnhub","po\u0001rnhub","onlýfans","xv̧ideos","rédtube","yöuporn","x́nxx","xhamstér"];
+ const legitimate=["Économie locale","Côte d’Ivoire","Somali cafés","الطَّقس","Essex county","only family news","x video editing","sextant","réduction"];
+ for(const country of ["السعودية","مصر","السودان","الصومال","جيبوتي","جزر القمر"]){
+  const rows=legitimate.map(title=>({title:country+' '+title,source:'google',sourceUrl:'https://example.com/markets'}));
+  const rejected=blocked.flatMap(brand=>[
+   {title:country+' '+brand,source:'google'},
+   {title:country+' – مؤشرات الأسواق',source:brand},
+   {title:country+' – مؤشرات الأسواق',source:'google',sourceUrl:'https://example.com/'+encodeURIComponent(brand)}
+  ]);
+  for(const brand of blocked)assert.equal(isEditorialTrendAllowed(country+' '+brand),false,brand);
+  assert.deepEqual(filterTrendObservations([...rejected,...rows]),rows,country);
+ }
+});
+
+
+test('Arabic-script combining marks beyond common harakat cannot hide excluded labels or metadata',()=>{
+ const marks=['\u0610','\u061a','\u06d6','\u06e7','\u06ed','\u08d4','\u08e3','\u08f0'];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  const safe={title:country+' – مُؤشِّرات الأسواق',source:'google',description:'Économie locale'};
+  const blocked=marks.flatMap(mark=>[
+   'س'+mark+'كس','إبا'+mark+'حي','س&#x'+mark.codePointAt(0)!.toString(16)+';كس'
+  ]);
+  const rows=blocked.flatMap(word=>[
+   {...safe,title:country+' '+word},{...safe,source:word},{...safe,extra:{description:word}}
+  ]);
+  for(const word of blocked)assert.equal(isEditorialTrendAllowed(country+' '+word),false,word);
+  assert.deepEqual(filterTrendObservations([...rows,safe]),[safe],country);
+  for(const label of [country,'Économie locale','Côte d’Ivoire','الطَّقس','مؤشرات الأسواق','Essex county'])
+   assert.equal(isEditorialTrendAllowed(label),true,label);
+ }
+});
+
+
+test('block-level word boundaries expose split excluded labels before archive or observation admission',()=>{
+ const blocked=[
+  '<p>news</p><p>po<b>rn</b></p><p>today</p>',
+  '<div>خبر</div><div>س<span>ك</span>س</div><div>اليوم</div>',
+  '<td>actualité</td><td>porno<span>graphie</span></td><td>locale</td>',
+  '<div>news</div><div>Only<b>Fans</b></div><div>today</div>',
+  'خبر<br>إبا<b>حي</b><br>اليوم',
+  '<li>news</li><li>p<span>orn</span></li><li>today</li>'
+ ];
+ const safe=[
+  '<p>Essex</p><p>county</p>',
+  '<p>Économie</p><p>locale</p>',
+  '<div>مؤشرات</div><div>الأسواق</div>',
+  '<p>Somali cafés</p><p>today</p>',
+  '<p>only family</p><p>news</p>',
+  '<p>5 &lt; 10</p><p>today</p>'
+ ];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  for(const value of blocked)assert.equal(isEditorialTrendAllowed(country+value),false,country+value);
+  for(const value of safe)assert.equal(isEditorialTrendAllowed(country+value),true,country+value);
+  const admitted=safe.map(description=>({title:country+' – الأسواق',description}));
+  const rejected=blocked.map(description=>({title:country+' – الأسواق',description}));
+  assert.deepEqual(filterTrendObservations([...rejected,...admitted]),admitted,country);
+ }
+});
+
+
+test('hidden title attributes and CSS cannot manufacture visible archive or draft headlines',async()=>{
+ const {isEditorialTitleAllowed,isEditorialObservationAllowed}=await import('../src/trend-policy.mts');
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ for(const country of countries){
+  const rejected=[
+   '<span hidden>'+country+'</span>',
+   '<b HIDDEN="false">'+country+'</b>',
+   '<span title="safe > label"hidden>'+country+'</span>',
+   '<span style="color:red; display: none !important">'+country+'</span>',
+   '<span style="visibility: collapse">'+country+'</span>',
+   '<span style="content-visibility:hidden">'+country+'</span>',
+   '<span style="dis/**/play:none">'+country+'</span>',
+   '<span style="d\\69 splay:none">'+country+'</span>',
+   '&lt;span hidden&gt;'+country+'&lt;/span&gt;'
+  ];
+  const safe=[
+   country,'<b>'+country+'</b>','<span title="hidden">'+country+'</span>',
+   '<span data-hidden="true">'+country+'</span>',
+   '<span style="--display:none;color:red">'+country+'</span>',
+   '<span style="display:inline;visibility:visible">'+country+'</span>'
+  ];
+  for(const title of rejected){
+   assert.equal(isEditorialTitleAllowed(title),false,title);
+   assert.equal(isEditorialObservationAllowed({title,source:'google'}),false,title);
+   assert.equal(isEditorialObservationAllowed({title:country,name:title,source:'google'}),false,title);
+  }
+  for(const title of safe){
+   assert.equal(isEditorialTitleAllowed(title),true,title);
+   assert.equal(isEditorialObservationAllowed({title,source:'google'}),true,title);
+  }
+ }
+});
+
+test('ASCII IDNA labels cannot conceal excluded source names in six-country observations',async()=>{
+ const {domainToASCII}=await import('node:url');
+ const {isEditorialSourceUrlAllowed}=await import('../src/trend-policy.mts');
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  const safe={title:country+' – مؤشرات الأسواق',source:'google'};
+  for(const label of ['pórnhub','onlyfáns','xvïdeos','rédtube','سكس','إباحي']){
+   const host=domainToASCII(label)+'.com';
+   const url='https://'+host+'/markets';
+   const body=country+' <a href="'+url+'">المصدر</a>';
+   assert.equal(isEditorialSourceUrlAllowed(url),false,url);
+   assert.equal(isEditorialTrendAllowed(body),false,body);
+   assert.equal(isEditorialTrendAllowed(country+' '+host),false,host);
+   assert.deepEqual(filterTrendObservations([safe,{...safe,sourceUrl:url},{...safe,description:body}]),[safe]);
+  }
+  for(const label of ['économie','cafés','جيبوتي','السودان','Essex','sextant']){
+   const host=domainToASCII(label)+'.com';
+   const url='https://'+host+'/markets';
+   const body=country+' <a href="'+url+'">المصدر</a>';
+   const row={...safe,sourceUrl:url,description:body};
+   assert.equal(isEditorialSourceUrlAllowed(url),true,url);
+   assert.equal(isEditorialTrendAllowed(body),true,body);
+   assert.equal(isEditorialTrendAllowed(country+' '+host),true,host);
+   assert.deepEqual(filterTrendObservations([row]),[row]);
+  }
+ }
+});
+
+
+test('named Latin HTML entities cannot conceal excluded brands and preserve French display',async()=>{
+ const {decodeEditorialText,isEditorialSourceUrlAllowed}=await import('../src/trend-policy.mts');
+ const blocked=['p&ograve;rnhub','p&Oacute;rnhub','onlyf&aacute;ns','xv&iuml;deos','r&eacute;dtube','youp&ocirc;rn','p&amp;ouml;rnhub'];
+ const safe=[
+  ['&Eacute;conomie locale','Économie locale'],
+  ['M&eacute;t&eacute;o du jour','Météo du jour'],
+  ['C&ocirc;te d’Ivoire','Côte d’Ivoire'],
+  ['&AElig;ther','Æther'],['&OElig;uvre','Œuvre'],
+  ['مؤشرات الأسواق','مؤشرات الأسواق'],['5 &lt; 10','5 < 10']
+ ];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  const baseline={title:country+' – مؤشرات الأسواق',source:'google'};
+  for(const term of blocked){
+   const url='https://news.example.com/'+term;
+   assert.equal(isEditorialTrendAllowed(country+' '+term),false,term);
+   assert.equal(isEditorialSourceUrlAllowed(url),false,url);
+   assert.deepEqual(filterTrendObservations([baseline,{...baseline,title:country+' '+term},{...baseline,description:term},{...baseline,sourceUrl:url}]),[baseline],country+' '+term);
+  }
+  for(const [encoded,display] of safe){
+   assert.equal(decodeEditorialText(encoded),display,encoded);
+   assert.equal(isEditorialTrendAllowed(country+' '+encoded),true,encoded);
+   const row={...baseline,title:country+' '+encoded};
+   assert.deepEqual(filterTrendObservations([row]),[row],encoded);
+  }
+ }
+});
+
+
+test('ordinary root headline prefixes remain prose without relaxing destination validation across six countries',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'أخبار الأسواق المحلية',source:'google'};
+  const labels=['Weather: local forecast','COVID-19: latest figures','Economy: Météo du jour','Sports: local fixtures'];
+  for(const label of labels){
+   for(const field of ['term','description','caption']){
+    const row={...base,[field]:label};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+field+' '+label);
+   }
+  }
+  const blocked=[
+   {...base,term:'javascript: alert(1)'},{...base,term:'data: text/html'},
+   {...base,description:'ftp: files'},{...base,caption:'https: //news.example.com'},
+   {...base,term:'Weather: OnlyFans'},{...base,description:'News: p&ograve;rnhub'},
+   {...base,sourceUrl:'custom: value'},{...base,extra:{label:'custom: value'}},
+   {...base,extra:{destinationUrl:'Weather: today'}},{...base,extra:{caption:'javascript: alert(1)'}}
+  ];
+  assert.deepEqual(filterTrendObservations([base,...blocked]),[base],country);
+ }
+});
+
+
+test('legacy semicolonless Latin references cannot conceal excluded brands',async()=>{
+ const {decodeEditorialText}=await import('../src/trend-policy.mts');
+ const blocked=["p&ogravernhub","P&OgraveRNHUB","onlyf&aacutens","xv&iumldeos","r&eacutedtube","youp&ocircrn","p&amp;oumlrnhub"];
+ const safe=[["&Eacuteconomie locale","Économie locale"],["M&eacutet&eacuteo du jour","Météo du jour"],["C&ocircte d’Ivoire","Côte d’Ivoire"],["&AEligther","Æther"],["&OEliguvre","&OEliguvre"],["&Scaronova","&Scaronova"],["مؤشرات الأسواق","مؤشرات الأسواق"],["5 &lt; 10","5 < 10"]];
+ for(const country of ["sa","eg","sd","so","dj","km"]){
+  const base={country,term:'مؤشرات الأسواق',source:'google'};
+  for(const term of blocked){
+   for(const field of ['term','description','publisher']){
+    const row={...base,[field]:term};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+field+' '+term);
+   }
+  }
+  for(const [encoded,display] of safe){
+   assert.equal(decodeEditorialText(encoded),display,encoded);
+   const row={...base,term:encoded};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+encoded);
+  }
+ }
+});
+
+
+test('named HTML spaces cannot conceal excluded sources and preserve legitimate labels',async()=>{
+ const {decodeEditorialText,normalizeTrendText}=await import('../src/trend-policy.mts');
+ const entities=[['ensp','\u2002'],['emsp','\u2003'],['emsp13','\u2004'],['emsp14','\u2005'],
+  ['numsp','\u2007'],['puncsp','\u2008'],['thinsp','\u2009'],['ThinSpace','\u2009'],
+  ['hairsp','\u200a'],['VeryThinSpace','\u200a'],['MediumSpace','\u205f'],
+  ['ThickSpace','\u205f\u200a'],['NonBreakingSpace','\u00a0']];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google'};
+  for(const [entity,space] of entities){
+   const sep='&'+entity+';';
+   for(const field of ['term','description','publisher']){
+    for(const label of ['only'+sep+'fans','porn'+sep+'hub','x'+sep+'videos']){
+     assert.deepEqual(filterTrendObservations([{...base,[field]:label}]),[],country+' '+field+' '+label);
+    }
+   }
+   for(const [label,expected] of [['Météo'+sep+'locale','Météo'+space+'locale'],
+    ['الطقس'+sep+'اليوم','الطقس'+space+'اليوم'],['March'+sep+'weather','March'+space+'weather']]){
+    for(const raw of [label,label.replace('&','&amp;')]){
+     assert.equal(decodeEditorialText(raw),expected);
+     assert.equal(normalizeTrendText(raw),normalizeTrendText(expected));
+     const row={...base,term:raw};
+     assert.deepEqual(filterTrendObservations([row]),[row],country+' '+raw);
+    }
+   }
+  }
+ }
+ assert.equal(decodeEditorialText('&notAnEntity123;'),'&notAnEntity123;');
+});
+
+
+test('nested scalar destination fields cannot bypass URL admission through non-string values',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const key of ['targetUrl','href','media_src','canonicalUri','permalink','trackingLink']){
+   for(const value of [['/relative'],{path:'/relative'},42,true,'/relative','http://news.example.com/markets']){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+   }
+   for(const value of ['https://news.example.com/markets',null]){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+   }
+  }
+  const atom={...base,extra:{link:{href:'https://news.example.com/markets'}}};
+  assert.deepEqual(filterTrendObservations([atom]),[atom],country);
+  for(const href of ['/relative',['/relative'],42]){
+   const row={...base,extra:{link:{href}}};
+   assert.deepEqual(filterTrendObservations([row]),[],country);
+  }
+ }
+});
+
+
+test('Atom link objects require real HTTPS destinations at root and nested levels in six countries',()=>{
+ const good=[
+  {href:'https://news.example.com/markets',rel:'alternate'},
+  {url:'https://news.example.com/markets'},
+  {href:'https://news.example.com/markets',url:'https://news.example.com/weather'},
+  'https://news.example.com/markets'
+ ];
+ const bad=[
+  {},{rel:'alternate'},{path:'/relative'},{href:'/relative'},{url:'/relative'},
+  {href:null},{url:[]},{href:'https://news.example.com/markets',url:'http://news.example.com/weather'},
+  {href:'https://news.example.com/markets',label:'OnlyFans'},['/relative'],true,42
+ ];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const link of good){
+   for(const row of [{...base,link},{...base,extra:{link}}])
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+JSON.stringify(link));
+  }
+  for(const link of bad){
+   for(const row of [{...base,link},{...base,extra:{link}}])
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(link));
+  }
+ }
+});
+
+
+test('plural Atom links require actual HTTPS destinations, including encoded nested keys',()=>{
+ const safe='https://news.example.com/markets',other='https://news.example.com/weather';
+ const good=[[],null,safe,{href:safe},[safe,{href:other,rel:'alternate'}],[{url:safe},{href:other,url:safe}]];
+ const bad=[['/relative'],[{}],[{rel:'alternate'}],[true],[42],[null],[''],[[safe]],[{path:'/relative'}],
+  {},true,'/relative',[safe,{href:'/relative'}],[{href:safe,url:'http://news.example.com/markets'}],
+  [{href:safe,label:'OnlyFans'}],Array(25).fill(safe)];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const [values,expected] of [[good,true],[bad,false]] as const){
+   for(const links of values){
+    for(const row of [{...base,links},{...base,extra:{links}},{...base,extra:{'l\u200binks':links}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+ }
+});
+
+
+test('plural destination aliases require real HTTPS destinations without treating metrics as links',()=>{
+ const safe='https://news.example.com/markets';
+ const keys=['sourceUrls','media_urls','imageLinks','hrefs','permalinks','target_uris','video\u200bUrls'];
+ const good=[[],null,safe,[safe],[{href:safe}]];
+ const bad=[['/relative'],[{}],[false],[safe,'/relative'],{label:'weather'},true,'/relative'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const key of keys)for(const [values,expected] of [[good,true],[bad,false]] as const){
+   for(const value of values)for(const row of [{...base,[key]:value},{...base,extra:{[key]:value}}]){
+    assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+   }
+  }
+  for(const row of [{...base,extra:{backlinks:4,relatedTopics:['markets']}},{...base,term:'Weather: today'}]){
+   assert.deepEqual(filterTrendObservations([row]),[row]);
+  }
+ }
+});
+
+
+test('RSS enclosures require a valid media destination at every nesting level',()=>{
+ const safe='https://news.example.com/markets';
+ const good=[null,[],safe,{url:safe,type:'video/mp4',length:1024},
+  {'@_url':safe,'@_type':'video/mp4'},{'@url':safe},{src:safe},[{href:safe},{url:safe}]];
+ const bad=[{},{type:'video/mp4',length:1024},{path:'/relative'},'/relative',true,12,[{}],
+  [safe,{type:'video/mp4'}],{url:null},{'@_url':'/relative'},{url:safe,src:'/relative'},
+  [null],Array(25).fill(safe),{url:safe,caption:'OnlyFans'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const key of ['enclosure','enclosures','enclo\u200bsure']){
+   for(const [values,expected] of [[good,true],[bad,false]] as const){
+    for(const value of values){
+     for(const row of [{...base,[key]:value},{...base,extra:{[key]:value}}]){
+      assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+     }
+    }
+   }
+  }
+ }
+});
+
+
+test('Atom XML attribute aliases retain valid links and reject mixed invalid destinations',()=>{
+ const safe='https://news.example.com/markets';
+ const good=[{'@href':safe},{'@_href':safe,'@_rel':'alternate'},{'@url':safe},
+  {'@_url':safe},{HREF:safe},{href:safe,'@_url':safe},{url:safe},{href:safe}];
+ const bad=[{}, {'@_rel':'alternate'},{'@href':'/relative'},{'@_url':null},
+  {'@_href':['/relative']},{'@_href':'http://news.example.com/markets'},
+  {href:safe,'@_href':'/relative'},{'@_href':safe,url:null},
+  {'@_href':safe,label:'OnlyFans'},{'@_href':safe,'@_url':'https://news.example.com/onlyfans'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const [values,expected] of [[good,true],[bad,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,link:value},{...base,extra:{link:value}},
+     {...base,links:[value]},{...base,extra:{links:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+ }
+});
+
+
+test('XML attribute dictionaries require valid direct and wrapped destinations',()=>{
+ const safe='https://news.example.com/markets';
+ const goodLinks=[{$:{href:safe,rel:'alternate'}},{_attributes:{url:safe}},
+  {href:safe,$:{url:safe}},{$:{href:safe},_attributes:{url:safe}}];
+ const badLinks=[{$:{rel:'alternate'}},{href:safe,$:{url:'/relative'}},
+  {href:safe,_attributes:{href:null}},{$:{href:'https://news.example.com/onlyfans'}},
+  {$:{href:safe},_attributes:{url:'https://news.example.com/onlyfans'}},
+  {href:safe,$:[]},{href:safe,_attributes:null},{$:{$:{href:safe}}},{$:{src:safe}}];
+ const goodMedia=[{$:{src:safe}},{_attributes:{url:safe,type:'audio/mpeg'}},{url:safe,$:{src:safe}}];
+ const badMedia=[{url:safe,$:{src:'/relative'}},{url:safe,_attributes:{url:null}},
+  {_attributes:{src:'https://news.example.com/onlyfans'}},{url:safe,$:'invalid'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const [values,expected] of [[goodLinks,true],[badLinks,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,link:value},{...base,extra:{link:value}},
+     {...base,links:[value]},{...base,extra:{links:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+  for(const [values,expected] of [[goodMedia,true],[badMedia,false]] as const){
+   for(const value of values){
+    for(const row of [{...base,enclosure:value},{...base,extra:{enclosure:value}},
+     {...base,enclosures:[value]},{...base,extra:{enclosures:[value]}}]){
+     assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+JSON.stringify(row));
+    }
+   }
+  }
+ }
+});
+
+test('XML attribute leaf allowance retains the general nesting and editorial limits',()=>{
+ const safe='https://news.example.com/markets';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'Météo locale',source:'google'};
+  for(const row of [
+   {...base,extra:{links:[{$:{href:safe,rel:'OnlyFans'}}]}},
+   {...base,extra:{enclosures:[{_attributes:{url:safe,type:{deep:'audio/mpeg'}}}]}},
+   {...base,extra:{a:{b:{c:{d:'safe'}}}}}
+  ])assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row));
+ }
+});
+
+
+test('literal percent encoded in source links remains valid without weakening nested destination checks',async()=>{
+ const {isEditorialSourceUrlAllowed}=await import('../src/trend-policy.mts');
+ const good=['/markets/25%25','/markets?q=25%25+growth','/markets?q=25%25%2Bgrowth','/markets?q=100%2525','/markets?q=25%25%20growth','/markets?rate=25%25#report'];
+ const bad=['/markets/%','/markets/%GZ','/markets/%FF','/markets/%2500','/markets/only%2566ans','/markets?q=only%2Bfans','/markets/%25%00'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const [expected,paths] of [[true,good],[false,bad]] as const){
+   for(const path of paths){
+    const sourceUrl='https://news.example.com'+path;
+    const row={country,term:'Météo locale',source:'google',sourceUrl};
+    assert.equal(isEditorialSourceUrlAllowed(sourceUrl),expected,country+' '+path);
+    assert.deepEqual(filterTrendObservations([row]),expected?[row]:[],country+' '+path);
+   }
+  }
+ }
+});
+
+test('lazy media and responsive preload destinations are screened before archive admission',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const scalar=['data-lazy-src','data-original','data-original-src','data-poster','data-lazy-href','data-url','data-link','background','cite','longdesc'];
+ const sets=['imagesrcset','data-lazy-srcset','data-original-srcset'];
+ for(const country of countries){
+  const label='حصيلة '+country;
+  for(const field of scalar){
+   for(const scheme of ['javascript:void(0)','java&#115;cript:void(0)','data:image/svg+xml,example','blob:https://news.example.com/media']){
+    assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="'+scheme+'">'),false,country+' '+field+' '+scheme);
+   }
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/photo.jpg">'),true,country+' '+field);
+  }
+  for(const field of sets){
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/a.jpg 1x, java%73cript:void(0) 2x">'),false,country+' '+field);
+   assert.equal(isEditorialTrendAllowed(label+' <img '+field+'="https://news.example.com/a.jpg 1x, https://news.example.com/b.jpg 2x">'),true,country+' '+field);
+  }
+  assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true,country);
+ }
+});
+
+test('lazy background and multi-destination HTML attributes are screened',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const background=['data-bg','data-background','data-background-image','data-lazy-background'];
+ const list=['ping','attributionsrc'];
+ const schemes=['javascript:void(0)','java&#115;cript:void(0)','data:image/svg+xml,example','blob:https://news.example.com/media'];
+ for(const country of countries){
+  const label='حصيلة '+country;
+  for(const field of background){
+   for(const scheme of schemes){
+    assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="'+scheme+'">خبر</div>'),false,country+' '+field+' '+scheme);
+    assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="url('+scheme+')">خبر</div>'),false,country+' '+field+' CSS '+scheme);
+   }
+   assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="https://news.example.com/photo.jpg">خبر</div>'),true);
+   assert.equal(isEditorialTrendAllowed(label+' <div '+field+'="url(https://news.example.com/photo.jpg)">خبر</div>'),true);
+  }
+  for(const field of list){
+   for(const scheme of schemes)assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26" '+field+'="https://news.example.com/a '+scheme+'">التفاصيل</a>'),false,country+' '+field+' '+scheme);
+   assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26" '+field+'="https://news.example.com/a https://news.example.com/b">التفاصيل</a>'),true);
+  }
+  assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true);
+ }
+});
+
+test('quoted CSS image-set destinations are screened without rejecting safe CSS labels',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const fields=['style','data-bg','data-background-image','data-lazy-background'];
+ const functions=['image-set','-webkit-image-set'];
+ const schemes=['javascript:void(0)','data:image/png;base64,AAAA','blob:https://news.example.com/media','file:///tmp/image.png'];
+ for(const country of countries){
+  const label='حصيلة '+country;
+  for(const field of fields){
+   for(const fn of functions){
+    for(const scheme of schemes){
+     const first=fn+'("'+scheme+'" 1x,"https://news.example.com/photo.jpg" 2x)';
+     const second=fn+'("https://news.example.com/photo.jpg" 1x,/* provider */"'+scheme+'" 2x)';
+     assert.equal(isEditorialTrendAllowed(label+" <div "+field+"='background-image:"+first+"'>خبر</div>"),false,country+' '+field+' '+fn+' first');
+     assert.equal(isEditorialTrendAllowed(label+" <div "+field+"='background-image:"+second+"'>خبر</div>"),false,country+' '+field+' '+fn+' second');
+    }
+    const safe=fn+'("https://news.example.com/a.jpg" type("image/jpeg") 1x,url(https://news.example.com/b.jpg) 2x)';
+    assert.equal(isEditorialTrendAllowed(label+" <div "+field+"='background-image:"+safe+"'>خبر</div>"),true);
+   }
+   assert.equal(isEditorialTrendAllowed(label+" <div "+field+"='background-image:url(/* provider */data:image/png;base64,AAAA)'>خبر</div>"),false);
+  }
+  assert.equal(isEditorialTrendAllowed(label+" <div style='content:\"data: reports\"'>خبر</div>"),true);
+  assert.equal(isEditorialTrendAllowed(label+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'),true);
+ }
+});
+
+
+test('CSS quoted URL line continuations cannot conceal excluded schemes',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const fields=['style','data-bg','data-background-image','data-lazy-background'];
+ for(const country of countries)for(const field of fields)for(const ending of ['\n','\r','\r\n','\f']){
+  for(const scheme of ['java|script:void(0)','da|ta:image/png;base64,AAAA','fi|le:///tmp/a.png','bl|ob:https://news.example.com/media']){
+   const escaped=scheme.replace('|','\\'+ending);
+   for(const css of ['url("'+escaped+'")','image-set("'+escaped+'" 1x,"https://news.example.com/a.jpg" 2x)','-webkit-image-set("https://news.example.com/a.jpg" 1x,"'+escaped+'" 2x)']){
+    assert.equal(isEditorialTrendAllowed('حصيلة '+country+" <div "+field+"='background-image:"+css+"'>خبر</div>"),false);
+   }
+  }
+  const safe='url("https://news.example.com/pho\\'+ending+'to.jpg")';
+  assert.equal(isEditorialTrendAllowed('حصيلة '+country+" <div "+field+"='background-image:"+safe+"'>خبر</div>"),true);
+ }
+});
+
+
+test('SVG active attribute mutation cannot replace a screened source destination',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ for(const country of countries){
+  for(const tag of ['animate','set','ANIMATE','SET'])for(const name of ['href','xlink:href','src'])for(const attr of ['to','values']){
+   const markup='حصيلة '+country+' <svg><a href="https://news.example.com/item"><'+tag+' attributeName="'+name+'" '+attr+'="javascript:void(0)" /></a></svg>';
+   assert.equal(isEditorialTrendAllowed(markup),false,markup);
+  }
+  for(const markup of [
+   'حصيلة '+country+' <svg><path d="M0 0 L10 10"/></svg>',
+   'حصيلة '+country+' <svg><a href="https://news.example.com/item"><text>مصدر</text></a></svg>',
+   'حصيلة '+country+' <a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>'
+  ])assert.equal(isEditorialTrendAllowed(markup),true,markup);
+ }
+});
+
+
+test('active stylesheets cannot enter observation text fields after headline screening',()=>{
+ const countries=["السعودية","مصر","السودان","الصومال","جيبوتي","جزر القمر"];
+ const fields=["description","excerpt","summary","caption","content","subtitle","body","text"];
+ const blocked=["<style>@import 'https://news.example.com/style.css';</style>","<STYLE>p{display:none}</STYLE>","<link rel=\"stylesheet\" href=\"https://news.example.com/style.css\">","<LINK/rel=stylesheet href=https://news.example.com/style.css>","&lt;style&gt;p{display:none}&lt;/style&gt;","%3Clink%20rel%3Dstylesheet%3E"];
+ const retained=["<b>خبر</b>","<div style=\"color:blue\">خبر</div>","<a href=\"/trend-archive/sa-search-2026-11-26\">التفاصيل</a>","<a href=\"https://news.example.com/item\">المصدر</a>"];
+ for(const country of countries){
+  const title='حصيلة '+country;
+  for(const field of fields){
+   for(const markup of blocked)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,0,markup);
+   for(const markup of retained)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,1,markup);
+  }
+ }
+});
+
+
+test('external observation text cannot embed an unscreened browsing context',()=>{
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const fields=['description','excerpt','summary','caption','content','subtitle','body','text'];
+ const blocked=[
+  '<iframe src="https://news.example.com/item"></iframe>',
+  '<IFRAME/src=https://news.example.com/item>',
+  '<frame src="https://news.example.com/item">',
+  '<frameset><frame src="https://news.example.com/item"></frameset>',
+  '<fencedframe src="https://news.example.com/item"></fencedframe>',
+  '<portal src="https://news.example.com/item"></portal>',
+  '&lt;iframe src="https://news.example.com/item"&gt;&lt;/iframe&gt;',
+  '%3Ciframe%20src%3Dhttps%3A%2F%2Fnews.example.com%2Fitem%3E'
+ ];
+ const retained=[
+  '<a href="/trend-archive/sa-search-2026-11-26">التفاصيل</a>',
+  '<a href="https://news.example.com/item">المصدر</a>',
+  '<video src="https://news.example.com/clip.mp4"></video>',
+  '<img src="https://news.example.com/photo.jpg">',
+  '<b>خبر</b>',
+  'تقرير عن iframe و frameset'
+ ];
+ for(const country of countries)for(const field of fields){
+  const title='حصيلة '+country;
+  for(const markup of blocked)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,0,country+' '+field+' '+markup);
+  for(const markup of retained)assert.equal(filterTrendObservations([{title,[field]:title+' '+markup}]).length,1,country+' '+field+' '+markup);
+ }
+});
+
+
+test('bounded decoder fails closed on unresolved fixed-width Unicode and hex escapes',async()=>{
+ const {decodeEditorialText}=await import('../src/trend-policy.mts');
+ const wrap=(value:string,depth:number)=>{
+  for(let i=0;i<depth;i++)value=value.replace(/\\/g,()=>String.raw`\u005c`);
+  return value;
+ };
+ const blocked=[String.raw`\u0070ornhub`,String.raw`\x70ornhub`,String.raw`\U0070ornhub`,String.raw`\X70ornhub`]
+  .flatMap(value=>[6,7,8,12,16].map(depth=>wrap(value,depth)));
+ for(const value of blocked){
+  assert.equal(decodeEditorialText(value),null,value);
+  assert.equal(isEditorialTrendAllowed(value),false,value);
+ }
+ const safe=[
+  ...['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'].map(value=>[value,value]),
+  [String.raw`\u0627خبار`,'اخبار'],[String.raw`\x41rabia`,'Arabia'],
+  [String.raw`\u{1f327}`,'🌧'],[wrap(String.raw`\u0627خبار`,5),'اخبار'],
+  [String.raw`path\unknown`,String.raw`path\unknown`]
+ ];
+ for(const [raw,expected] of safe){
+  assert.equal(decodeEditorialText(raw),expected,raw);
+  assert.equal(isEditorialTrendAllowed(raw),true,raw);
+ }
+ const good=safe.map(([title])=>({title}));
+ assert.deepEqual(filterTrendObservations([...blocked.map(title=>({title})),...good]),good);
+});
+
+
+test('legacy semicolonless HTML punctuation is decoded before title admission in six countries',async()=>{
+ const {decodeEditorialText,isEditorialTitleAllowed}=await import('../src/trend-policy.mts');
+ const blocked=[
+  '&ltscript&gtalert(1)&lt/script&gt',
+  '&LTiframe src=https://example.com/news&GTمحتوى&LT/iframe&GT',
+  '&ltspan hidden&gtمحتوى&lt/span&gt',
+  '&ltimg src=&quotjavascript:alert(1)&quot&gt',
+  '&amp;ltscript&amp;gtalert(1)&amp;lt/script&amp;gt'
+ ];
+ const safe=[
+  ['5 &lt 10','5 < 10'],['&quotWeather report&quot','"Weather report"'],
+  ['&LTb&GTنشرة&LT/b&GT','<b>نشرة</b>'],['Météo du jour','Météo du jour']
+ ];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  for(const raw of blocked){
+   const title=country+' '+raw;
+   assert.equal(isEditorialTitleAllowed(title),false,title);
+   assert.deepEqual(filterTrendObservations([{title}]),[],title);
+  }
+  for(const [raw,expected] of safe){
+   const title=country+' '+raw;
+   assert.equal(decodeEditorialText(title),country+' '+expected,title);
+   assert.equal(isEditorialTitleAllowed(title),true,title);
+   const row={title};
+   assert.deepEqual(filterTrendObservations([row]),[row],title);
+  }
+ }
+});

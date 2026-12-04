@@ -43,7 +43,7 @@ function atn_lightview_archive_link_allowed($url) {
  */
 function atn_lightview_archive_period($slug, $published) {
     if (!is_string($slug) || !is_string($published) ||
-        !preg_match('~^[a-z]{2}-(?:search|music|week)-(\\d{4})-(\\d{2})-(\\d{2})(?:-[a-z0-9]+)?$~D', $slug, $matches)) {
+        !preg_match('~^[a-z]{2}-(?:search|music|week)-(\\d{4})-(\\d{2})-(\\d{2})(?:-[a-z0-9]+)*$~D', $slug, $matches)) {
         return $published;
     }
     if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
@@ -67,6 +67,25 @@ function atn_lightview_archive_title_allowed($title) {
         // Feed aggregators can leave literal JSON or hex escapes in archived labels.
         // Resolve before the CSS scanner can consume their leading backslashes.
         if (strpos($decoded, '\\') !== false) {
+            // Resolve bounded Unicode scalar escapes before the CSS scanner.
+            // Invalid or unfinished braced escapes fail closed, as in the worker.
+            $invalid_scalar = false;
+            $decoded = preg_replace_callback(
+                '~\\\\u\{([0-9a-f]{1,6})\}~i',
+                static function ($m) use (&$invalid_scalar) {
+                    $point = hexdec($m[1]);
+                    if ($point < 1 || $point > 0x10ffff || ($point >= 0xd800 && $point <= 0xdfff)) {
+                        $invalid_scalar = true;
+                        return $m[0];
+                    }
+                    if ($point < 128) { return chr($point); }
+                    $entity = '&#' . $point . ';';
+                    $value = html_entity_decode($entity, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if ($value === $entity) { $invalid_scalar = true; }
+                    return $value;
+                }, $decoded
+            );
+            if ($invalid_scalar || !is_string($decoded)) { return false; }
             $decoded = preg_replace_callback(
                 '~\\\\(?:u([0-9a-f]{4})|x([0-9a-f]{2}))~i',
                 static function ($m) {
@@ -87,7 +106,7 @@ function atn_lightview_archive_title_allowed($title) {
     }
     if (preg_match('/&(?:amp;?|#(?:x[0-9a-f]{1,6}|[0-9]{1,7});?)/i', $title) ||
         preg_match('/%[0-9a-f]{2}/i', $title) ||
-        preg_match('~\\\\(?:u[0-9a-f]{4}|x[0-9a-f]{2})~i', $title)) { return false; }
+        preg_match('~\\\\(?:u\{|u[0-9a-f]{4}|x[0-9a-f]{2})~i', $title)) { return false; }
     $raw_title = $title;
     // CSS escapes such as \6a avascript: or ur\6c(...) are resolved by
     // browsers inside style attributes. Scan their decoded form as well.
@@ -162,6 +181,11 @@ function atn_lightview_archive_title_allowed($title) {
     );
     $title = strtolower(strtr($title, $fold));
     $raw_title = strtolower(strtr($raw_title, $fold));
+    // Align archive admission with the external worker for Arabic extended
+    // combining marks. Limit removal to Arabic blocks; preserve Latin accents.
+    $title = preg_replace('/(?=[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{0870}-\x{08FF}])\p{M}/u', '', $title);
+    $raw_title = preg_replace('/(?=[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{0870}-\x{08FF}])\p{M}/u', '', $raw_title);
+    if (!is_string($title) || !is_string($raw_title)) { return false; }
     $title = preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}\x{00AD}\x{034F}\x{061C}\x{115F}-\x{1160}\x{17B4}-\x{17B5}\x{180B}-\x{180F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0F}\x{FEFF}\x{FFA0}\x{FFF0}-\x{FFF8}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]/u', '', $title);
     $raw_title = preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}\x{00AD}\x{034F}\x{061C}\x{115F}-\x{1160}\x{17B4}-\x{17B5}\x{180B}-\x{180F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0F}\x{FEFF}\x{FFA0}\x{FFF0}-\x{FFF8}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]/u', '', $raw_title);
     if (!is_string($title) || !is_string($raw_title) || $title === '') { return false; }
@@ -171,7 +195,10 @@ function atn_lightview_archive_title_allowed($title) {
         'سكس', 'سيكس', 'سكسي', 'سيكسي', 'اباحي', 'اباحيه', 'اباحيات',
         'افلام اباحيه', 'مقاطع اباحيه', 'صور عاريه', 'محتوي جنسي صريح',
         'ميا خليفه', 'امارنا ميلر', 'مثلي', 'مثليه', 'المثليه', 'شذوذ جنسي',
-        'porn', 'porno', 'pornography', 'pornhub', 'xvideos', 'xnxx', 'xhamster',
+        'porn', 'porno', 'pornography', 'pornographic', 'pornographically', 'pornographer', 'pornographers',
+        // Explicit French descriptors used in Djibouti and Comoros feeds.
+        'pornographie', 'pornographies', 'pornographique', 'pornographiques',
+        'pornhub', 'xvideos', 'xnxx', 'xhamster',
         'onlyfans', 'only fans', 'redtube', 'youporn', 'adult video', 'adult videos',
         'xxx', 'nudes', 'nude pics', 'sex tape', 'sex video', 'sex videos',
         'lesbian porn', 'gay porn', 'hentai', 'sex', 'sex pistols', 'nsfw',
@@ -297,7 +324,7 @@ function atn_lightview_archive_focus_linked_card($entry, $detail) {
 function atn_lightview_archive_focus_post($post) {
     return $post instanceof WP_Post && $post->post_type === 'page' &&
         $post->post_status === 'publish' && (int) $post->post_parent === 61269 &&
-        preg_match('~^[a-z]{2}-(?:search|music|week)-\d{4}-\d{2}-\d{2}(?:-[a-z0-9]+)?$~D',
+        preg_match('~^[a-z]{2}-(?:search|music|week)-\d{4}-\d{2}-\d{2}(?:-[a-z0-9]+)*$~D',
             $post->post_name) && !atn_lightview_archive_detail_blocked($post);
 }
 function atn_lightview_archive_focus_key() {
@@ -420,20 +447,84 @@ function atn_lightview_archive_focus_schema($data) {
     if (!is_array($data)) { return $data; }
     $item = atn_lightview_archive_focus_metadata();
     if (!$item) { return $data; }
+    // Identify only lists owned by this archive or focused URL; preserve foreign lists.
+    $parent_url = preg_replace('~[?&]atn_item=[^&#]+$~D', '', $item['url']);
+    $page_urls = array($parent_url, $item['url']);
+    $is_archive_list = static function ($node) use ($page_urls) {
+        if (!is_array($node) || !in_array('ItemList', (array) ($node['@type'] ?? array()), true)) { return false; }
+        $id = $node['@id'] ?? null;
+        $url = $node['url'] ?? null;
+        $id_url = is_string($id) ? explode('#', $id, 2)[0] : null;
+        // Do not discard a list explicitly identified with a different page.
+        if (is_string($url) && $url !== '' && !in_array($url, $page_urls, true)) { return false; }
+        if (is_string($id_url) && $id_url !== '' && !in_array($id_url, $page_urls, true)) { return false; }
+        return in_array($url, $page_urls, true) || in_array($id_url, $page_urls, true);
+    };
+    // Collect removed list identifiers before visiting WebPage nodes (order independent).
+    $removed_lists = array();
+    $rewritten_pages = array();
+    foreach ($data as $node) {
+        if ($is_archive_list($node) && isset($node['@id']) && is_string($node['@id']) && $node['@id'] !== '') {
+            $removed_lists[$node['@id']] = true;
+        }
+    }
+    $is_removed_list = static function ($entity) use ($removed_lists) {
+        $id = is_array($entity) ? ($entity['@id'] ?? null) : $entity;
+        return is_string($id) && isset($removed_lists[$id]);
+    };
     foreach ($data as $key => $node) {
         if (!is_array($node)) { continue; }
         $types = (array) ($node['@type'] ?? array());
-        if (in_array('ItemList', $types, true)) { unset($data[$key]); continue; }
+        if (in_array('ItemList', $types, true)) {
+            if ($is_archive_list($node)) { unset($data[$key]); }
+            continue;
+        }
         if (in_array('WebPage', $types, true)) {
+            // Only the current archive page (or its already focused URL) is rewritten.
+            $page_id = $node['@id'] ?? null;
+            $page_url = $node['url'] ?? null;
+            $id_url = is_string($page_id) ? explode('#', $page_id, 2)[0] : null;
+            if (!in_array($page_url, array($parent_url, $item['url']), true) &&
+                !in_array($id_url, array($parent_url, $item['url']), true)) { continue; }
+            // Drop only references to lists removed from this focused graph.
+            if (isset($node['mainEntity'])) {
+                $entity = $node['mainEntity'];
+                if ($is_removed_list($entity)) {
+                    unset($data[$key]['mainEntity']);
+                } elseif (is_array($entity) && array_values($entity) === $entity) {
+                    $remaining = array_values(array_filter($entity, static function ($entry) use ($is_removed_list) {
+                        return !$is_removed_list($entry);
+                    }));
+                    if ($remaining) { $data[$key]['mainEntity'] = $remaining; }
+                    else { unset($data[$key]['mainEntity']); }
+                }
+            }
             $data[$key]['name'] = $item['name'];
             $data[$key]['description'] = $item['description'];
             $data[$key]['url'] = $item['url'];
             // Only rewrite Rank Math's existing page identifier, not custom IDs.
             if (isset($node['@id']) && is_string($node['@id']) &&
                 substr($node['@id'], -8) === '#webpage') {
-                $data[$key]['@id'] = $item['url'] . '#webpage';
+                $new_id = $item['url'] . '#webpage';
+                if ($node['@id'] !== $new_id) { $rewritten_pages[$node['@id']] = $new_id; }
+                $data[$key]['@id'] = $new_id;
             }
         }
+    }
+    // Keep exact JSON-LD node references aligned with rewritten page IDs.
+    if ($rewritten_pages) {
+        $rewrite_refs = static function ($value) use (&$rewrite_refs, $rewritten_pages) {
+            if (!is_array($value)) { return $value; }
+            foreach ($value as $key => $entry) {
+                if ($key === '@id' && is_string($entry) && isset($rewritten_pages[$entry])) {
+                    $value[$key] = $rewritten_pages[$entry];
+                } elseif (is_array($entry)) {
+                    $value[$key] = $rewrite_refs($entry);
+                }
+            }
+            return $value;
+        };
+        $data = $rewrite_refs($data);
     }
     return $data;
 }
@@ -815,7 +906,7 @@ function atn_lightview_native_topic_url($url) {
     if (isset($parts['query']) || isset($parts['fragment'])) { return ''; }
     $countries = atn_lightview_country_codes();
     $pattern = '~^' . preg_quote($base, '~') .
-        '/trend-archive/([a-z]{2})-(search|music|week)-(\d{4})-(\d{2})-(\d{2})(?:-[a-z0-9]+)?$~D';
+        '/trend-archive/([a-z]{2})-(search|music|week)-(\d{4})-(\d{2})-(\d{2})(?:-[a-z0-9]+)*$~D';
     if (preg_match($pattern, $path, $m) && isset($countries[$m[1]]) &&
         checkdate((int) $m[4], (int) $m[5], (int) $m[3]) &&
         atn_lightview_archive_link_allowed($url)) { return $url; }
@@ -975,7 +1066,7 @@ add_action('wp_footer', function () {
           // Country cards can already contain a real internal archive action.
           // Reuse only its verified permalink; leave thumbnails and source
           // buttons untouched, even for Sudan, Somalia, Djibouti and Comoros.
-          var m=/^\/trend-archive\/([a-z]{2})-(search|music|week)-(\d{4})-(\d{2})-(\d{2})(?:-[a-z0-9]+)?$/.exec(path);
+          var m=/^\/trend-archive\/([a-z]{2})-(search|music|week)-(\d{4})-(\d{2})-(\d{2})(?:-[a-z0-9]+)*$/.exec(path);
           if(m&&!u.search&&!u.hash&&' sa ae eg kw qa bh om jo lb iq sy sd ps ye ly tn dz ma mr so dj km '.indexOf(' '+m[1]+' ')!==-1){
             var day=m[3]+'-'+m[4]+'-'+m[5];
             if(new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day)return u.href;

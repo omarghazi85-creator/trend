@@ -88,9 +88,10 @@ $graph=array('WebPage'=>array('@type'=>'WebPage',
  '@id'=>'https://arabiatrend.com/trend-archive/dj-search-2026-11-22/#webpage',
  'url'=>'https://arabiatrend.com/trend-archive/dj-search-2026-11-22/',
  'name'=>'حصيلة جيبوتي','description'=>'وصف الحصيلة'),
-  'ItemList'=>array('@type'=>'ItemList','itemListElement'=>array(1,2)),
+  'ItemList'=>array('@type'=>'ItemList','@id'=>'https://arabiatrend.com/trend-archive/dj-search-2026-11-22/#list','itemListElement'=>array(1,2)),
   'BreadcrumbList'=>array('@type'=>'BreadcrumbList'),
-  'Multi'=>array('@type'=>array('ItemList','CollectionPage')));
+  'Multi'=>array('@type'=>array('ItemList','CollectionPage'),'url'=>'https://arabiatrend.com/trend-archive/dj-search-2026-11-22/'),
+  'Unknown'=>array('@type'=>'ItemList','name'=>'Unattributed list'));
 $baseline=atn_lightview_archive_focus_schema($graph);
 $_GET=array('atn_item'=>substr(hash('sha256','اقتصاد جيبوتي'),0,16));
 $focused=atn_lightview_archive_focus_schema($graph);
@@ -103,8 +104,9 @@ echo json_encode(array('baseline'=>$baseline,'focused'=>$focused,'unknown'=>$unk
  assert.equal(r.status,0,r.stderr);
  const parsed=JSON.parse(r.stdout);
  assert.deepEqual(parsed.baseline,parsed.unknown);
- assert.deepEqual(Object.keys(parsed.baseline),['WebPage','ItemList','BreadcrumbList','Multi']);
- assert.deepEqual(Object.keys(parsed.focused),['WebPage','BreadcrumbList']);
+ assert.deepEqual(Object.keys(parsed.baseline),['WebPage','ItemList','BreadcrumbList','Multi','Unknown']);
+ assert.deepEqual(Object.keys(parsed.focused),['WebPage','BreadcrumbList','Unknown']);
+ assert.deepEqual(parsed.focused.Unknown,parsed.baseline.Unknown);
  assert.equal(parsed.focused.WebPage.name,'اقتصاد جيبوتي');
  assert.equal(parsed.focused.WebPage.url,
    'https://arabiatrend.com/trend-archive/dj-search-2026-11-22/?atn_item='+parsed.focus_key);

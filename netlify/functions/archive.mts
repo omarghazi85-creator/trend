@@ -60,7 +60,7 @@ function classify(page:PublicPage){
  // non-visible HTML comments. The policy above already screens raw markup.
  // Remove invisible direction overrides and normalize layout controls before
  // measuring or displaying the label. Keep Arabic letters, emoji and joiners.
- const title=decodedTitle.replace(/<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu,'')
+ const title=decodedTitle.replace(/<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu,tag=>/^<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)(?=[\s/>])/iu.test(tag)?' ':'')
   .replace(/\p{Bidi_Control}/gu,'')
   .replace(/[\u0000-\u001f\u007f-\u009f]/gu,' ')
   .replace(/\s+/gu,' ').trim();
@@ -77,6 +77,8 @@ function classify(page:PublicPage){
  // would mislabel historical search/music/weekly records. Preserve legacy
  // slugs without a day and topic pages by using their publication date.
  const archiveDay=/^[a-z]{2}-(?:search|music|week)-(\d{4}-\d{2}-\d{2})(?:-[a-z0-9]+)*$/.exec(slug)?.[1];
+ // A malformed complete date must not fall back to the publication day as a legacy slug.
+ if(!archiveDay&&/^[a-z]{2}-(?:search|music|week)-\d{4}-\d+-\d+(?:-|$)/u.test(slug))return null;
  const publishedDay=page.date.slice(0,10);
  const validDay=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&
   Number.isFinite(Date.parse(day+'T00:00:00Z'))&&new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
@@ -92,23 +94,54 @@ function classify(page:PublicPage){
  // Recheck the actual public string: truncation can turn a benign longer
  // word into an excluded standalone term.
  const displayTitle=Array.from(title).slice(0,240).join('').trimEnd();
- if(!isEditorialTrendAllowed(displayTitle))return null;
+ // Match the browser's visible-title rule after truncation and before deduplication.
+ if(!/[^\s\p{Default_Ignorable_Code_Point}\p{Mark}\p{Cc}\u0640]/u.test(displayTitle)||!isEditorialTrendAllowed(displayTitle))return null;
  return {title:displayTitle,link:page.URL,country,kind,date,date_iso:page.date};
 }
 export default async(request:Request):Promise<Response>=>{
  if(request.method!=='GET')return new Response('method_not_allowed',{status:405});
- const rawPage=new URL(request.url).searchParams.get('page') ?? '1';
- if(!/^[1-9][0-9]{0,1}$/.test(rawPage)||Number(rawPage)>MAX_PAGE)return Response.json({error:'invalid_page'},{status:400,headers:{'cache-control':'no-store'}});
- const page=Number(rawPage);
+ // Accept only the canonical pagination query used by the frontend.
+ // Duplicate, encoded or extra parameters otherwise create alternate cache
+ // keys for the same upstream request, bypassing the bounded archive cache.
+ const query=new URL(request.url).search;
+ const match=/^\?page=([1-9][0-9]?)$/u.exec(query);
+ const page=query===''?1:match?Number(match[1]):0;
+ if(page<1||page>MAX_PAGE)return Response.json({error:'invalid_page'},{status:400,headers:{'cache-control':'no-store'}});
  const u=new URL(API);u.searchParams.set('type','page');u.searchParams.set('parent_id',String(ARCHIVE_PARENT_ID));u.searchParams.set('number',String(PAGE_SIZE));u.searchParams.set('offset',String((page-1)*PAGE_SIZE));
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8500);
+ // Stop upstream work when the client aborts, as well as on the existing deadline.
+ const signal=AbortSignal.any([request.signal,controller.signal]);
  try{
-   const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal:controller.signal,headers:{accept:'application/json'}});
-   if(!response.ok)throw new Error('upstream_unavailable');
-   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES);
+   signal.throwIfAborted();
+   const response=await fetch(u.toString(),{method:'GET',redirect:'error',signal,headers:{accept:'application/json'}});
+   // The list endpoint must return a complete, authoritative HTTP 200 response.
+   // Do not cache accepted/partial/non-authoritative responses as archive pages.
+   // Fetch may expose raw, parseable bytes for an unsupported or ambiguous
+   // Content-Encoding. Only accept the single codings verified in Node 22.
+   // A Content-Range on HTTP 200 also contradicts a complete archive response.
+   const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
+   // Reject explicit non-JSON representations before reading or caching them.
+   // Missing media type remains compatible with existing upstream responses.
+   const rawMediaType=response.headers.get('content-type');
+   // A repeated Content-Type can be joined by Fetch after a parameter.
+   // Reject ambiguous combined values, not just the first media token.
+   const mediaType=rawMediaType?.split(';',1)[0].trim().toLowerCase();
+   if(response.status!==200||response.headers.has('content-range')||
+      (mediaType!==undefined&&(mediaType!=='application/json'||rawMediaType?.includes(',')))||
+      (encoding!==undefined&&!['identity','gzip','x-gzip','deflate','br'].includes(encoding))){
+    // Do not leave an error response streaming after the deadline is cleared.
+    void response.body?.cancel('upstream_unavailable').catch(()=>{});
+    throw new Error('upstream_unavailable');
+   }
+   const payload:unknown=await readBoundedJsonStream(response.body,response.headers.get('content-length'),MAX_UPSTREAM_JSON_BYTES,signal,!encoding||encoding==='identity');
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('bad_wpcom_payload');
    const record=payload as Record<string,unknown>;
    if(!Array.isArray(record.posts)||record.posts.length>PAGE_SIZE||typeof record.found!=='number'||!Number.isSafeInteger(record.found)||record.found<0)throw new Error('no_pages');
+   // Fixed offsets are only safe when the raw slice covers its entire reported range.
+   // A short intermediate or final slice would silently skip unseen rows on advance.
+   // Check before editorial filtering; an admitted empty page can still be valid.
+   const expectedRows=Math.min(PAGE_SIZE,Math.max(0,record.found-(page-1)*PAGE_SIZE));
+   if(record.posts.length!==expectedRows)throw new Error('inconsistent_page_count');
    // Deduplicate only after editorial admission. A rejected duplicate must not
    // reserve a destination and suppress a valid row later in the same response.
    // Both accepted permalink forms refer to the same archive page; preserve

@@ -6,7 +6,8 @@ const payload={found:982,posts:[
  {ID:86289,content:'حصيلة البحث المحلية والطقس والاقتصاد',title:'كلمات البحث الرائجة في المغرب يوم 2026-11-16',URL:'https://arabiatrend.com/trend-archive/ma-search-2026-11-16',slug:'ma-search-2026-11-16',status:'publish',parent:{ID:61269},date:'2026-11-16T14:10:53+00:00'},
  {ID:86291,content:'حصيلة البحث المحلية والطقس والاقتصاد',title:'حصيلة ترندات المغرب',URL:'https://arabiatrend.com/trend-archive/ma-week-2026-11-09',slug:'ma-week-2026-11-09',status:'publish',parent:{ID:61269},date:'2026-11-16T14:10:55+00:00'},
  {ID:999,title:'Unrelated',URL:'https://arabiatrend.com/test',slug:'test',status:'publish',parent:false,date:'2026-11-16T00:00:00+00:00'},
- {ID:991,title:'Spoofed',URL:'https://malicious.example.net/trend-archive/ma-search-2026-11-16',slug:'ma-search-2026-11-16',status:'publish',parent:{ID:61269},date:'2026-11-16T00:00:00+00:00'}
+ {ID:991,title:'Spoofed',URL:'https://malicious.example.net/trend-archive/ma-search-2026-11-16',slug:'ma-search-2026-11-16',status:'publish',parent:{ID:61269},date:'2026-11-16T00:00:00+00:00'},
+ ...Array(96).fill(null)
 ]};
 test('uses official public WordPress.com API, one GET, exact archive parent, safe URLs and country codes',async()=>{
  const original=globalThis.fetch;
@@ -251,25 +252,33 @@ test('archive transport bounds streamed upstream JSON even with missing or under
  }finally{globalThis.fetch=old;}
 });
 
-test('archive rejects oversized declared upstream JSON without reading the body',async()=>{
+test('archive rejects oversized declared upstream JSON without reading or awaiting cancellation',{timeout:1000},async()=>{
  const old=globalThis.fetch;
  try{
-  let cancelled=false,reads=0;
-  globalThis.fetch=async()=>new Response(new ReadableStream<Uint8Array>({
-   pull(controller){reads++;controller.enqueue(new Uint8Array(1));},
-   cancel(){cancelled=true;}
-  },{highWaterMark:0}),{headers:{'content-length':'8000001'}});
-  const response=await archive(new Request('https://preview.example/.netlify/functions/archive'));
-  assert.equal(response.status,503);
-  assert.equal(reads,0);
-  assert.equal(cancelled,false);
+  for(const cancel of [()=>undefined,()=>Promise.reject(new Error('cancel failed')),()=>new Promise<void>(()=>{})]){
+   let cancelled=0,reads=0,calls=0;
+   globalThis.fetch=async()=>{
+    calls++;
+    return new Response(new ReadableStream<Uint8Array>({
+     pull(controller){reads++;controller.enqueue(new Uint8Array(1));},
+     cancel(){cancelled++;return cancel();}
+    },{highWaterMark:0}),{headers:{'content-length':'8000001'}});
+   };
+   const response=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+   assert.equal(response.status,503);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await response.json(),{error:'archive_temporarily_unavailable',items:[]});
+   assert.equal(reads,0);
+   assert.equal(cancelled,1);
+   assert.equal(calls,1);
+  }
  }finally{globalThis.fetch=old;}
 });
 
 test('archive advertises only reachable pages even when public pages exceed the bounded window',async()=>{
  const original=globalThis.fetch;
  let requests=0;
- globalThis.fetch=async()=>{requests++;return Response.json({found:1038,posts:[]});};
+ globalThis.fetch=async()=>{requests++;return Response.json({found:1038,posts:Array(100).fill(null)});};
  try{
   const ninth=await archive(new Request('https://preview.example/.netlify/functions/archive?page=9'));
   assert.equal(ninth.status,200);
@@ -615,4 +624,123 @@ test('archive display removes directional overrides and control whitespace witho
   assert.equal(data.available_in_window,6);
   assert.equal(calls,1);
  }finally{globalThis.fetch=original;}
+});
+
+test('proxy rejects invisible clipped labels before they can reserve valid priority-country links',async()=>{
+ const original=globalThis.fetch;
+ const countries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const good=countries.map(([country,name],i)=>{
+  const slug=country+'-search-2026-11-25';
+  return {...payload.posts[0],ID:22000+i,slug,URL:'https://arabiatrend.com/trend-archive/'+slug+(i%2?'/':''),title:'حصيلة '+name};
+ });
+ const bad=good.flatMap(row=>['\u0301','\u093c','\u20dd','\u{1d165}','\u0301'.repeat(240)+row.title,'\u200b'.repeat(240)+row.title].map(title=>({...row,title})));
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json({found:bad.length+good.length,posts:[...bad,...good]});};
+ try{
+  const response=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.items.map((x:{link:string})=>x.link),good.map(row=>row.URL));
+  assert.deepEqual(data.items.map((x:{title:string})=>x.title),good.map(row=>row.title));
+  assert.equal(data.available_in_window,6);
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=original;}
+});
+
+
+test('malformed complete dates cannot masquerade as legacy archive slugs across six countries',async()=>{
+ const original=globalThis.fetch;
+ const countries=['sa','eg','sd','so','dj','km'];
+ const make=(country:string,suffix:string)=> {
+  const slug=country+'-search-'+suffix;
+  return {...payload.posts[0],slug,URL:'https://arabiatrend.com/trend-archive/'+slug,title:'حصيلة البحث المحلية',date:'2026-11-25T10:00:00Z'};
+ };
+ const bad=countries.flatMap(c=>['2026-1-09','2026-11-9','2026-011-09','2026-11-009-2'].map(s=>make(c,s)));
+ const good=countries.flatMap(c=>['2026-11-09-local-update','2026-11','legacy'].map(s=>make(c,s)));
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json({found:bad.length+good.length,posts:[...bad,...good]});};
+ try{
+  const response=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.items.map((x:{link:string})=>x.link),good.map(x=>x.URL));
+  assert.deepEqual(data.items.map((x:{date:string})=>x.date),countries.flatMap(()=>['2026-11-09','2026-11-25','2026-11-25']));
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=original;}
+});
+
+
+test('archive display preserves block word boundaries and inline continuity for priority countries',async()=>{
+ const original=globalThis.fetch;
+ const countries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const good=countries.flatMap(([country,name],i)=>[
+  '<p>حصيلة البحث</p><p>'+name+'</p>',
+  'حصيلة البحث<br>'+name,
+  '<div title="1 > 0">حصيلة البحث</div><div>'+name+'</div>',
+  'حصيلة <b>البح</b><span>ث</span> '+name,
+  'حصيلة<!-- note --> البحث '+name,
+  'حصيلة البحث 5 < 10 '+name
+ ].map((title,j)=>{
+  const slug=country+'-search-2026-11-25-'+(j+1);
+  return {...payload.posts[0],ID:24000+i*10+j,slug,URL:'https://arabiatrend.com/trend-archive/'+slug+(j%2?'/':''),title,expected:j===5?'حصيلة البحث 5 < 10 '+name:'حصيلة البحث '+name};
+ }));
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json({found:good.length,posts:good});};
+ try{
+  const response=await archive(new Request('https://preview.example/.netlify/functions/archive'));
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.items.map((x:{title:string})=>x.title),good.map(x=>x.expected));
+  assert.deepEqual(data.items.map((x:{link:string})=>x.link),good.map(x=>x.URL));
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=original;}
+});
+
+
+test('archive rejects noncanonical pagination cache keys without an upstream request',async()=>{
+ const original=globalThis.fetch;
+ const calls:string[]=[];
+ globalThis.fetch=async(input:RequestInfo|URL)=>{calls.push(String(input));const offset=Number(new URL(String(input)).searchParams.get('offset'));return Response.json({...payload,posts:payload.posts.slice(0,Math.min(100,Math.max(0,payload.found-offset)))});};
+ try{
+  const base='https://preview.example/.netlify/functions/archive';
+  for(const query of ['?page=1&page=2','?page=1&page=1','?page=2&','?page=%32','?%70age=2','?page=2&nonce=123','?nonce=123&page=2','?nonce=123','?page=2&Page=2','?page=2;nonce=123','?page=0','?page=11','?page=02','?page=','?page=2%0A']){
+   const r=await archive(new Request(base+query));
+   assert.equal(r.status,400,query);
+   assert.equal(r.headers.get('cache-control'),'no-store',query);
+   assert.equal((await r.json()).error,'invalid_page',query);
+  }
+  assert.deepEqual(calls,[]);
+  for(const [query,page] of [['',1],...Array.from({length:10},(_,i)=>['?page='+(i+1),i+1])] as [string,number][]){
+   const r=await archive(new Request(base+query));
+   assert.equal(r.status,200,query);
+   assert.equal((await r.json()).page,page,query);
+   assert.equal(new URL(calls[calls.length-1]).searchParams.get('offset'),String((page-1)*100),query);
+  }
+  assert.equal(calls.length,11);
+ }finally{globalThis.fetch=original;}
+});
+
+test('contradictory archive totals are never cached; coherent empty windows and counts retain one request',async()=>{
+ const base='https://preview.example/.netlify/functions/archive';
+ const original=globalThis.fetch;
+ try{
+  for(const [page,found,rows,status] of [[1,0,1,503],[1,1,2,503],[2,100,1,503],[2,101,2,503],[10,900,1,503],[1,101,99,503],[2,250,0,503],[2,250,99,503],[10,1038,0,503],[2,105,4,503],[2,105,6,503],[1,101,100,200],[2,105,5,200],[2,99,0,200],[10,1038,100,200],[1,0,0,200],[2,100,0,200],[2,101,1,200],[10,901,1,200]]){
+   let calls=0;
+   // Null rows deliberately isolate envelope validation from editorial classification.
+   globalThis.fetch=async()=>{calls++;return Response.json({found,posts:Array(rows).fill(null)});};
+   const result=await archive(new Request(base+'?page='+page));
+   const context='page '+page+', found '+found+', rows '+rows;
+   assert.equal(result.status,status,context);
+   assert.equal(result.headers.get('cache-control'),status===503?'no-store':'public, max-age=300, s-maxage=600',context);
+   assert.deepEqual((await result.json()).items,[],context);
+   assert.equal(calls,1,context);
+  }
+ }finally{globalThis.fetch=original;}
+});
+
+test('full raw page may be filtered to six country links without losing pagination',async()=>{
+ const original=globalThis.fetch;let calls=0;
+ const rows=['sa','eg','sd','so','dj','km'].map((country,i)=>{const slug=country+'-search-2026-11-25';return {slug,URL:'https://arabiatrend.com/trend-archive/'+slug+(i%2?'/':''),title:'حصيلة البحث',content:'متابعة الطقس',status:'publish',parent:{ID:61269},date:'2026-11-25T10:00:00Z'};});
+ globalThis.fetch=async()=>{calls++;return Response.json({found:101,posts:[...rows,...Array(94).fill(null)]});};
+ try{const r=await archive(new Request('https://preview.example/.netlify/functions/archive'));assert.equal(r.status,200);const b=await r.json();assert.equal(b.has_more,true);assert.deepEqual(b.items.map((x:{link:string})=>x.link),rows.map(x=>x.URL));assert.equal(calls,1);}finally{globalThis.fetch=original;}
 });

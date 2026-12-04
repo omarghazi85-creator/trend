@@ -287,3 +287,66 @@ test('shadow snapshots normalize quoted markup and comments without duplicate ke
   }
  }
 });
+
+
+test('preserve block boundaries in shadow snapshot labels and digests across six countries',async()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,source:'google',observedAt:'2026-11-28T07:00:00Z'};
+  for(const [label,variants] of [
+   ['الطقس اليوم',['الطقس<br>اليوم','<p>الطقس</p><p>اليوم</p>','الطقس<div>اليوم</div>','الطقس<hr/>اليوم','الطق<span>س</span> اليوم','الطقس&lt;br&gt;اليوم']],
+   ['March weather',['March<br/>weather','<div>March</div><div>weather</div>','Mar<span>ch</span> weather']],
+   ['Météo du jour',['Météo<BR />du jour','<p>Météo</p><p>du jour</p>','Mé<span>téo</span> du jour']]
+  ] as [string,string[]][]){
+   const expected=makeTrendSnapshot(country,'2026-11-28',[{...base,term:label}]);
+   assert.equal(expected.terms.length,1,country+' '+label);
+   const digest=await snapshotDigest(expected);
+   for(const term of variants){
+    const actual=makeTrendSnapshot(country,'2026-11-28',[{...base,term}]);
+    assert.deepEqual(actual,expected,country+' '+term);
+    assert.equal(await snapshotDigest(actual),digest,country+' '+term);
+   }
+   const combined=makeTrendSnapshot(country,'2026-11-28',[{...base,term:label},...variants.map(term=>({...base,term}))]);
+   assert.deepEqual(combined,expected,country);
+  }
+ }
+});
+
+
+test('C1 layout controls do not create duplicate shadow snapshot labels in six priority countries',async()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'الطقس اليوم',source:'google',observedAt:'2026-12-02T06:00:00Z'};
+  const expected=makeTrendSnapshot(country,'2026-12-02',[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const control of ['\u0080','\u0085','\u0090','\u009b','\u009f']){
+   const variants=[{...base,term:'الطقس'+control+'اليوم'},
+    {...base,term:'الطقس&#'+control.codePointAt(0)+';اليوم'}];
+   for(const rows of [[variants[0]],[variants[1]],[base,...variants]]){
+    const actual=makeTrendSnapshot(country,'2026-12-02',rows);
+    assert.deepEqual(actual,expected,country+' '+control.codePointAt(0));
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+ }
+});
+
+
+test('isolated UTF-16 surrogates cannot alter shadow snapshots in six countries',async()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'أخبار الأسواق',source:'google',observedAt:'2026-12-02T07:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,'2026-12-02',[base]);
+  const digest=await snapshotDigest(expected);
+  for(const value of ['أخبار\uD800 الأسواق','أخبار\uDC00 الأسواق','أخبار\\uD800 الأسواق','أخبار\\uDC00 الأسواق']){
+   for(const row of [{...base,term:value,score:99},{...base,extra:{caption:value},score:99}]){
+    const actual=makeTrendSnapshot(country,'2026-12-02',[base,row]);
+    assert.deepEqual(actual,expected,country);
+    assert.equal(await snapshotDigest(actual),digest,country);
+   }
+  }
+  for(const [term,label] of [['أخبار الأسواق','أخبار الأسواق'],['أخبار 😀','أخبار 😀'],['أخبار \\uD83D\\uDE00','أخبار 😀'],['Météo du jour','Météo du jour']]){
+   const actual=makeTrendSnapshot(country,'2026-12-02',[{...base,term}]);
+   assert.equal(actual.terms.length,1,country);
+   assert.equal(actual.terms[0].term,label,country);
+  }
+ }
+});

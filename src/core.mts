@@ -1,5 +1,5 @@
 /** Pure, side-effect-free WordPress synchronization planning. */
-import {isEditorialTrendAllowed,isEditorialSourceUrlAllowed} from './trend-policy.mts';
+import {decodeHtmlEntities,isEditorialTrendAllowed,isEditorialTitleAllowed,isEditorialSourceUrlAllowed} from './trend-policy.mts';
 export interface Candidate {
   title: string;
   slug: string;
@@ -16,12 +16,35 @@ export const TECHNOLOGY_CATEGORY_ID = 101;
 export const TECHNOLOGY_MIN_WORDS = 500;
 export const TECHNOLOGY_TARGET_WORDS = {minimum: 550,maximum: 700} as const;
 export function countEditorialWords(html:string):number {
- const text=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ')
- .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ')
- .replace(/<[^>]+>/g,' ')
- .replace(/&(?:nbsp|amp|lt|gt|quot|#\d+|#x[0-9a-f]+);/gi,' ')
- .normalize('NFKC').trim();
- return text ? text.split(/\s+/u).filter(Boolean).length : 0;
+ // Scan complete tags (quoted attributes may contain angle brackets), and
+ // never count the contents of non-visible containers, even when nested.
+ const hiddenTags=new Set(['script','style','template','noscript','head','title','textarea','iframe']);
+ // Inline formatting and comments do not create a word boundary. Only
+ // block layout and explicit line breaks separate adjacent visible words.
+ const blockTags=new Set(['address','article','aside','blockquote','br','dd','div','dl','dt','figcaption','figure','footer','h1','h2','h3','h4','h5','h6','header','hr','li','main','nav','ol','p','pre','section','table','tbody','td','tfoot','th','thead','tr','ul']);
+ const hidden:string[]=[];
+ const chunks:string[]=[];
+ let cursor=0;
+ for(const token of html.matchAll(/<!--[\s\S]*?(?:-->|$)|<\/?([a-z][a-z0-9:-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^<>"'])*>/giu)){
+  const start=token.index!;
+  if(hidden.length===0)chunks.push(html.slice(cursor,start));
+  cursor=start+token[0].length;
+  const name=token[1]?.toLowerCase();
+  if(name&&hidden.length===0&&blockTags.has(name))chunks.push(' ');
+  if(!name||!hiddenTags.has(name))continue;
+  if(token[0].startsWith('</')){
+   if(hidden[hidden.length-1]===name)hidden.pop();
+  }else hidden.push(name);
+ }
+ if(hidden.length===0)chunks.push(html.slice(cursor));
+ // Decode actual characters after removing HTML tags. Numeric references
+ // can occur inside words; converting every reference to a space inflated
+ // the count. Named whitespace still separates words, but unresolved
+ // reference syntax and invisible formatting cannot provide word padding.
+ const text=decodeHtmlEntities(chunks.join('').replace(/&(?:ensp|emsp|emsp13|emsp14|numsp|puncsp|thinsp|hairsp|MediumSpace|VeryThinSpace|ThickSpace);/gi,' '))
+ .replace(/&(?:[a-z][a-z0-9]{1,31}|#(?:x[0-9a-f]+|[0-9]+));/gi,'')
+ .normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').trim();
+ return text ? text.split(/\s+/u).filter(word=>/[\p{L}\p{N}]/u.test(word)).length : 0;
 }
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,178}[a-z0-9])?$/;
 export function normalizeText(s:string):string {
@@ -35,7 +58,7 @@ export function validateCandidate(input:unknown):Candidate {
   if(typeof x.content!=='string' || normalizeText(x.content).length<120 || x.content.length>35000) throw new Error('invalid_content');
   // Prevent even draft-sync candidates from bypassing the shared trend editorial gate.
   // Reject the entire batch before any WordPress read or write in preview-sync.
-  if(!isEditorialTrendAllowed(x.title)) throw new Error('editorial_title_blocked');
+  if(!isEditorialTitleAllowed(x.title)) throw new Error('editorial_title_blocked');
   // A draft slug is retained in WordPress and may later become a public URL.
   if(!isEditorialTrendAllowed(x.slug)) throw new Error('editorial_slug_blocked');
   if(!isEditorialTrendAllowed(x.content)) throw new Error('editorial_content_blocked');

@@ -535,6 +535,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^(?:poster|dataposter|videoposter|longdesc|imagelongdesc)$/iu.test(pluralDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
+  // RSS/Media RSS and JSON adapters also expose images or thumbnails as
+  // bare URL strings. A relative path or plain hostname in these fields
+  // must not be retained as prose; structured objects still undergo the
+  // existing recursive checks (including RSS image captions and titles).
+  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)&&typeof entry==='string'){
+   return entry.trim()===''||isEditorialSourceUrlAllowed(entry);
+  }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){

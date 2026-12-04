@@ -63,9 +63,9 @@ const countryAliases=new Map([
  ['السعودية',['saudi','saoudite']],
  ['مصر',['egypt','égypte']],
  ['السودان',['sudan','soudan']],
- ['الصومال',['somalia','somalie','صوماليا','سوماليا']],
+ ['الصومال',['somalia','somalie','soomaaliya','صوماليا','سوماليا']],
  ['جيبوتي',['djibouti','جیبوتی','دجيبوتي']],
- ['جزر القمر',['comoros','comores','جزرالقمر']]
+ ['جزر القمر',['comoros','comores','komori','جزرالقمر']]
 ].map(([name,aliases])=>[name,new Set(aliases.map(normalizeArabic))]));
 // Official names are recognized only as complete phrases, never as generic
 // aliases such as "republic", "union" or "جمهورية". Search-only normalization.
@@ -82,9 +82,9 @@ const officialCountryNames=[
  ["السعودية",["Kingdom of Saudi Arabia","Royaume d’Arabie saoudite","المملكة العربية السعودية","المملكة السعودية","Saudi Arabia","Arabie saoudite"]],
  ["مصر",["Arab Republic of Egypt","République arabe d’Égypte","جمهورية مصر العربية","جمهورية مصر","Republic of Egypt"]],
  ["السودان",["Republic of the Sudan","Republic of Sudan","République du Soudan","جمهورية السودان","the Sudan","le Soudan"]],
- ["الصومال",["Federal Republic of Somalia","République fédérale de Somalie","جمهورية الصومال الفيدرالية","جمهورية الصومال","Republic of Somalia","la Somalie"]],
+ ["الصومال",["Federal Republic of Somalia","République fédérale de Somalie","جمهورية الصومال الفيدرالية","جمهورية الصومال الاتحادية","جمهورية الصومال","Jamhuuriyadda Federaalka Soomaaliya","Republic of Somalia","la Somalie"]],
  ["جيبوتي",["Republic of Djibouti","République de Djibouti","جمهورية جيبوتي","جمهورية دجيبوتي"]],
- ["جزر القمر",["Union of the Comoros","Union of Comoros","Union des Comores","اتحاد جزر القمر","The Comoros","les Comores"]],
+ ["جزر القمر",["Union of the Comoros","Union of Comoros","Union des Comores","اتحاد جزر القمر","Udzima wa Komori","The Comoros","les Comores"]],
  ["الإمارات",["United Arab Emirates","Émirats arabes unis","الإمارات العربية المتحدة"]],
  ["الكويت",["دولة الكويت","State of Kuwait","État du Koweït"]],
  ["قطر",["دولة قطر","State of Qatar","État du Qatar"]],

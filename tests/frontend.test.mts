@@ -1905,3 +1905,27 @@ for(const badPage of [1,2])for(const mediaType of ['text/html','text/plain','app
  assert.equal(calls.at(-1),calls.at(-2));
  assert.equal(nodes.loadMore.hidden,true);
 });
+
+
+test('verified Somali and Shikomor country names find existing archive links without extra requests',async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-12-03','حصيلة '+name,name));
+ const topic=item('topic-abcd','الأسواق في Soomaaliya و Komori','','topic');
+ const other=item('topic-abce','Soomaaliyaan و Komorian','','topic');
+ const {nodes,requests}=setup([page(1,[...rows,topic,other],false)]);
+ await flush();
+ for(const [query,code] of [
+  ['Soomaaliya','so'],['Jamhuuriyadda Federaalka Soomaaliya','so'],['جمهورية الصومال الاتحادية','so'],
+  ['Komori','km'],['Udzima wa Komori','km'],['Soomaaliya 2026-12-03','so'],['Komori كلمات البحث','km'],
+  ['السعودية','sa'],['مصر','eg'],['السودان','sd'],['جيبوتي','dj']
+ ]){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[rows.find(r=>r.link.includes('/'+code+'-search-')).link],query);
+ }
+ nodes.typeSelect.value='topic';
+ for(const query of ['Soomaaliya','Komori','Jamhuuriyadda Federaalka Soomaaliya','Udzima wa Komori']){
+  nodes.query.value=query;nodes.searchBtn.dispatch('click');
+  assert.deepEqual(nodes.results.children.map(n=>n.href),[topic.link],query);
+ }
+ assert.equal(requests.length,1);
+});

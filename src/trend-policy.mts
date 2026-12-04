@@ -539,8 +539,18 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // bare URL strings. A relative path or plain hostname in these fields
   // must not be retained as prose; structured objects still undergo the
   // existing recursive checks (including RSS image captions and titles).
-  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)&&typeof entry==='string'){
-   return entry.trim()===''||isEditorialSourceUrlAllowed(entry);
+  // Repeated image/thumbnail elements and Media RSS content may be
+  // represented as arrays of bare destinations instead of URL objects.
+  // Validate every scalar candidate before recursion; keep ordinary
+  // article content as prose and structured media captions unchanged.
+  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||/^media:?content$/iu.test(compactDestinationKey)){
+   const candidates=Array.isArray(entry)?entry:[entry];
+   if(candidates.length>24||candidates.some(candidate=>
+    candidate!==undefined&&candidate!==null&&
+    (typeof candidate==='string'
+     ?candidate.trim()!==''&&!isEditorialSourceUrlAllowed(candidate)
+     :typeof candidate!=='object'||Array.isArray(candidate))))return false;
+   // Structured media objects still pass through the bounded recursive gate.
   }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.

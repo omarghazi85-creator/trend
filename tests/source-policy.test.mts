@@ -926,3 +926,41 @@ test('scalar RSS image and thumbnail aliases cannot bypass source admission in s
   }
  }
 });
+
+
+test('repeated image and Media RSS content destinations are screened before snapshot admission',async()=>{
+ const safe='https://news.example.com/photo.jpg',video='https://news.example.com/clip.mp4';
+ const keys=['image','thumbnail','media:thumbnail','media_thumbnail','media:content','media_content','media.content','mediaContent','@_media:content','media%3acontent'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:'2026-12-04T09:00:00Z',score:10};
+  const day='2026-12-04',expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const key of keys){
+   for(const value of [safe,[safe,video],[{url:safe,title:'الأسواق المحلية'},video],null,'']){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+    assert.deepEqual(makeTrendSnapshot(country,day,[row]),expected);
+   }
+   for(const value of [[safe,'/relative.jpg'],[safe,'news.example.com/clip.mp4'],[safe,'http://news.example.com/clip.mp4'],
+    [safe,'https://127.0.0.1/clip.mp4'],[safe,'https://onlyfans.com/clip'],[[safe,'/relative.jpg']],
+    [safe,true],[{url:safe},{url:'/relative'}],Array(25).fill(safe)]){
+    const row={...base,score:999,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  for(const key of ['media:content','media_content','media.content','mediaContent']){
+   const row={...base,extra:{[key]:'/relative.mp4'},score:999};
+   assert.deepEqual(filterTrendObservations([row]),[]);
+   assert.deepEqual(makeTrendSnapshot(country,day,[base,row]),expected);
+  }
+  const direct={...base,'media:content':[safe,'/relative.mp4'],score:999};
+  assert.deepEqual(filterTrendObservations([direct]),[]);
+  assert.deepEqual(makeTrendSnapshot(country,day,[base,direct]),expected);
+  const prose={...base,content:'تقرير عن الأسواق المحلية',extra:{content:'Market report'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

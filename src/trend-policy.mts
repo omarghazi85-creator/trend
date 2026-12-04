@@ -48,7 +48,8 @@ for(const [key,letter] of Object.entries(NAMED_LATIN_ENTITIES)){
   LEGACY_LATIN_ENTITIES[upper]=letter.toUpperCase();
  }
 }
-const LEGACY_LATIN_PATTERN=new RegExp('&('+Object.keys(LEGACY_LATIN_ENTITIES).join('|')+')','g');
+// Leave newly exposed semicolon-terminated references intact for the next decode pass.
+const LEGACY_LATIN_PATTERN=new RegExp('&('+Object.keys(LEGACY_LATIN_ENTITIES).join('|')+')(?!;)','g');
 export function decodeHtmlEntities(raw:string):string {
  // Consume the complete numeric reference, including arbitrary leading zeros.
  // A fixed digit cap can decode a prefix and hide the remaining character.

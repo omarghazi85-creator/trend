@@ -108,7 +108,9 @@ test('technology count ignores quoted attributes and nested non-visible containe
   '<style data-info=">">'+filler+'</style>'
  ]){
   assert.equal(countEditorialWords(short+padding),400);
-  assert.throws(()=>validateCandidate({...base,categoryIds:[101],content:short+padding}),/technology_article_below_500_words/);
+  // Active stylesheets are blocked by the editorial gate before word counting.
+  const rejection=padding.startsWith('<style ')?/editorial_content_blocked/:/technology_article_below_500_words/;
+  assert.throws(()=>validateCandidate({...base,categoryIds:[101],content:short+padding}),rejection);
  }
  assert.equal(countEditorialWords('<p title="a > b">أخبار السودان</p><template>hidden</template><p>جيبوتي</p>'),3);
  assert.equal(countEditorialWords('<p>مقارنة 5 < 10</p>'),3);

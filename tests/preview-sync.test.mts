@@ -132,11 +132,13 @@ test('a nonpositive WordPress ID cannot confirm a newly created draft',async()=>
 test('oversized or malformed WordPress responses fail closed without additional requests',async()=>{
  const original=globalThis.fetch;
  const invalidResponses=[
-  ()=>new Response('[]',{headers:{'content-length':'65537'}}),
-  ()=>new Response(JSON.stringify('ا'.repeat(33000))),
-  ()=>new Response(JSON.stringify('ا'.repeat(33000)),{headers:{'content-length':'1'}}),
-  ()=>new Response(new Uint8Array([0xff,0xfe])),
-  ()=>new Response('{unfinished')
+  // Declare JSON so these fixtures exercise the bounded body reader rather
+  // than failing the earlier media-type admission check.
+  ()=>new Response('[]',{headers:{'content-type':'application/json','content-length':'65537'}}),
+  ()=>new Response(JSON.stringify('ا'.repeat(33000)),{headers:{'content-type':'application/json'}}),
+  ()=>new Response(JSON.stringify('ا'.repeat(33000)),{headers:{'content-type':'application/json','content-length':'1'}}),
+  ()=>new Response(new Uint8Array([0xff,0xfe]),{headers:{'content-type':'application/json'}}),
+  ()=>new Response('{unfinished',{headers:{'content-type':'application/json'}})
  ];
  try{
   for(const stage of ['GET','POST'])for(const invalid of invalidResponses){

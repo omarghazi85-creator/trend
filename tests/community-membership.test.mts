@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+const file = fileURLToPath(new URL('../community/membership.php', import.meta.url));
+function run(body: string) {
+ const result = spawnSync('php', ['-r', 'require $argv[1]; '+body, file], {encoding:'utf8'});
+ assert.ifError(result.error);
+ assert.equal(result.status, 0, result.stderr);
+ return JSON.parse(result.stdout);
+}
+const initial = "$m=ATN_Community_Membership::issue('AT-000001','SA','2026-12-04');";
+test('community issuance is reader-only, with independent 256-bit random verification token',()=>{
+ const [a,b]=run(initial+"echo json_encode([$m,ATN_Community_Membership::issue('AT-000002','EG','2026-12-04')]);");
+ assert.equal(a.level,'reader'); assert.equal(a.country,'SA');
+ assert.equal(a.expires_on,'2027-12-04'); assert.equal(a.joined_on,'2026-12-04');
+ assert.match(a.verification_token,/^[a-f0-9]{64}$/); assert.notEqual(a.verification_token,b.verification_token);
+});
+test('community expiry boundaries and early-renewal window are computed on demand',()=>{
+ assert.deepEqual(run(initial+"echo json_encode(array_map(function($d)use($m){return ATN_Community_Membership::status($m,$d);},['2027-11-03','2027-11-04','2027-12-03','2027-12-04']));"),['active','expiring','expiring','expired']);
+});
+test('early renewal extends from expiry and preserves identity, level and token',()=>{
+ const [a,b]=run(initial+"$m=ATN_Community_Membership::administrativeLevel($m,'contributor',1); echo json_encode([$m,ATN_Community_Membership::renew($m,'2027-11-04',2)]);");
+ for(const key of ['number','country','level','joined_on','verification_token']) assert.equal(b[key],a[key]);
+ assert.equal(b.expires_on,'2028-12-04'); assert.equal(b.revision,3);
+});
+test('expired renewal starts on request date; leap anniversary clamps safely',()=>{
+ assert.deepEqual(run(initial+"echo json_encode([ATN_Community_Membership::renew($m,'2028-02-29',1)['expires_on'],ATN_Community_Membership::anniversary('2024-02-29')]);"),['2029-02-28','2025-02-28']);
+});
+test('renewal rejects stale, repeated, suspended and too-early requests',()=>{
+ const out=run(initial+`
+ $errors=[];
+ $capture=function($record,$date,$rev)use(&$errors){
+  try{ATN_Community_Membership::renew($record,$date,$rev);$errors[]='unexpected';}
+  catch(DomainException $e){$errors[]=$e->getMessage();}
+ };
+ $capture($m,'2027-10-01',1);
+ $n=ATN_Community_Membership::renew($m,'2027-11-04',1);
+ $capture($n,'2027-11-04',1);
+ $capture($n,'2027-11-04',2);
+ $m['suspended']=true;$capture($m,'2028-01-01',1);
+ echo json_encode($errors);`);
+ assert.deepEqual(out,['renewal_not_available','stale_revision','renewal_not_available','renewal_not_available']);
+});
+test('public projection never leaks private data or lookup token',()=>{
+ assert.deepEqual(run(initial+"$m['email']='private@example.invalid';$m['name']='Private';$m['phone']='123';$m['photo']='private';echo json_encode(ATN_Community_Membership::publicProjection($m,'2026-12-04'));"),{level:'reader',status:'active',expires_on:'2027-12-04'});
+});
+test('invalid dates, missing country, and unknown administrative levels fail closed',()=>{
+ assert.deepEqual(run(initial+`
+ $errors=[];
+ foreach([function(){ATN_Community_Membership::anniversary('2027-02-30');},
+ function(){ATN_Community_Membership::issue('AT-000003','','2026-12-04');},
+ function()use($m){ATN_Community_Membership::administrativeLevel($m,'administrator',1);}] as $fn){
+ try{$fn();$errors[]='unexpected';}catch(InvalidArgumentException $e){$errors[]=$e->getMessage();}
+ } echo json_encode($errors);`),['invalid_date','invalid_membership_identity','invalid_level']);
+});

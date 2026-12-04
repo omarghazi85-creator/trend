@@ -288,6 +288,38 @@ function validArchiveItem(item){
  const match=/^([a-z]{2})-(search|music|week)-/u.exec(slug);
  return !!match&&COUNTRY_CODES.has(match[1])&&item.country===COUNTRY_CODES.get(match[1])&&item.kind===(match[2]==='week'?'weekly':match[2]);
 }
+// The proxy returns at most 100 short labels and internal links. Bound the
+// decoded response in the browser too, including cached or malformed bodies,
+// before JSON parsing. A rejected slice must remain retryable.
+const MAX_ARCHIVE_RESPONSE_BYTES=1024*1024;
+async function readArchiveResponse(response,signal){
+ const declared=response.headers.get('content-length');
+ if(declared!==null&&(!/^\d+$/u.test(declared)||Number(declared)>MAX_ARCHIVE_RESPONSE_BYTES)){
+  void response.body?.cancel().catch(()=>{});
+  throw new Error('archive_response_too_large');
+ }
+ // Older Fetch implementations without readable streams retain the existing
+ // JSON path. Modern browsers enforce the decoded-byte limit while reading.
+ if(!response.body||typeof response.body.getReader!=='function')return response.json();
+ const reader=response.body.getReader();
+ const decoder=new TextDecoder('utf-8',{fatal:true});
+ let size=0,text='';
+ try{
+  while(true){
+   if(signal.aborted)throw new Error('archive_proxy_unavailable');
+   const {done,value}=await reader.read();
+   if(signal.aborted)throw new Error('archive_proxy_unavailable');
+   if(done)break;
+   size+=value.byteLength;
+   if(size>MAX_ARCHIVE_RESPONSE_BYTES)throw new Error('archive_response_too_large');
+   text+=decoder.decode(value,{stream:true});
+  }
+  return JSON.parse(text+decoder.decode());
+ }catch(error){
+  void reader.cancel().catch(()=>{});
+  throw error;
+ }finally{reader.releaseLock();}
+}
 async function loadMore(){
  if(busy||!hasMore && currentPage>0)return;
  busy=true;loadMoreButton.disabled=true;loadMoreButton.textContent='جارٍ تحميل الحصائل...';
@@ -310,7 +342,7 @@ async function loadMore(){
    void response.body?.cancel().catch(()=>{});
    throw new Error('archive_proxy_unavailable');
   }
-  const payload=await response.json();
+  const payload=await readArchiveResponse(response,controller.signal);
   // A late response must not advance the archive page after its deadline.
   if(controller.signal.aborted)throw new Error('archive_proxy_unavailable');
   if(!payload||payload.scope!=='latest_archived_pages_only'||!Array.isArray(payload.items)||payload.items.length>100||payload.page!==nextPage||typeof payload.has_more!=='boolean')throw new Error('invalid_archive');

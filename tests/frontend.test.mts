@@ -1929,3 +1929,46 @@ test('verified Somali and Shikomor country names find existing archive links wit
  }
  assert.equal(requests.length,1);
 });
+
+
+for(const failure of ['declared','stream','utf8'])test('bounded browser archive response preserves six-country links and retry cursor: '+failure,async()=>{
+ const entries=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']];
+ const rows=entries.map(([code,name])=>item(code+'-search-2026-12-03','حصيلة '+name,name));
+ const calls=[];let failed=false,cancelled=0,pulled=0;
+ const encoder=new TextEncoder();
+ const {nodes}=setup([],{TextDecoder,fetch:async(url)=>{
+  calls.push(url);
+  const n=Number(url.split('=')[1]);
+  if(n===2&&!failed){
+   failed=true;
+   const headers=new Headers({'content-type':'application/json'});
+   if(failure==='declared')headers.set('content-length','1048577');
+   if(failure==='stream')headers.set('content-length','1');
+   return {status:200,headers,body:new ReadableStream({
+    pull(controller){
+     pulled++;
+     controller.enqueue(failure==='utf8'?Uint8Array.of(0xff):new Uint8Array(262144));
+    },
+    cancel(){cancelled++;}
+   },{highWaterMark:0}),json:async()=>{throw Error('unbounded parsing');}};
+  }
+  const bytes=encoder.encode(JSON.stringify(page(n,n===1?rows.slice(0,2):rows.slice(2),n===1)));
+  return {status:200,headers:new Headers({'content-type':'application/json'}),body:new ReadableStream({
+   start(controller){for(let i=0;i<bytes.length;i+=7)controller.enqueue(bytes.slice(i,i+7));controller.close();}
+  }),json:async()=>{throw Error('unbounded parsing');}};
+ }});
+ // Await actual asynchronous stream consumption rather than a fixed microtask count.
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ await nodes.loadMore.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(cancelled,1);
+ assert.equal(pulled,failure==='declared'?0:failure==='stream'?5:1);
+ assert.equal(nodes.loadMore.disabled,false);
+ await nodes.loadMore.dispatch('click');
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.deepEqual(nodes.results.children.map(n=>n.children[1].textContent),rows.map(r=>r.title));
+ assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2']);
+ assert.equal(nodes.loadMore.hidden,true);
+});

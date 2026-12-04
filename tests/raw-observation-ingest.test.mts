@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm,mkdir,chmod,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -51,4 +51,27 @@ test('external handoff rejects oversized, malformed and invalid UTF-8 input with
   assert.equal(result.stderr.includes(directory),false);
  }
  assert.deepEqual(await readdir(directory),[]);
+}));
+
+test('external handoff rejects public and symbolic-link spool directories before writing',()=>withDirectory(async directory=>{
+ const publicDir=join(directory,'public');
+ const privateDir=join(directory,'private');
+ const alias=join(directory,'alias');
+ await mkdir(publicDir,{mode:0o700});
+ await chmod(publicDir,0o755);
+ await mkdir(privateDir,{mode:0o700});
+ await symlink(privateDir,alias,'dir');
+ const input=JSON.stringify({country:'dj',day,rows:[row('dj')]});
+ for(const dest of [publicDir,alias]){
+  const result=run(dest,input);
+  assert.equal(result.status,1,result.stderr);
+  assert.equal(result.stdout,'');
+  assert.deepEqual(JSON.parse(result.stderr),{error:'invalid_directory'});
+ }
+ assert.deepEqual(await readdir(publicDir),[]);
+ assert.deepEqual(await readdir(privateDir),[]);
+ const admitted=run(privateDir,input);
+ assert.equal(admitted.status,0,admitted.stderr);
+ assert.equal(JSON.parse(admitted.stdout).status,'stored');
+ assert.equal((await readdir(privateDir)).length,1);
 }));

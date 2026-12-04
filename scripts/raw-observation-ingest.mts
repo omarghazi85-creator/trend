@@ -3,13 +3,17 @@
  * Supply a trusted private persistent directory. No provider payload or file path is logged.
  */
 import {isAbsolute} from 'node:path';
-import {stat} from 'node:fs/promises';
+import {lstat} from 'node:fs/promises';
 import {persistRawObservationBatch,RAW_OBSERVATION_MAX_BYTES} from '../src/raw-observation-spool.mts';
 
 async function main():Promise<void>{
  const directory=process.argv[2];
  if(process.argv.length!==3||!directory||!isAbsolute(directory))throw new Error('invalid_directory');
- if(!(await stat(directory)).isDirectory())throw new Error('invalid_directory');
+ // A private spool is an explicit precondition, not just a comment. Refuse
+ // symbolic links and group/world-accessible directories before reading input.
+ // Ancestor directories and the external worker account must remain trusted.
+ const info=await lstat(directory);
+ if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)!==0)throw new Error('invalid_directory');
  const chunks:Buffer[]=[];
  let size=0;
  for await(const chunk of process.stdin){

@@ -303,10 +303,20 @@ async function readArchiveResponse(response,signal){
  if(!response.body||typeof response.body.getReader!=='function')return response.json();
  const reader=response.body.getReader();
  const decoder=new TextDecoder('utf-8',{fatal:true});
- let size=0,text='';
+ // Abort an outstanding read even if a cache or intermediary leaves its
+ // stream open. Never await cancellation of an uncooperative body.
+ const onAbort=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',onAbort,{once:true});
+ let size=0,text='',reads=0;
  try{
   while(true){
    if(signal.aborted)throw new Error('archive_proxy_unavailable');
+   // An endless stream of ready empty or tiny chunks can starve the
+   // deadline timer without exceeding the byte cap. Yield periodically.
+   if(++reads%1024===0){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(signal.aborted)throw new Error('archive_proxy_unavailable');
+   }
    const {done,value}=await reader.read();
    if(signal.aborted)throw new Error('archive_proxy_unavailable');
    if(done)break;
@@ -318,7 +328,10 @@ async function readArchiveResponse(response,signal){
  }catch(error){
   void reader.cancel().catch(()=>{});
   throw error;
- }finally{reader.releaseLock();}
+ }finally{
+  signal.removeEventListener('abort',onAbort);
+  reader.releaseLock();
+ }
 }
 async function loadMore(){
  if(busy||!hasMore && currentPage>0)return;

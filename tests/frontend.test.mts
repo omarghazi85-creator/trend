@@ -1972,3 +1972,40 @@ for(const failure of ['declared','stream','utf8'])test('bounded browser archive 
  assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2']);
  assert.equal(nodes.loadMore.hidden,true);
 });
+
+
+for(const mode of ['empty_chunks','stalled_read'])test('browser archive deadline cancels '+mode+' without losing six-country links',async()=>{
+ const rows=[['sa','السعودية'],['eg','مصر'],['sd','السودان'],['so','الصومال'],['dj','جيبوتي'],['km','جزر القمر']].map(([code,name])=>item(code+'-search-2026-12-03','حصيلة '+name,name));
+ const calls=[];let failed=false,cancelled=0,pulled=0;
+ const {nodes}=setup([],{TextDecoder,
+  setTimeout:(fn,ms)=>setTimeout(fn,ms===8500&&calls.length===1?0:ms),
+  fetch:async(url)=>{
+   calls.push(url);
+   const n=Number(url.split('=')[1]);
+   if(n===2&&!failed){
+    failed=true;
+    return {status:200,headers:new Headers({'content-type':'application/json'}),body:new ReadableStream({
+     pull(controller){
+      pulled++;
+      if(mode==='empty_chunks')controller.enqueue(new Uint8Array(0));
+      else return new Promise(()=>{});
+     },
+     cancel(){cancelled++;}
+    },{highWaterMark:0})};
+   }
+   return {status:200,headers:new Headers(),json:async()=>page(n,n===1?rows.slice(0,2):rows.slice(2),n===1)};
+  }
+ });
+ await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ await nodes.loadMore.dispatch('click');
+ assert.equal(cancelled,1);
+ assert.ok(pulled>0&&pulled<=1024);
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.slice(0,2).map(r=>r.link));
+ assert.match(nodes.status.textContent,/تعذر تحميل/);
+ assert.equal(nodes.loadMore.disabled,false);
+ await nodes.loadMore.dispatch('click');await flush();
+ assert.deepEqual(nodes.results.children.map(n=>n.href),rows.map(r=>r.link));
+ assert.deepEqual(calls,['/.netlify/functions/archive?page=1','/.netlify/functions/archive?page=2','/.netlify/functions/archive?page=2']);
+ assert.equal(nodes.loadMore.hidden,true);
+});

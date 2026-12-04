@@ -29,3 +29,24 @@ jobs:
         run: |
           php -l atn-lightview.php
           php -l includes/atn-section.php
+
+      - name: Verify WordPress plugin archive matches source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          sources = ("atn-lightview.php", "includes/atn-section.php")
+          prefix = "trend-atn-lightview-plugin/"
+          expected = {prefix + path for path in sources}
+          with ZipFile("dist/trend-atn-lightview-plugin.zip") as archive:
+              members = archive.namelist()
+              if len(members) != len(expected) or set(members) != expected:
+                  raise SystemExit("Unexpected, missing or duplicate plugin archive members")
+              for path in sources:
+                  source = Path(path).read_bytes()
+                  member = archive.getinfo(prefix + path)
+                  if member.file_size != len(source) or archive.read(member) != source:
+                      raise SystemExit("Plugin archive differs from source: " + path)
+                  print("Byte-for-byte match:", path)
+          PY

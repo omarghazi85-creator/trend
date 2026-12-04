@@ -528,6 +528,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // HTML-derived feed adapters may preserve video poster or image longdesc
+  // attributes as plain metadata instead of href/src. These are destinations,
+  // never prose: require an individually screened absolute HTTPS URL.
+  // Do not apply the rule to ambiguous generic fields such as background.
+  if(/^(?:poster|dataposter|videoposter|longdesc|imagelongdesc)$/iu.test(pluralDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){

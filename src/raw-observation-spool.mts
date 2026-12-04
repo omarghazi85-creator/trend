@@ -7,7 +7,7 @@ import {link,open,readFile,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 
-const MAX_BYTES=100000;
+export const RAW_OBSERVATION_MAX_BYTES=100000;
 const MAX_ROWS=200;
 
 // Input is parsed JSON, not live provider objects with getters or toJSON methods.
@@ -28,7 +28,7 @@ export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;
  * Rejected rows are never serialized into a file (including temporary files).
  */
 export async function persistRawObservationBatch(directory:string,inputJson:string):Promise<RawSpoolResult>{
- if(Buffer.byteLength(inputJson,'utf8')>MAX_BYTES)throw new Error('payload_too_large');
+ if(Buffer.byteLength(inputJson,'utf8')>RAW_OBSERVATION_MAX_BYTES)throw new Error('payload_too_large');
  const input=JSON.parse(inputJson) as {country?:unknown;day?:unknown;rows?:unknown};
  if(!input||typeof input!=='object'||Array.isArray(input)||
     typeof input.country!=='string'||typeof input.day!=='string'||

@@ -1,15 +1,15 @@
 name: Worker safety checks
 on:
   push:
-    branches: [main]
+    branches: [main, 'batch/**']
   pull_request:
     branches: [main]
 permissions:
   contents: read
-# Cancel superseded PR validations only. Preserve every main push check.
+# Cancel superseded PR and development batch checks. Preserve every main push check.
 concurrency:
   group: worker-safety-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/batch/') }}
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -26,4 +26,6 @@ jobs:
       - name: Unit safety tests
         run: npm test
       - name: PHP syntax check for WordPress view
-        run: php -l atn-lightview.php
+        run: |
+          php -l atn-lightview.php
+          php -l includes/atn-section.php

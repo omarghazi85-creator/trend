@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
+
+const day='2026-12-04';
+const row=(country:string)=>({country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',sourceUrl:'https://example.com/news',mediaUrl:'https://example.com/image.jpg'});
+const batch=(country:string,rows:unknown[])=>JSON.stringify({country,day,rows});
+async function withDirectory(fn:(directory:string)=>Promise<void>){
+ const directory=await mkdtemp(join(tmpdir(),'atn-raw-'));
+ try{await fn(directory);}finally{await rm(directory,{recursive:true,force:true});}
+}
+
+test('external spool writes only admitted raw observations in six countries and preserves source links',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const result=await persistRawObservationBatch(directory,batch(country,[
+   clean,{...clean,description:'OnlyFans'},{...clean,extra:{poster:'https://pornhub.com/image'}},
+   {...clean,observedAt:'2026-12-03T09:00:00Z'},{...clean,country:'zz'}
+  ]));
+  assert.equal(result.status,'stored',country);
+  assert.equal(result.accepted,1);assert.equal(result.rejected,4);
+  assert.ok(result.file);assert.match(result.digest!,/^[0-9a-f]{64}$/);
+  const raw=await readFile(result.file!,'utf8');
+  assert.deepEqual(JSON.parse(raw),{country,day,rows:[clean]});
+  assert.equal(raw.includes('OnlyFans'),false);assert.equal(raw.includes('pornhub'),false);
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));
+
+test('raw spool creates no file for empty or entirely rejected batches',()=>withDirectory(async directory=>{
+ for(const rows of [[],[{...row('sd'),term:'OnlyFans'}]]){
+  const r=await persistRawObservationBatch(directory,batch('sd',rows));
+  assert.equal(r.status,'empty');assert.equal(r.file,null);assert.equal(r.accepted,0);
+ }
+ assert.deepEqual(await readdir(directory),[]);
+}));
+
+test('reordered concurrent retries deduplicate without replacing earlier raw observations',()=>withDirectory(async directory=>{
+ const first=row('so'),second={...first,source:'youtube',observedAt:day+'T10:00:00Z'};
+ const results=await Promise.all([
+  persistRawObservationBatch(directory,batch('so',[first,second])),
+  persistRawObservationBatch(directory,batch('so',[second,first,first]))
+ ]);
+ assert.deepEqual(results.map(r=>r.status).sort(),['stored','unchanged']);
+ assert.equal(results[0].digest,results[1].digest);
+ assert.equal((await readdir(directory)).length,1);
+ assert.equal(JSON.parse(await readFile(results[0].file!,'utf8')).rows.length,2);
+ const next=await persistRawObservationBatch(directory,batch('so',[{...first,term:'الطقس اليوم'}]));
+ assert.equal(next.status,'stored');
+ assert.equal((await readdir(directory)).length,2);
+}));
+
+test('invalid input and conflicting files fail closed without replacing the stored file',()=>withDirectory(async directory=>{
+ await assert.rejects(persistRawObservationBatch(directory,batch('zz',[])),/invalid_country_or_day/);
+ await assert.rejects(persistRawObservationBatch(directory,batch('sa',Array(201).fill(row('sa')))),/invalid_batch|payload_too_large/);
+ await assert.rejects(persistRawObservationBatch(directory,' '.repeat(100001)),/payload_too_large/);
+ assert.deepEqual(await readdir(directory),[]);
+ const r=await persistRawObservationBatch(directory,batch('sa',[row('sa')]));
+ await writeFile(r.file!,'corrupt');
+ await assert.rejects(persistRawObservationBatch(directory,batch('sa',[row('sa')])),/raw_spool_digest_conflict/);
+ assert.equal(await readFile(r.file!,'utf8'),'corrupt');
+ assert.equal((await readdir(directory)).length,1);
+}));

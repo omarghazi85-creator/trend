@@ -1,0 +1,66 @@
+/** Explicitly invoked external-worker raw spool. Never called by Netlify or WordPress.
+ * The caller supplies a trusted persistent directory; an ephemeral runtime is not a durable store.
+ * Only JSON observations admitted by the same snapshot gate may reach disk.
+ */
+import {createHash,randomUUID} from 'node:crypto';
+import {link,open,readFile,unlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
+
+const MAX_BYTES=100000;
+const MAX_ROWS=200;
+
+// Input is parsed JSON, not live provider objects with getters or toJSON methods.
+// Stable ordering makes retries and reordered observations share a single file.
+function canonicalJson(value:unknown):string {
+ if(Array.isArray(value))return '['+value.map(canonicalJson).join(',')+']';
+ if(value!==null&&typeof value==='object'){
+  const object=value as Record<string,unknown>;
+  return '{'+Object.keys(object).sort().map(key=>JSON.stringify(key)+':'+canonicalJson(object[key])).join(',')+'}';
+ }
+ return JSON.stringify(value);
+}
+
+export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;rejected:number;digest:string|null;file:string|null};
+
+/** Store one bounded country/day batch without overwriting or deleting earlier batches.
+ * No automatic scheduling, cloud calls, raw request logging or production side effects.
+ * Rejected rows are never serialized into a file (including temporary files).
+ */
+export async function persistRawObservationBatch(directory:string,inputJson:string):Promise<RawSpoolResult>{
+ if(Buffer.byteLength(inputJson,'utf8')>MAX_BYTES)throw new Error('payload_too_large');
+ const input=JSON.parse(inputJson) as {country?:unknown;day?:unknown;rows?:unknown};
+ if(!input||typeof input!=='object'||Array.isArray(input)||
+    typeof input.country!=='string'||typeof input.day!=='string'||
+    !Array.isArray(input.rows)||input.rows.length>MAX_ROWS)throw new Error('invalid_batch');
+ const {country,day,rows}=input;
+ // Validate the partition even for an empty input. Reuse the full admission
+ // path per row, so wrong dates, malformed sources and blocked metadata
+ // cannot enter the raw spool merely because their labels look acceptable.
+ makeTrendSnapshot(country,day,[]);
+ const admitted:string[]=[];
+ let rejected=0;
+ for(const row of rows){
+  if(makeTrendSnapshot(country,day,[row as TrendRecord]).terms.length===0){rejected++;continue;}
+  admitted.push(canonicalJson(row));
+ }
+ if(admitted.length===0)return {status:'empty',accepted:0,rejected,digest:null,file:null};
+ const body='{"country":'+JSON.stringify(country)+',"day":'+JSON.stringify(day)+',"rows":['+[...new Set(admitted)].sort().join(',')+']}\n';
+ const digest=createHash('sha256').update(body).digest('hex');
+ const file=join(directory,country+'-'+day+'-'+digest+'.json');
+ const temp=join(directory,'.raw-'+randomUUID()+'.tmp');
+ // Exclusive temporary file and same-directory hard link: no partial final
+ // file is visible, and concurrent retries cannot replace an existing batch.
+ const handle=await open(temp,'wx',0o600);
+ try{
+  try{await handle.writeFile(body,'utf8');await handle.sync();}
+  finally{await handle.close();}
+  try{await link(temp,file);}
+  catch(error){
+   if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+   if(await readFile(file,'utf8')!==body)throw new Error('raw_spool_digest_conflict');
+   return {status:'unchanged',accepted:admitted.length,rejected,digest,file};
+  }
+  return {status:'stored',accepted:admitted.length,rejected,digest,file};
+ }finally{await unlink(temp);}
+}

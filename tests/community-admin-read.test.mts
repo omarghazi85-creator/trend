@@ -45,7 +45,12 @@ test('member list uses bounded keyset pagination without counting or offset scan
  assert.deepEqual(a.items.map((x:any)=>x.number),['AT-000007','AT-000009']);assert.equal(a.next,'AT-000009');
  assert.deepEqual(b.items.map((x:any)=>x.number),['AT-000012']);assert.equal(b.next,null);
  assert.match(calls[0][0],/WHERE id > %s ORDER BY id ASC LIMIT %d/);assert.deepEqual(calls.map((x:any)=>x[1]),[['0',3],['9',3]]);
- assert.ok(!/COUNT|OFFSET/i.test(calls[0][0]));
+ const unboundedClause=/\b(?:COUNT\s*\(|OFFSET\b)/i;
+ // The selected country column is not a COUNT aggregate.
+ assert.equal(unboundedClause.test('SELECT country FROM members'),false);
+ assert.equal(unboundedClause.test('SELECT COUNT (*) FROM members'),true);
+ assert.equal(unboundedClause.test('SELECT id FROM members LIMIT 20 OFFSET 20'),true);
+ for(const [query] of calls) assert.ok(!unboundedClause.test(query));
 });
 test('audit history uses existing member revision index and private bounded projection',()=>{
  const [a,b,calls]=run("$a=$r->history('AT-000007',0,2);$b=$r->history('AT-000007',$a['next'],2);echo json_encode([$a,$b,$db->calls]);");

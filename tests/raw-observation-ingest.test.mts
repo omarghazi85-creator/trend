@@ -75,3 +75,14 @@ test('external handoff rejects public and symbolic-link spool directories before
  assert.equal(JSON.parse(admitted.stdout).status,'stored');
  assert.equal((await readdir(privateDir)).length,1);
 }));
+
+test('external ingest rejects missing or trailing-slash symbolic directories before consuming oversized input',()=>withDirectory(async root=>{
+ const target=join(root,'private');const alias=join(root,'alias');
+ await mkdir(target,{mode:0o700});await symlink(target,alias,'dir');
+ for(const dest of [alias+'/',join(root,'missing')]){
+  const result=run(dest,' '.repeat(RAW_OBSERVATION_MAX_BYTES+1));
+  assert.equal(result.status,1,result.stderr);assert.equal(result.stdout,'');
+  assert.deepEqual(JSON.parse(result.stderr),{error:'invalid_directory'});
+ }
+ assert.deepEqual(await readdir(target),[]);
+}));

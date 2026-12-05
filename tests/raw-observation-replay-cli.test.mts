@@ -64,3 +64,14 @@ test('offline replay CLI rejects exposed file permissions without leaking paths 
  await chmod(join(directory,name),0o600);
  assert.equal(run(directory,name).status,0);
 }));
+
+test('offline replay CLI uses the same normalized private-directory check as ingest',()=>withDirectory(async root=>{
+ const name=await fixture(root,JSON.stringify({country:'dj',day,rows:[row]}));
+ const alias=join(root,'alias');await symlink(root,alias,'dir');
+ for(const dest of [alias+'/',join(root,'missing')]){
+  const result=run(dest,name);assert.equal(result.status,1);assert.equal(result.stdout,'');
+  assert.deepEqual(JSON.parse(result.stderr.trim().split('\n').at(-1)!),{error:'invalid_directory'});
+  assert.equal(result.stderr.includes(root),false);
+ }
+ assert.equal(run(root+'/',name).status,0);
+}));

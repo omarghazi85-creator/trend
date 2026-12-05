@@ -4,14 +4,11 @@
  * No writes, directory scans, network calls, scheduling or production publishing.
  */
 import {isAbsolute} from 'node:path';
-import {lstat} from 'node:fs/promises';
 import {replayRawObservationBatch} from '../src/raw-observation-replay.mts';
 
 async function main():Promise<void>{
  const [directory,filename]=process.argv.slice(2);
  if(process.argv.length!==4||!directory||!filename||!isAbsolute(directory))throw new Error('invalid_directory');
- const info=await lstat(directory);
- if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)!==0)throw new Error('invalid_directory');
  // As with ingest, the external worker account and ancestors must be trusted.
  const result=await replayRawObservationBatch(directory,filename);
  console.log(JSON.stringify(result));

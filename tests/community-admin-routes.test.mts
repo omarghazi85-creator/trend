@@ -25,8 +25,10 @@ function wp_verify_nonce($n,$a){return $n===$a.'-nonce';}
 function wp_create_nonce($a){return $a.'-nonce';}
 function register_rest_route($ns,$path,$args){$GLOBALS['routes'][$path]=[$ns,$args];}
 class WP_REST_Request {
- function __construct(private $method='GET',private $query=[],private $url=[],private $data=null,private $nonce='wp_rest-nonce',private $json=true){}
- function get_header($n){return $this->nonce;}
+ function __construct(private $method='GET',private $query=[],private $url=[],private $data=null,private $nonce='wp_rest-nonce',private $json=true,private $override=null,$transport=null){
+  $_SERVER['REQUEST_METHOD']=$transport??$method;
+ }
+ function get_header($n){return $n==='X-WP-Nonce'?$this->nonce:($n==='X-HTTP-Method-Override'?$this->override:null);}
  function get_method(){return $this->method;}
  function get_query_params(){return $this->query;}
  function get_url_params(){return $this->url;}
@@ -63,4 +65,13 @@ test('admin decision requires separate nonce and revision, records history, and 
 test('malformed or ambiguous input fails before storage and internal errors remain private',()=>{
  const [out,before,error]=run("$out=[];foreach([new WP_REST_Request('GET',['limit'=>'21']),new WP_REST_Request('GET',['limit'=>['2']]),new WP_REST_Request('GET',['user_id'=>'3']),new WP_REST_Request('POST')] as $r)$out[]=$c->handle('members',$r)->status;$p=payload();$p['revision']='1';$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$p=payload();$p['actor_user_id']=1;$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$before=$db->calls;$db->last_error='private SQL';$error=$c->handle('members',new WP_REST_Request());echo json_encode([$out,$before,$error]);");
  assert.deepEqual(out,[400,400,400,405,400,400]);assert.deepEqual(before,[]);assert.equal(error.status,503);assert.deepEqual(error.data,{error:'community_unavailable'});
+});
+
+test('admin routes reject method override and mismatched transport before any database access',()=>{
+ const [status,calls,audit]=run("$out=[];$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],payload(),'wp_rest-nonce',true,null,'GET'))->status;$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],payload(),'wp_rest-nonce',true,'POST'))->status;$out[]=$c->handle('members',new WP_REST_Request('GET',['_method'=>'POST']))->status;echo json_encode([$out,$db->calls,$db->audit]);");
+ assert.deepEqual(status,[405,400,400]);assert.deepEqual(calls,[]);assert.deepEqual(audit,[]);
+});
+test('admin plain-permalink routing accepts only the exact route including the member identity',()=>{
+ const [status,valid,calls]=run("$out=[];$out[]=$c->handle('members',new WP_REST_Request('GET',['rest_route'=>'/wrong']))->status;$out[]=$c->handle('find',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000008'],['number'=>'AT-000007']))->status;$out[]=$c->handle('decision',new WP_REST_Request('POST',['rest_route'=>['/atn-community/v1/admin/decision']],[],payload()))->status;$before=$db->calls;$valid=[];$valid[]=$c->handle('members',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members','limit'=>'2']))->status;$valid[]=$c->handle('find',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000007'],['number'=>'AT-000007']))->status;$valid[]=$c->handle('history',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000007/history'],['number'=>'AT-000007']))->status;$valid[]=$c->handle('decision',new WP_REST_Request('POST',['rest_route'=>'/atn-community/v1/admin/decision'],[],payload()))->status;echo json_encode([$out,$valid,$before]);");
+ assert.deepEqual(status,[400,400,400]);assert.deepEqual(valid,[200,200,200,200]);assert.deepEqual(calls,[]);
 });

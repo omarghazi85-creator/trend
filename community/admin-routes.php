@@ -113,8 +113,29 @@ final class ATN_Community_Admin_Routes {
     public function handle(string $action, WP_REST_Request $r): WP_REST_Response {
         if (!self::permitted($r)) { return $this->respond(403, ['error'=>'administrator_required']); }
         if (!isset(self::ROUTES[$action])) { return $this->respond(404, ['error'=>'unknown_action']); }
-        if ($r->get_method() !== self::ROUTES[$action][1]) {
+        $method = self::ROUTES[$action][1];
+        if ($r->get_method() !== $method || ($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
             return $this->respond(405, ['error'=>'method_not_allowed']);
+        }
+        // Reject transport overrides and mismatched plain-permalink routing.
+        // In particular, a read request must not become an admin mutation.
+        $override = $r->get_header('X-HTTP-Method-Override');
+        $query = $r->get_query_params();
+        if ((is_string($override) && $override !== '') || array_key_exists('_method', $query)) {
+            return $this->respond(400, ['error'=>'invalid_payload']);
+        }
+        if (array_key_exists('rest_route', $query)) {
+            $path = '/' . self::NS . self::ROUTES[$action][0];
+            if ($action === 'find' || $action === 'history') {
+                $number = $r->get_url_params()['number'] ?? null;
+                if (!is_string($number) || !preg_match('/^AT-[0-9]{6,18}$/D', $number)) {
+                    return $this->respond(400, ['error'=>'invalid_payload']);
+                }
+                $path = str_replace('(?P<number>AT-[0-9]{6,18})', $number, $path);
+            }
+            if ($query['rest_route'] !== $path) {
+                return $this->respond(400, ['error'=>'invalid_payload']);
+            }
         }
         try {
             return $this->respond(200, $action === 'decision' ? $this->decision($r) : $this->readRequest($action, $r));

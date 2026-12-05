@@ -7,9 +7,9 @@ const fixture=`
 function wp_salt($scheme){return str_repeat('s',64);}
 class PublicDB {
  public $prefix='wp_';public $last_error='';public $reads=0;public $writes=0;public $allow=true;
- function prepare($sql,...$args){return [$sql,$args];}
- function query($p){$this->writes++;return str_starts_with($p[0],'INSERT')?1:($this->allow?1:0);}
- function get_row($p,$mode){$this->reads++;return $p[1][0]===str_repeat('a',64)?['level'=>'reader','expires_on'=>'2027-12-05','suspended'=>0,'email'=>'private@example.com']:null;}
+ function prepare($sql,...$args){return json_encode([$sql,$args]);}
+ function query($p){$this->writes++;[$sql,$args]=json_decode($p,true);return strpos($sql,'INSERT')===0?1:($this->allow?1:0);}
+ function get_row($p,$mode){$this->reads++;[$sql,$args]=json_decode($p,true);return $args[0]===str_repeat('a',64)?['level'=>'reader','expires_on'=>'2027-12-05','suspended'=>0,'email'=>'private@example.com']:null;}
 }
 class WP_REST_Request {
  private $method;private $data;private $query;private $type;private $override;

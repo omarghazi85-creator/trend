@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {renderMembershipCard,buildMembershipCard} from '../community/card-layout.mjs';
+import {cardQrMatrix} from '../community/card-qr.mjs';
+
+const member={name_ar:'محمد أحمد',name_en:'Mohammed Ahmed',number:'AT-000123',country:'SA',
+  level:'reader',status:'active',joined_on:'2026-12-05',expires_on:'2027-12-05',verification_token:'a'.repeat(64)};
+const logo={currentSrc:'https://arabiatrend.com/wp-content/uploads/test-logo.png',naturalWidth:600,naturalHeight:200,complete:true};
+const brand={logo,accent:'#123d3a'};
+function fake(){
+  const calls:any[]=[];
+  const ctx={fillStyle:'',font:'',direction:'',textAlign:'',
+    fillRect(...args:any[]){calls.push(['rect',this.fillStyle,...args])},
+    drawImage(...args:any[]){calls.push(['image',...args])},
+    measureText(s:string){return {width:s.length*10}},
+    fillText(...args:any[]){calls.push(['text',...args])}
+  };
+  const canvas={width:0,height:0,getContext(){return ctx},
+    toBlob(cb:any){cb(new Blob(['fake image'],{type:'image/png'}))}};
+  return {calls,canvas};
+}
+test('horizontal card includes required fields, approved logo, exact local QR and disclaimer',()=>{
+  const {calls,canvas}=fake();
+  assert.equal(renderMembershipCard(canvas,member,brand),canvas);
+  assert.deepEqual([canvas.width,canvas.height],[1200,756]);
+  const labels=calls.filter(a=>a[0]==='text').map(a=>a[1]);
+  for(const s of [member.name_ar,member.name_en,'الدولة: المملكة العربية السعودية',
+    'المستوى: قارئ  |  الحالة: سارية','رقم العضوية: AT-000123',
+    'تاريخ الانضمام الأول: 2026-12-05','تاريخ الانتهاء: 2027-12-05',
+    'الجيل الجديد للصحافة الرقمية','العضوية لا تمثل اعتمادًا صحفيًا رسميًا','arabiatrend.com']){
+    // Intl region wording varies across ICU releases; check the region label separately.
+    if(s.startsWith('الدولة:')) assert.ok(labels.some(x=>x.startsWith('الدولة:')&&x.includes('السعودية')));
+    else assert.ok(labels.includes(s),s);
+  }
+  assert.equal(calls.filter(a=>a[0]==='image')[0][1],logo);
+  assert.ok(!labels.some(x=>x.includes(member.verification_token)));
+  const matrix=cardQrMatrix(member.verification_token);
+  const expected:any[]=[];
+  matrix.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)expected.push(['rect','#000',38+(x+4)*6,308+(y+4)*6,6,6])}));
+  assert.deepEqual(calls.filter(a=>a[0]==='rect'&&a[1]==='#000'),expected);
+  assert.ok(calls.some(a=>JSON.stringify(a)===JSON.stringify(['rect','#fff',38,308,294,294])));
+});
+test('fails closed without official asset or when inputs, dates, token, or image origins are invalid',()=>{
+  for(const bad of [{name_ar:''},{name_ar:'x\u202ey'},{name_en:'x'.repeat(101)},{country:'sa'},
+    {level:'admin'},{status:'unknown'},{number:'123'},{joined_on:'2026-02-30'},
+    {expires_on:'2026-12-05'},{verification_token:'bad'}]){
+    const {calls,canvas}=fake();
+    assert.throws(()=>renderMembershipCard(canvas,{...member,...bad},brand));
+    assert.equal(calls.length,0);
+  }
+  for(const b of [{accent:'#123'},{logo:null},{logo:{...logo,currentSrc:'https://elsewhere.example/logo.png'}},
+    {logo:{...logo,complete:false}},{photo:{...logo,currentSrc:'https://elsewhere.example/p.jpg'}}]){
+    const {calls,canvas}=fake();
+    assert.throws(()=>renderMembershipCard(canvas,member,{...brand,...b}));
+    assert.equal(calls.length,0);
+  }
+});
+test('export is explicit, supports optional local photo and never exports failed rendering',async()=>{
+  const {canvas,calls}=fake();
+  const photo={...logo,currentSrc:'https://arabiatrend.com/private-test/photo.png'};
+  assert.equal((await buildMembershipCard(canvas,member,{...brand,photo},'png')).type,'image/png');
+  assert.equal(calls.filter(a=>a[0]==='image').length,2);
+  let exports=0;
+  const c={...canvas,toBlob(){exports++}};
+  await assert.rejects(buildMembershipCard(c,member,{...brand,logo:null},'png'));
+  await assert.rejects(buildMembershipCard(c,member,brand,'svg'));
+  assert.equal(exports,0);
+});

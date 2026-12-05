@@ -120,3 +120,15 @@ test('retry refuses a nonprivate existing batch even if its digest and bytes mat
  await chmod(r.file!,0o600);
  assert.equal((await persistRawObservationBatch(directory,input)).status,'unchanged');
 }));
+
+
+test('raw spool excludes unchecked flattened lazy-image destinations before writing',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const safe={...row(country),extra:{'data-original':'https://example.com/photo.jpg'}};
+  const invalid=['data-original','data-bg','data-background','data-background-image','data-lazy-background'].map(key=>({...row(country),extra:{[key]:'/relative.jpg'}}));
+  const result=await persistRawObservationBatch(directory,batch(country,[safe,...invalid]));
+  assert.equal(result.accepted,1);assert.equal(result.rejected,invalid.length);
+  assert.deepEqual(JSON.parse(await readFile(result.file!,'utf8')),{country,day,rows:[safe]});
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));

@@ -995,3 +995,28 @@ test('Open Graph and Twitter Card media destinations are screened before six-cou
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('flattened lazy-image destinations cannot bypass source admission in six countries',async()=>{
+ const safe='https://news.example.com/photo.jpg';
+ const keys=['data-original','data-bg','data-background','data-background-image','data-lazy-background',
+  'dataOriginal','data_background_image','@_data-bg','media:data-original','data%2doriginal'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const day='2026-12-04',base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  for(const key of keys){
+   for(const value of [safe,null]){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+   }
+   for(const value of ['/relative.jpg','news.example.com/photo.jpg','http://news.example.com/photo.jpg','https://127.0.0.1/photo.jpg','https://onlyfans.com/photo',true,[],{url:safe}]){
+    const row={...base,extra:{[key]:value},score:999};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    assert.deepEqual(makeTrendSnapshot(country,day,[base,row]),expected);
+   }
+  }
+  const prose={...base,extra:{background:'Market report',original:'Original report'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

@@ -64,3 +64,9 @@ test('invalid identity, action, time or IP perform no SQL; storage failures fail
  const [errors,n]=run("$errors=[err(fn()=>$q->forOwner(0,'membership_renew',900)),err(fn()=>$q->forOwner(7,'public_verify',900)),err(fn()=>$q->forOwner(7,'unknown',900)),err(fn()=>$q->forOwner(7,'membership_renew',0)),err(fn()=>$q->forPublicClient('192.0.2.1, 192.0.2.2',900))];$n=count($db->calls);$db->fail=true;$errors[]=err(fn()=>$q->forPublicClient('192.0.2.1',900));echo json_encode([$errors,$n]);");
  assert.deepEqual(errors,['invalid_quota_owner','invalid_quota_owner','invalid_quota_request','invalid_quota_request','invalid_quota_client','quota_storage_error']);assert.equal(n,0);
 });
+
+test('owner lookup quota is bounded and independent of mutation quotas',()=>{
+ const [out,rows]=run("$out=[];for($i=0;$i<21;$i++)$out[]=$q->forOwner(7,'membership_view',901);$out[]=$q->forOwner(7,'enrollment_request',901);$out[]=$q->forOwner(7,'membership_view',960);echo json_encode([$out,$db->rows]);");
+ assert.deepEqual(out,[...Array(20).fill(true),false,true,true]);
+ assert.equal(Object.keys(rows).length,2);
+});

@@ -68,3 +68,8 @@ test('email proof refuses unassigned country codes even when called independentl
  const x=run("$bad=failure(fn()=>$proof->create(7,'member@example.com','ZZ',$now));$p=$proof->create(7,'member@example.com','KM',$now);echo json_encode([$bad,$proof->valid($p,7,'member@example.com','ZZ',$now),$proof->valid($p,7,'member@example.com','KM',$now)]);");
  assert.deepEqual(x,['invalid_proof_identity',false,true]);
 });
+
+test('owner lookup fails closed before membership storage if the read quota denies access',()=>{
+ const x=run("$allowed=false;$e=failure(fn()=>$r->view());echo json_encode([$e,$quotaCalls,$sent,$db->reads,$db->writes]);");
+ assert.deepEqual(x,['rate_limited',[[7,'membership_view']],[],0,0]);
+});

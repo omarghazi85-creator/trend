@@ -14,6 +14,7 @@ final class ATN_Community_Quota {
         'enrollment_request' => [900, 3],
         'enrollment_confirm' => [900, 8],
         'membership_renew' => [300, 5],
+        'membership_view' => [60, 20],
         'public_verify' => [60, 60],
     ];
     private $db;

@@ -120,3 +120,11 @@ test('owner REST preserves exact WordPress plain-permalink routing without expos
  assert.equal(view.status,200);assert.equal(send.status,200);assert.equal(mail,1);
  assert.equal(send.headers['Referrer-Policy'],'no-referrer');
 });
+
+test('owner REST lookup returns 429 without issuing action nonces after quota exhaustion',()=>{
+ const [statuses,last,reads,mail]=run("$out=[];for($i=0;$i<21;$i++){ $controller=new ATN_Community_Owner_Routes(new ATN_Community_WordPress($db,$now));$last=$controller->handle('view',new WP_REST_Request('GET'));$out[]=$last->status;}$reads=count(array_filter($db->calls,fn($c)=>strpos($c[0],'SELECT')===0));echo json_encode([$out,$last,$reads,count($mail)]);");
+ assert.deepEqual(statuses,[...Array(20).fill(200),429]);
+ assert.deepEqual(last.data,{error:'rate_limited'});
+ assert.equal(last.headers['Cache-Control'],'private, no-store, max-age=0');
+ assert.equal(reads,20);assert.equal(mail,0);
+});

@@ -91,6 +91,11 @@ final class ATN_Community_Requests {
 
     public function view(): ?array {
         $actor = $this->identity();
+        // The authenticated read also issues action nonces. Bound repeated
+        // lookups before reaching membership storage, with the existing quota.
+        if (($this->quota)($actor['id'], 'membership_view') !== true) {
+            throw new DomainException('rate_limited');
+        }
         $member = $this->store->findForOwner($actor['id']);
         return $member === null ? null : $this->ownerView($member, $this->now());
     }

@@ -1,0 +1,116 @@
+<?php
+/**
+ * Read-only, request-scoped administration queries. Development only.
+ * No endpoint, hooks, installation, cron or account capability changes.
+ * Use primary-key pagination rather than offsets or unbounded counts.
+ */
+declare(strict_types=1);
+require_once __DIR__ . '/membership.php';
+
+final class ATN_Community_Admin_Read {
+    private $db;
+    private string $members;
+    private string $audit;
+    private $actor;
+    private $clock;
+    public function __construct($wpdb, callable $actor, callable $clock) {
+        $this->db = $wpdb;
+        $this->members = $wpdb->prefix . 'atn_community_members';
+        $this->audit = $wpdb->prefix . 'atn_community_audit';
+        foreach ([$this->members, $this->audit] as $table) {
+            if (!preg_match('/^[A-Za-z0-9_]{1,64}$/D', $table)) {
+                throw new InvalidArgumentException('invalid_table_name');
+            }
+        }
+        $this->actor = $actor;
+        $this->clock = $clock;
+    }
+    public static function wordpress($wpdb, int $now): self {
+        return new self($wpdb, static function(): ?int {
+            if (!is_user_logged_in() || wp_get_session_token() === '' || !current_user_can('manage_options')) {
+                return null;
+            }
+            return (int) get_current_user_id();
+        }, static fn(): int => $now);
+    }
+    private function authorize(): void {
+        $actor = ($this->actor)();
+        if (!is_int($actor) || $actor < 1) { throw new DomainException('administrator_required'); }
+    }
+    private function id(string $number): string {
+        if (!preg_match('/^AT-[0-9]{6,18}$/D', $number)) {
+            throw new InvalidArgumentException('invalid_membership_identity');
+        }
+        $id = ltrim(substr($number, 3), '0');
+        if ($id === '' || 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT) !== $number) {
+            throw new InvalidArgumentException('invalid_membership_identity');
+        }
+        return $id;
+    }
+    private function pageSize(int $limit): void {
+        if ($limit < 1 || $limit > 20) { throw new InvalidArgumentException('invalid_page_size'); }
+    }
+    private function rows(string $query, ...$args): array {
+        $sql = $this->db->prepare($query, ...$args);
+        if (!is_string($sql) || $sql === '') { throw new RuntimeException('membership_storage_error'); }
+        $rows = $this->db->get_results($sql, 'ARRAY_A');
+        if (!is_array($rows) || $this->db->last_error !== '') {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $rows;
+    }
+    private function today(): string {
+        $now = ($this->clock)();
+        if (!is_int($now) || $now < 1) { throw new RuntimeException('invalid_clock'); }
+        return (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Asia/Riyadh'))->format('Y-m-d');
+    }
+    private function member(array $r, string $today): array {
+        $number = 'AT-' . str_pad((string) $r['id'], 6, '0', STR_PAD_LEFT);
+        $this->id($number);
+        return ['number'=>$number,'country'=>$r['country'],'level'=>$r['level'],
+            'joined_on'=>$r['joined_on'],'expires_on'=>$r['expires_on'],
+            'suspended'=>(bool) $r['suspended'],'revision'=>(int) $r['revision'],
+            'status'=>ATN_Community_Membership::status($r, $today)];
+    }
+    public function find(string $number): ?array {
+        $this->authorize();
+        $id = $this->id($number);
+        $today = $this->today();
+        $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
+            FROM {$this->members} WHERE id = %s LIMIT 1", $id);
+        return isset($rows[0]) ? $this->member($rows[0], $today) : null;
+    }
+    // A cursor is the last displayed permanent number; one extra row signals
+    // more results. No user IDs, emails, verification tokens, or total counts.
+    public function members(?string $after = null, int $limit = 20): array {
+        $this->authorize();
+        $this->pageSize($limit);
+        $id = $after === null ? '0' : $this->id($after);
+        $today = $this->today();
+        $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
+            FROM {$this->members} WHERE id > %s ORDER BY id ASC LIMIT %d", $id, $limit + 1);
+        $more = count($rows) > $limit;
+        $items = array_map(fn(array $r): array => $this->member($r, $today), array_slice($rows, 0, $limit));
+        return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['number'] : null];
+    }
+    // Uses the existing unique (member_id,revision) audit index. Gaps in
+    // revision numbers (e.g. renewals) are expected, not fabricated events.
+    public function history(string $number, int $afterRevision = 0, int $limit = 20): array {
+        $this->authorize();
+        $id = $this->id($number);
+        $this->pageSize($limit);
+        if ($afterRevision < 0) { throw new InvalidArgumentException('invalid_revision'); }
+        $rows = $this->rows("SELECT actor_user_id,old_level,new_level,old_suspended,new_suspended,revision,changed_at
+            FROM {$this->audit} WHERE member_id = %s AND revision > %d ORDER BY revision ASC LIMIT %d",
+            $id, $afterRevision, $limit + 1);
+        $more = count($rows) > $limit;
+        $items = [];
+        foreach (array_slice($rows, 0, $limit) as $r) {
+            $items[] = ['actor_user_id'=>(int) $r['actor_user_id'],'old_level'=>$r['old_level'],
+                'new_level'=>$r['new_level'],'old_suspended'=>(bool) $r['old_suspended'],
+                'new_suspended'=>(bool) $r['new_suspended'],'revision'=>(int) $r['revision'],
+                'changed_at_utc'=>$r['changed_at']];
+        }
+        return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['revision'] : null];
+    }
+}

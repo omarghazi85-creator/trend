@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const file=fileURLToPath(new URL('../community/admin-read.php',import.meta.url));
+const fixture=`
+class ReadDB {
+ public $prefix='wp_';public $last_error='';public $calls=[];public $members=[];public $audit=[];
+ function prepare($sql,...$args){$this->calls[]=[$sql,$args];return json_encode([$sql,$args]);}
+ function get_results($sql,$mode){
+  [$q,$args]=json_decode($sql,true);
+  if(strpos($q,'community_audit')!==false)return array_slice(array_values(array_filter($this->audit,fn($r)=>$r['member_id']===$args[0]&&$r['revision']>$args[1])),0,$args[2]);
+  if(strpos($q,'WHERE id =')!==false)return array_values(array_filter($this->members,fn($r)=>$r['id']===$args[0]));
+  return array_slice(array_values(array_filter($this->members,fn($r)=>$r['id']>$args[0])),0,$args[1]);
+ }
+}
+$db=new ReadDB();
+foreach(['7','9','12'] as $id)$db->members[]=['id'=>$id,'country'=>'SA','level'=>'reader','joined_on'=>'2026-12-05','expires_on'=>'2027-12-05','suspended'=>$id==='9'?'1':'0','revision'=>'4','verification_token'=>'secret','email'=>'private@example.com','user_id'=>3];
+foreach([2,4,7] as $rev)$db->audit[]=['member_id'=>'7','actor_user_id'=>'10','old_level'=>'reader','new_level'=>'participant','old_suspended'=>'0','new_suspended'=>'0','revision'=>$rev,'changed_at'=>'2026-12-05 01:00:00','verification_token'=>'secret'];
+$actor=10;$logged=true;$session='cookie';$cap=true;
+function is_user_logged_in(){return $GLOBALS['logged'];}
+function wp_get_session_token(){return $GLOBALS['session'];}
+function current_user_can($cap){return $cap==='manage_options'&&$GLOBALS['cap'];}
+function get_current_user_id(){return 10;}
+$now=strtotime('2027-12-04T21:00:00Z');
+$r=new ATN_Community_Admin_Read($db,function()use(&$actor){return $actor;},function()use(&$now){return $now;});
+function failure($fn){try{$fn();return 'unexpected';}catch(Throwable $e){return $e->getMessage();}}
+`;
+function run(body:string){
+ const r=spawnSync('php',['-r','require $argv[1]; '+fixture+body,file],{encoding:'utf8'});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+}
+test('admin reads require administrator authorization before storage',()=>{
+ const x=run("$actor=null;$a=failure(fn()=>$r->find('AT-000007'));$b=failure(fn()=>$r->members());$c=failure(fn()=>$r->history('AT-000007'));$w=ATN_Community_Admin_Read::wordpress($db,$now);$cap=false;$d=failure(fn()=>$w->members());$cap=true;$session='';$e=failure(fn()=>$w->members());echo json_encode([$a,$b,$c,$d,$e,$db->calls]);");
+ assert.deepEqual(x,['administrator_required','administrator_required','administrator_required','administrator_required','administrator_required',[]]);
+});
+test('exact membership lookup reports on-demand status without account secrets',()=>{
+ const [a,b,c,calls]=run("$a=$r->find('AT-000007');$b=$r->find('AT-000009');$c=$r->find('AT-000008');echo json_encode([$a,$b,$c,$db->calls]);");
+ assert.deepEqual(a,{number:'AT-000007',country:'SA',level:'reader',joined_on:'2026-12-05',expires_on:'2027-12-05',suspended:false,revision:4,status:'expired'});
+ assert.equal(b.status,'suspended');assert.equal(c,null);
+ assert.match(calls[0][0],/WHERE id = %s LIMIT 1/);assert.ok(!/verification_token|email|user_id/.test(calls[0][0]));
+});
+test('member list uses bounded keyset pagination without counting or offset scanning',()=>{
+ const [a,b,calls]=run("$a=$r->members(null,2);$b=$r->members($a['next'],2);echo json_encode([$a,$b,$db->calls]);");
+ assert.deepEqual(a.items.map((x:any)=>x.number),['AT-000007','AT-000009']);assert.equal(a.next,'AT-000009');
+ assert.deepEqual(b.items.map((x:any)=>x.number),['AT-000012']);assert.equal(b.next,null);
+ assert.match(calls[0][0],/WHERE id > %s ORDER BY id ASC LIMIT %d/);assert.deepEqual(calls.map((x:any)=>x[1]),[['0',3],['9',3]]);
+ assert.ok(!/COUNT|OFFSET/i.test(calls[0][0]));
+});
+test('audit history uses existing member revision index and private bounded projection',()=>{
+ const [a,b,calls]=run("$a=$r->history('AT-000007',0,2);$b=$r->history('AT-000007',$a['next'],2);echo json_encode([$a,$b,$db->calls]);");
+ assert.deepEqual(a.items.map((x:any)=>x.revision),[2,4]);assert.equal(a.next,4);assert.equal(b.items[0].revision,7);assert.equal(b.next,null);
+ assert.equal(a.items[0].changed_at_utc,'2026-12-05 01:00:00');assert.equal(a.items[0].actor_user_id,10);
+ assert.ok(!JSON.stringify(a).includes('secret'));assert.match(calls[0][0],/WHERE member_id = %s AND revision > %d ORDER BY revision ASC LIMIT %d/);
+});
+test('invalid cursors, excessive limits and storage errors fail closed',()=>{
+ const [errors,calls]=run("$out=[];foreach([fn()=>$r->find('AT-0000007'),fn()=>$r->members(null,21),fn()=>$r->members('AT-000000',1),fn()=>$r->history('AT-000007',-1)] as $f)$out[]=failure($f);$before=$db->calls;$db->last_error='private SQL';$out[]=failure(fn()=>$r->members());echo json_encode([$out,$before]);");
+ assert.deepEqual(errors,['invalid_membership_identity','invalid_page_size','invalid_membership_identity','invalid_revision','membership_storage_error']);assert.deepEqual(calls,[]);
+});

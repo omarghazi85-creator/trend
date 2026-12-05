@@ -34,12 +34,16 @@ class WiringDB {
 $db=new WiringDB();$now=strtotime('2026-12-05T00:21:00+03:00');$w=new ATN_Community_WordPress($db,$now);
 $r=$w->requests();
 class WP_REST_Request {
- private $method;private $data;private $nonce;private $type;
- function __construct($method,$data=[],$nonce='wp_rest-nonce',$type=true){$this->method=$method;$this->data=$data;$this->nonce=$nonce;$this->type=$type;}
- function get_header($name){return $this->nonce;}
+ private $method;private $data;private $nonce;private $type;private $query;private $override;
+ function __construct($method,$data=[],$nonce='wp_rest-nonce',$type=true,$query=[],$override=null){
+  $this->method=$method;$this->data=$data;$this->nonce=$nonce;$this->type=$type;$this->query=$query;$this->override=$override;
+  $_SERVER['REQUEST_METHOD']=$method;
+ }
+ function get_header($name){return $name==='X-WP-Nonce'?$this->nonce:($name==='X-HTTP-Method-Override'?$this->override:null);}
  function get_method(){return $this->method;}
+ function get_query_params(){return $this->query;}
  function is_json_content_type(){return $this->type;}
- function get_body(){return json_encode($this->data);}
+ function get_body(){return $this->method==='GET'&&$this->data===[]?'':json_encode($this->data);}
  function get_json_params(){return $this->data;}
 }
 class WP_REST_Response {
@@ -105,4 +109,14 @@ test('owner REST flow issues action nonces, sends proof only to account email an
 test('owner REST routes map expected failures without revealing internal errors',()=>{
  const [csrf,delivery,proof,missing]=run("$csrf=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'bad','country'=>'SA']));$send=false;$delivery=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_request-nonce','country'=>'SA']));$proof=$controller->handle('enrollment_confirm',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_confirm-nonce','country'=>'SA','proof'=>'bad']));$missing=$controller->handle('membership_renew',new WP_REST_Request('POST',['nonce'=>'atn_community_membership_renew-nonce','revision'=>1]));echo json_encode([$csrf,$delivery,$proof,$missing]);");
  assert.deepEqual([csrf.status,delivery.status,proof.status,missing.status],[403,503,400,404]);assert.deepEqual(delivery.data,{error:'community_unavailable'});
+});
+
+test('owner REST rejects URL-carried proofs, JSONP, embedding and method overrides before queries or mail',()=>{
+ const [statuses,calls,mail]=run("$out=[];foreach([['proof'=>'secret'],['_jsonp'=>'callback'],['_embed'=>'1'],['_method'=>'POST'],['rest_route'=>'/atn-community/v1/verify']] as $q){$out[]=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_request-nonce','country'=>'SA'],'wp_rest-nonce',true,$q))->status;}$out[]=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>'atn_community_enrollment_request-nonce','country'=>'SA'],'wp_rest-nonce',true,[],'POST'))->status;$req=new WP_REST_Request('POST');$_SERVER['REQUEST_METHOD']='GET';$out[]=$controller->handle('enrollment_request',$req)->status;$out[]=$controller->handle('view',new WP_REST_Request('GET',['proof'=>'secret']))->status;echo json_encode([$out,$db->calls,$mail]);");
+ assert.deepEqual(statuses,[400,400,400,400,400,400,405,400]);assert.deepEqual(calls,[]);assert.deepEqual(mail,[]);
+});
+test('owner REST preserves exact WordPress plain-permalink routing without exposing URL credentials',()=>{
+ const [view,send,mail]=run("$view=$controller->handle('view',new WP_REST_Request('GET',[],'wp_rest-nonce',true,['rest_route'=>'/atn-community/v1/membership']));$send=$controller->handle('enrollment_request',new WP_REST_Request('POST',['nonce'=>$view->data['nonces']['enrollment_request'],'country'=>'KM'],'wp_rest-nonce',true,['rest_route'=>'/atn-community/v1/enrollment-request']));echo json_encode([$view,$send,count($mail)]);");
+ assert.equal(view.status,200);assert.equal(send.status,200);assert.equal(mail,1);
+ assert.equal(send.headers['Referrer-Policy'],'no-referrer');
 });

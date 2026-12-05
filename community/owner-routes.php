@@ -89,8 +89,19 @@ final class ATN_Community_Owner_Routes {
         if ($action !== 'view' && !isset(self::ACTIONS[$action])) {
             return $this->respond(404, ['error'=>'unknown_action']);
         }
-        if ($request->get_method() !== ($action === 'view' ? 'GET' : 'POST')) {
+        $method = $action === 'view' ? 'GET' : 'POST';
+        if ($request->get_method() !== $method || ($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
             return $this->respond(405, ['error'=>'method_not_allowed']);
+        }
+        // Keep proofs, revisions and action nonces out of URLs and reject
+        // JSONP, REST embedding and method overrides before accessing storage.
+        $query = $request->get_query_params();
+        $path = '/' . self::NS . '/' . ($action === 'view' ? 'membership' : str_replace('_', '-', $action));
+        $override = $request->get_header('X-HTTP-Method-Override');
+        if (($query !== [] && $query !== ['rest_route'=>$path]) ||
+            (is_string($override) && $override !== '') ||
+            ($method === 'GET' && $request->get_body() !== '')) {
+            return $this->respond(400, ['error'=>'invalid_payload']);
         }
         try {
             if ($action === 'view') {

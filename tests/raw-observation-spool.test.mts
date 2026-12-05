@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -87,4 +87,23 @@ test('retry rejects oversized existing files without replacing them or leaving t
  await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
  assert.equal((await lstat(r.file!)).size,2*1024*1024);
  assert.equal((await readdir(directory)).length,1);
+}));
+
+test('direct raw ingest refuses nonprivate and symbolic spool directories before writing',()=>withDirectory(async root=>{
+ const target=join(root,'private');
+ const publicDir=join(root,'shared');
+ const alias=join(root,'alias');
+ await mkdir(target,{mode:0o700});
+ await mkdir(publicDir,{mode:0o700});
+ await chmod(publicDir,0o755);
+ await symlink(target,alias,'dir');
+ const input=batch('sd',[row('sd')]);
+ for(const directory of ['.',publicDir,alias,alias+'/',join(root,'missing')]){
+  await assert.rejects(persistRawObservationBatch(directory,input),/invalid_directory/);
+ }
+ assert.deepEqual(await readdir(target),[]);
+ assert.deepEqual(await readdir(publicDir),[]);
+ const stored=await persistRawObservationBatch(target+'/',input);
+ assert.equal(stored.status,'stored');
+ assert.equal((await readdir(target)).length,1);
 }));

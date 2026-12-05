@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
-import {RAW_OBSERVATION_MAX_BYTES} from './raw-observation-spool.mts';
+import {RAW_OBSERVATION_MAX_BYTES,requirePrivateRawDirectory} from './raw-observation-spool.mts';
 import {makeTrendSnapshot,type TrendRecord,type TrendSnapshot} from './trends.mts';
 
 // Allow headroom for canonical serialization, while bounding allocations.
@@ -18,6 +18,7 @@ export type RawReplayResult={digest:string;accepted:number;rejected:number;snaps
 export async function replayRawObservationBatch(directory:string,filename:string):Promise<RawReplayResult>{
  const match=FILE.exec(filename);
  if(!isAbsolute(directory)||!match||match[0]!==filename)throw new Error('invalid_raw_batch_path');
+ directory=await requirePrivateRawDirectory(directory);
  const [,country,day,digest]=match;
  makeTrendSnapshot(country,day,[]);
  // Refuse symlinks, FIFOs and unexpectedly large files. Do not allocate

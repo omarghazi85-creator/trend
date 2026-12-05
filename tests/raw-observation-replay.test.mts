@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -68,4 +68,23 @@ test('raw replay refuses paths outside the selected spool, symlinks and invalid 
  const invalid=await historical(directory,'km',Buffer.from([0xff]));
  await assert.rejects(replayRawObservationBatch(directory,invalid));
  assert.equal(await readFile(join(directory,name),'utf8'),body);
+}));
+
+test('direct raw replay refuses nonprivate and symbolic spool directories without modifying originals',()=>withDirectory(async root=>{
+ const target=join(root,'private');
+ const alias=join(root,'alias');
+ await mkdir(target,{mode:0o700});
+ const body=JSON.stringify({country:'km',day,rows:[row('km')]});
+ const name=await historical(target,'km',body);
+ await symlink(target,alias,'dir');
+ for(const directory of [alias,alias+'/',join(root,'missing')]){
+  await assert.rejects(replayRawObservationBatch(directory,name),/invalid_directory/);
+ }
+ await chmod(target,0o755);
+ await assert.rejects(replayRawObservationBatch(target,name),/invalid_directory/);
+ await chmod(target,0o700);
+ const result=await replayRawObservationBatch(target+'/',name);
+ assert.equal(result.accepted,1);
+ assert.equal(await readFile(join(target,name),'utf8'),body);
+ assert.deepEqual(await readdir(target),[name]);
 }));

@@ -3,13 +3,25 @@
  * Only JSON observations admitted by the same snapshot gate may reach disk.
  */
 import {createHash,randomUUID} from 'node:crypto';
-import {link,open,unlink} from 'node:fs/promises';
+import {link,lstat,open,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {join} from 'node:path';
+import {isAbsolute,join,resolve} from 'node:path';
 import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 
 export const RAW_OBSERVATION_MAX_BYTES=100000;
 const MAX_ROWS=200;
+
+/** Enforce the private-directory contract at the library boundary too.
+ * Normalize trailing separators before lstat so a directory symlink cannot
+ * be followed implicitly. The worker and ancestor directories remain trusted.
+ */
+export async function requirePrivateRawDirectory(directory:string):Promise<string>{
+ if(!isAbsolute(directory))throw new Error('invalid_directory');
+ const normalized=resolve(directory);
+ const info=await lstat(normalized).catch(()=>null);
+ if(!info||!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)!==0)throw new Error('invalid_directory');
+ return normalized;
+}
 
 // Input is parsed JSON, not live provider objects with getters or toJSON methods.
 // Stable ordering makes retries and reordered observations share a single file.
@@ -54,6 +66,7 @@ export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;
  */
 export async function persistRawObservationBatch(directory:string,inputJson:string):Promise<RawSpoolResult>{
  if(Buffer.byteLength(inputJson,'utf8')>RAW_OBSERVATION_MAX_BYTES)throw new Error('payload_too_large');
+ directory=await requirePrivateRawDirectory(directory);
  const input=JSON.parse(inputJson) as {country?:unknown;day?:unknown;rows?:unknown};
  if(!input||typeof input!=='object'||Array.isArray(input)||
     typeof input.country!=='string'||typeof input.day!=='string'||

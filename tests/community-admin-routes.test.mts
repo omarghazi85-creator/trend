@@ -63,7 +63,7 @@ test('admin decision requires separate nonce and revision, records history, and 
  assert.equal(bad.status,403);assert.equal(a.status,200);assert.equal(a.data.revision,2);assert.equal(b.status,409);assert.equal(h.data.items[0].actor_user_id,9);assert.equal(logs.length,1);
 });
 test('malformed or ambiguous input fails before storage and internal errors remain private',()=>{
- const [out,before,error]=run("$out=[];foreach([new WP_REST_Request('GET',['limit'=>'21']),new WP_REST_Request('GET',['limit'=>['2']]),new WP_REST_Request('GET',['user_id'=>'3']),new WP_REST_Request('POST')] as $r)$out[]=$c->handle('members',$r)->status;$p=payload();$p['revision']='1';$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$p=payload();$p['actor_user_id']=1;$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$before=$db->calls;$db->last_error='private SQL';$error=$c->handle('members',new WP_REST_Request());echo json_encode([$out,$before,$error]);");
+ const [out,before,error]=run("$out=[];foreach([['GET',['limit'=>'21']],['GET',['limit'=>['2']]],['GET',['user_id'=>'3']],['POST',[]]] as [$method,$query])$out[]=$c->handle('members',new WP_REST_Request($method,$query))->status;$p=payload();$p['revision']='1';$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$p=payload();$p['actor_user_id']=1;$out[]=$c->handle('decision',new WP_REST_Request('POST',[],[],$p))->status;$before=$db->calls;$db->last_error='private SQL';$error=$c->handle('members',new WP_REST_Request());echo json_encode([$out,$before,$error]);");
  assert.deepEqual(out,[400,400,400,405,400,400]);assert.deepEqual(before,[]);assert.equal(error.status,503);assert.deepEqual(error.data,{error:'community_unavailable'});
 });
 

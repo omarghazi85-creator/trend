@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cardVerificationUrl,mountCardVerification} from '../community/card-verification-page.mjs';
+
+const token='b'.repeat(64);
+const origin='https://arabiatrend.com';
+const path='/community/verify/';
+const endpoint='/wp-json/atn-community/v1/verify';
+function fixture(hash='#token='+token, extra={}) {
+  const events=[];
+  const doc={createElement(tag){
+    return {tag,textContent:'',children:[],attrs:{},hidden:false,
+      setAttribute(k,v){this.attrs[k]=v},append(...nodes){this.children.push(...nodes)}};
+  }};
+  const root={ownerDocument:doc,children:[],replaceChildren(...nodes){events.push('render');this.children=nodes}};
+  const location={origin,pathname:path,search:'',hash,...extra};
+  const history={replaceState(...args){events.push('clear');assert.equal(args[2],location.pathname+location.search)}};
+  return {root,location,history,endpoint,events};
+}
+const response=(data)=>({ok:true,status:200,json:async()=>data});
+const member={level:'reader',status:'active',expires_on:'2027-12-05'};
+test('card QR destination uses only the approved HTTPS origin and fragment',()=>{
+  const url=new URL(cardVerificationUrl(token));
+  assert.equal(url.origin,origin);assert.equal(url.pathname,path);
+  assert.equal(url.search,'');assert.equal(url.hash,'#token='+token);
+  for(const bad of ['','A'.repeat(64),token+'?x=1',null]) assert.throws(()=>cardVerificationUrl(bad),TypeError);
+});
+test('page clears fragment first and renders accessible Arabic status without the token',async()=>{
+  const f=fixture();
+  await mountCardVerification(f.root,{...f,send:async()=>{f.events.push('send');return response({...member,email:'private',token})}});
+  assert.deepEqual(f.events,['clear','render','send']);
+  const [section]=f.root.children;
+  const [,message,list,notice]=section.children;
+  assert.equal(section.attrs.dir,'rtl');assert.equal(message.attrs.role,'status');
+  assert.equal(list.hidden,false);
+  assert.deepEqual(list.children.filter(n=>n.tag==='dd').map(n=>n.textContent),['قارئ','سارية','2027-12-05']);
+  assert.match(notice.textContent,/لا تمثل اعتمادًا صحفيًا/);
+  assert.equal(JSON.stringify(section).includes(token),false);
+  assert.equal(JSON.stringify(section).includes('private'),false);
+});
+test('invalid fragment, wrong page, and query parameters cause no verification request',async()=>{
+  let sent=0;
+  for(const f of [fixture('#bad'),fixture('#token='+token,{pathname:'/other/'}),fixture('#token='+token,{search:'?x=1'})]){
+    await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response(member)}});
+    assert.equal(f.root.children[0].children[2].hidden,true);
+  }
+  assert.equal(sent,0);
+});
+test('double mounting does not consume additional verification quota',async()=>{
+  const f=fixture();let sent=0;
+  const options={...f,send:async()=>{sent++;return response(member)}};
+  const first=mountCardVerification(f.root,options);
+  const second=mountCardVerification(f.root,options);
+  assert.equal(first,second);await first;assert.equal(sent,1);
+});
+test('failed verification keeps personal data absent and hides result fields',async()=>{
+  const f=fixture();
+  await mountCardVerification(f.root,{...f,send:async()=>({ok:false,status:429})});
+  const [,message,list]=f.root.children[0].children;
+  assert.match(message.textContent,/الحد المسموح/);assert.equal(list.hidden,true);
+  assert.equal(JSON.stringify(f.root.children).includes(token),false);
+});

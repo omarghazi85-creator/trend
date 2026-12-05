@@ -107,3 +107,16 @@ test('direct raw ingest refuses nonprivate and symbolic spool directories before
  assert.equal(stored.status,'stored');
  assert.equal((await readdir(target)).length,1);
 }));
+
+test('retry refuses a nonprivate existing batch even if its digest and bytes match',()=>withDirectory(async directory=>{
+ const input=batch('sd',[row('sd')]);
+ const r=await persistRawObservationBatch(directory,input);
+ const before=await readFile(r.file!);
+ await chmod(r.file!,0o644);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.deepEqual(await readFile(r.file!),before);
+ assert.equal((await lstat(r.file!)).mode&0o777,0o644);
+ assert.equal((await readdir(directory)).length,1);
+ await chmod(r.file!,0o600);
+ assert.equal((await persistRawObservationBatch(directory,input)).status,'unchanged');
+}));

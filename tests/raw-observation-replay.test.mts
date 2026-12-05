@@ -15,7 +15,7 @@ async function withDirectory(fn:(directory:string)=>Promise<void>){
 async function historical(directory:string,country:string,body:string|Buffer){
  const digest=createHash('sha256').update(body).digest('hex');
  const name=country+'-'+day+'-'+digest+'.json';
- await writeFile(join(directory,name),body);
+ await writeFile(join(directory,name),body,{mode:0o600});
  return name;
 }
 test('offline raw replay aggregates admitted observations in six countries without touching original files',()=>withDirectory(async directory=>{
@@ -87,4 +87,15 @@ test('direct raw replay refuses nonprivate and symbolic spool directories withou
  assert.equal(result.accepted,1);
  assert.equal(await readFile(join(target,name),'utf8'),body);
  assert.deepEqual(await readdir(target),[name]);
+}));
+
+test('replay rejects a nonprivate historical file before returning any snapshot',()=>withDirectory(async directory=>{
+ const body=JSON.stringify({country:'so',day,rows:[row('so')]});
+ const name=await historical(directory,'so',body);
+ const file=join(directory,name);
+ await chmod(file,0o640);
+ await assert.rejects(replayRawObservationBatch(directory,name),/invalid_raw_batch_permissions/);
+ assert.equal(await readFile(file,'utf8'),body);
+ await chmod(file,0o600);
+ assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
 }));

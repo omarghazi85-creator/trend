@@ -46,7 +46,8 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
  if(!handle)return false;
  try{
   const info=await handle.stat();
-  if(!info.isFile()||info.size!==expected.length)return false;
+  // Do not accept an existing batch whose mode allows other users access.
+  if(!info.isFile()||(info.mode&0o077)!==0||info.size!==expected.length)return false;
   const actual=Buffer.alloc(expected.length+1);
   let offset=0;
   while(offset<actual.length){

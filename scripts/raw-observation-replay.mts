@@ -18,7 +18,7 @@ async function main():Promise<void>{
 }
 try{await main();}catch(error){
  const message=error instanceof Error?error.message:'';
- const safe=['invalid_directory','invalid_raw_batch_path','invalid_country_or_day','invalid_raw_batch_size','raw_batch_digest_mismatch','invalid_raw_batch'];
+ const safe=['invalid_directory','invalid_raw_batch_path','invalid_country_or_day','invalid_raw_batch_size','invalid_raw_batch_permissions','raw_batch_digest_mismatch','invalid_raw_batch'];
  console.error(JSON.stringify({error:safe.includes(message)?message:'raw_replay_failed'}));
  process.exitCode=1;
 }

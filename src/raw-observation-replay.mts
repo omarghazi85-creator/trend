@@ -28,6 +28,7 @@ export async function replayRawObservationBatch(directory:string,filename:string
  try{
   const info=await handle.stat();
   if(!info.isFile()||info.size<1||info.size>MAX_STORED_BYTES)throw new Error('invalid_raw_batch_size');
+  if((info.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
   const bytes=Buffer.alloc(info.size+1);
   let offset=0;
   while(offset<bytes.length){

@@ -53,3 +53,14 @@ test('offline replay CLI never emits a partial snapshot for a tampered or malfor
  const invalid=run(directory,malformed);assert.equal(invalid.status,1);assert.equal(invalid.stdout,'');
  assert.equal(invalid.stderr.includes('sensitive'),false);
 }));
+
+test('offline replay CLI rejects exposed file permissions without leaking paths or observations',()=>withDirectory(async directory=>{
+ const name=await fixture(directory,JSON.stringify({country:'dj',day,rows:[row]}));
+ await chmod(join(directory,name),0o644);
+ const denied=run(directory,name);
+ assert.equal(denied.status,1);assert.equal(denied.stdout,'');
+ assert.deepEqual(JSON.parse(denied.stderr.trim().split('\\n').at(-1)!),{error:'invalid_raw_batch_permissions'});
+ assert.equal(denied.stderr.includes(directory),false);
+ await chmod(join(directory,name),0o600);
+ assert.equal(run(directory,name).status,0);
+}));

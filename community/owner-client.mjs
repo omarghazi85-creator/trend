@@ -1,0 +1,102 @@
+// Development-only owner dashboard transport. Explicit calls only; no DOM,
+// polling, storage, automatic retry, or enrollment email on construction.
+const ORIGIN='https://arabiatrend.com';
+const NS='/atn-community/v1/';
+const actions={enrollment_request:'enrollment-request',enrollment_confirm:'enrollment-confirm',membership_renew:'membership-renew'};
+const levels=new Set(['reader','participant','contributor','distinguished','honorary']);
+const statuses=new Set(['active','expiring','expired','suspended']);
+const nonce=value=>typeof value==='string'&&value.length>0&&value.length<=256&&!/[\x00-\x20\x7f]/.test(value);
+const country=value=>typeof value==='string'&&/^[A-Z]{2}$/.test(value);
+const validDate=value=>{
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ const date=new Date(value+'T00:00:00Z');
+ return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value;
+};
+function projectMember(m){
+ if(!m||typeof m!=='object'||!/^AT-\d{6,18}$/.test(m.number??'')||!country(m.country)||
+    !levels.has(m.level)||!statuses.has(m.status)||!validDate(m.joined_on)||!validDate(m.expires_on)||
+    m.joined_on>=m.expires_on||typeof m.verification_token!=='string'||!/^[a-f0-9]{64}$/.test(m.verification_token)||
+    !Number.isSafeInteger(m.revision)||m.revision<1||m.can_renew!==['expired','expiring'].includes(m.status)){
+   throw new Error('invalid_member_response');
+ }
+ const {number,country:region,level,status,joined_on,expires_on,verification_token,revision,can_renew}=m;
+ return Object.freeze({number,country:region,level,status,joined_on,expires_on,verification_token,revision,can_renew});
+}
+export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=globalThis.fetch}={}){
+ if(origin!==ORIGIN||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function'){
+   throw new TypeError('invalid_owner_client');
+ }
+ let member=null,nonces=null,busy=false;
+ const endpoint=path=>ORIGIN+(plainPermalinks?'/?rest_route='+NS+path:'/wp-json'+NS+path);
+ async function exclusive(fn){
+   if(busy)throw new Error('request_in_progress');
+   busy=true;
+   try{return await fn();}finally{busy=false;}
+ }
+ async function request(path,body){
+   const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
+      redirect:'error',referrerPolicy:'no-referrer',headers:{Accept:'application/json','X-WP-Nonce':restNonce}};
+   if(body!==undefined){
+     options.headers['Content-Type']='application/json';
+     options.body=JSON.stringify(body);
+   }
+   let response;
+   try{response=await send(endpoint(path),options);}catch{throw new Error('community_unavailable');}
+   if(!response.ok){
+     const code={400:'invalid_payload',403:'authentication_required',404:'membership_not_found',409:'refresh_required',429:'rate_limited'}[response.status];
+     throw new Error(code??'community_unavailable');
+   }
+   try{return await response.json();}catch{throw new Error('invalid_member_response');}
+ }
+ async function view(){
+   return exclusive(async()=>{
+     member=null;nonces=null;
+     const data=await request('membership');
+     if(!data||!data.nonces||!Object.keys(actions).every(key=>nonce(data.nonces[key])))throw new Error('invalid_member_response');
+     const next=data.member===null?null:projectMember(data.member);
+     nonces=Object.fromEntries(Object.keys(actions).map(key=>[key,data.nonces[key]]));
+     member=next;
+     return member;
+   });
+ }
+ async function mutate(action,payload,project){
+   return exclusive(async()=>{
+     const token=nonces?.[action];
+     if(!token)throw new Error('refresh_required');
+     // Consume the local action authorization before transmission. On an
+     // uncertain response a fresh explicit read is required; never retry.
+     delete nonces[action];
+     try{return project(await request(actions[action],{nonce:token,...payload}));}
+     catch(error){member=null;nonces=null;throw error;}
+   });
+ }
+ return Object.freeze({
+   view,
+   async requestProof(region){
+     if(!country(region))throw new TypeError('invalid_country');
+     if(member)throw new Error('already_member');
+     return mutate('enrollment_request',{country:region},data=>{
+       if(!data||!['verification_requested','already_member'].includes(data.status))throw new Error('invalid_member_response');
+       return data.status;
+     });
+   },
+   async confirm(region,proof){
+     if(!country(region)||typeof proof!=='string'||!/^\d{1,10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
+     if(member)throw new Error('already_member');
+     return mutate('enrollment_confirm',{country:region,proof},data=>member=projectMember(data));
+   },
+   async renew(){
+     if(!member?.can_renew)throw new Error('renewal_not_available');
+     const prior=member;
+     return mutate('membership_renew',{revision:prior.revision},data=>{
+       const next=projectMember(data);
+       if(next.number!==prior.number||next.verification_token!==prior.verification_token||
+          next.joined_on!==prior.joined_on||next.country!==prior.country||next.level!==prior.level||
+          next.revision!==prior.revision+1||next.expires_on<=prior.expires_on){
+         throw new Error('invalid_member_response');
+       }
+       return member=next;
+     });
+   }
+ });
+}

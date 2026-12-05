@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createOwnerClient} from '../community/owner-client.mjs';
+const origin='https://arabiatrend.com',restNonce='rest-nonce';
+const nonces={enrollment_request:'request-nonce',enrollment_confirm:'confirm-nonce',membership_renew:'renew-nonce'};
+const member={number:'AT-000123',country:'SD',level:'reader',status:'expiring',joined_on:'2025-12-10',expires_on:'2026-12-10',
+ verification_token:'a'.repeat(64),revision:1,can_renew:true};
+const proof='1796480000.'+'b'.repeat(32)+'.'+'c'.repeat(64);
+const ok=(value:any)=>({ok:true,status:200,json:async()=>value});
+function fixture(responses:any[],plainPermalinks=false){
+ const calls:any[]=[];
+ const client=createOwnerClient({origin,restNonce,plainPermalinks,send:async(url:any,options:any)=>{
+   calls.push({url,options});return responses.shift();
+ }});
+ return {client,calls};
+}
+test('owner client starts idle and performs explicit private enrollment using distinct action nonces',async()=>{
+ const {client,calls}=fixture([ok({member:null,nonces}),ok({status:'verification_requested'}),ok({...member,email:'private@example.com',user_id:9})]);
+ assert.equal(calls.length,0);
+ assert.equal(await client.view(),null);
+ assert.equal(await client.requestProof('SD'),'verification_requested');
+ assert.deepEqual(await client.confirm('SD',proof),member);
+ assert.equal(calls.length,3);
+ assert.equal(calls[0].url,origin+'/wp-json/atn-community/v1/membership');
+ assert.equal(calls[0].options.body,undefined);
+ assert.deepEqual(JSON.parse(calls[1].options.body),{nonce:nonces.enrollment_request,country:'SD'});
+ assert.deepEqual(JSON.parse(calls[2].options.body),{nonce:nonces.enrollment_confirm,country:'SD',proof});
+ for(const {url,options} of calls){
+   assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');
+   assert.equal(options.cache,'no-store');assert.equal(options.referrerPolicy,'no-referrer');
+   assert.equal(options.headers['X-WP-Nonce'],restNonce);
+   assert.ok(!url.includes(proof));assert.ok(!url.includes(restNonce));
+ }
+});
+test('plain permalink renewal derives the current revision and rejects duplicate extension',async()=>{
+ const renewed={...member,expires_on:'2027-12-10',status:'active',can_renew:false,revision:2};
+ const {client,calls}=fixture([ok({member,nonces}),ok(renewed)],true);
+ assert.deepEqual(await client.view(),member);assert.deepEqual(await client.renew(),renewed);
+ await assert.rejects(client.renew(),/renewal_not_available/);
+ assert.equal(calls.length,2);
+ assert.equal(calls[1].url,origin+'/?rest_route=/atn-community/v1/membership-renew');
+ assert.deepEqual(JSON.parse(calls[1].options.body),{nonce:nonces.membership_renew,revision:1});
+});
+test('rejects unsafe origins, malformed inputs and missing action authorization without any network call',async()=>{
+ const {client,calls}=fixture([]);
+ for(const unsafe of ['http://arabiatrend.com','https://other.example','https://arabiatrend.com/']){
+   assert.throws(()=>createOwnerClient({origin:unsafe,restNonce}));
+ }
+ await assert.rejects(client.requestProof('sd'),/invalid_country/);
+ await assert.rejects(client.confirm('SD','bad'),/invalid_proof/);
+ await assert.rejects(client.requestProof('SD'),/refresh_required/);
+ await assert.rejects(client.renew(),/renewal_not_available/);
+ assert.equal(calls.length,0);
+});
+test('a pending mutation blocks concurrent requests and an uncertain response requires explicit refresh',async()=>{
+ let resolve:any;
+ let calls=0;
+ const client=createOwnerClient({origin,restNonce,send:async()=>{
+   calls++;if(calls===1)return ok({member,nonces});
+   return new Promise(r=>{resolve=r;});
+ }});
+ await client.view();
+ const pending=client.renew();
+ await assert.rejects(client.renew(),/request_in_progress/);
+ await assert.rejects(client.view(),/request_in_progress/);
+ resolve({ok:false,status:409});
+ await assert.rejects(pending,/refresh_required/);
+ await assert.rejects(client.renew(),/renewal_not_available/);
+ assert.equal(calls,2);
+});
+test('malformed member or changed permanent identity fails closed and does not retry',async()=>{
+ const a=fixture([ok({member:{...member,expires_on:'2026-02-30'},nonces})]);
+ await assert.rejects(a.client.view(),/invalid_member_response/);
+ const b=fixture([ok({member,nonces}),ok({...member,number:'AT-000999',expires_on:'2027-12-10',revision:2,status:'active',can_renew:false})]);
+ await b.client.view();await assert.rejects(b.client.renew(),/invalid_member_response/);
+ await assert.rejects(b.client.renew(),/renewal_not_available/);
+ assert.equal(b.calls.length,2);
+});

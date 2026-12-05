@@ -53,6 +53,9 @@ export function mountOwnerDashboard(root, {client} = {}) {
     registration.hidden=phase!=='enroll'; details.hidden=phase!=='member'; renew.hidden=phase!=='member'||!canRenew;
     country.disabled=busy||proofRequested; request.disabled=busy||proofRequested;
     proof.disabled=busy; confirm.disabled=busy; renew.disabled=busy||!canRenew;
+    // Hiding the registration panel is not sufficient: clear any pasted
+    // proof when the flow exits or fails so it cannot remain in the DOM.
+    if(phase!=='enroll')proof.value='';
     if(phase!=='member')for(const value of Object.values(values)) value.textContent='';
   }
   function show(member){

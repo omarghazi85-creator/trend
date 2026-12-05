@@ -56,3 +56,16 @@ test('plain permalink is supported and rate limit is distinct from missing membe
   assert.equal(limited.level,'');
   assert.equal(missing.level,'');
 });
+
+
+test('public verification rejects a caller-supplied foreign origin even with a valid relative endpoint',async()=>{
+  let sent=0;
+  const send=async()=>{sent++;return ok({level:'reader',status:'active',expires_on:'2027-12-05'})};
+  for(const wrong of ['https://example.net','https://arabiatrend.com.evil.example','https://www.arabiatrend.com','http://arabiatrend.com','https://arabiatrend.com:8443']){
+    const result=await verifyCard(token,endpoint,wrong,send);
+    assert.equal(result.level,'');assert.equal(result.status,'');
+  }
+  assert.equal(sent,0);
+  assert.equal((await verifyCard(token,endpoint,origin,send)).level,'قارئ');
+  assert.equal(sent,1);
+});

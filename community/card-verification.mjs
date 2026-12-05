@@ -2,7 +2,8 @@
  // No automatic startup, external dependencies, storage, analytics or polling.
 const levels = Object.freeze({reader:'قارئ',participant:'مشارك',contributor:'مساهم',distinguished:'مساهم متميز',honorary:'شرفي'});
 const statuses = Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
-const validToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const SITE_ORIGIN = 'https://arabiatrend.com';
+const validToken = value => typeof value === 'string' && value.length === 64 && /^[a-f0-9]{64}$/.test(value);
 const message = text => ({message:text,level:'',status:'',expires_on:''});
 
 export function consumeCardFragment(location, history) {
@@ -18,6 +19,8 @@ export function consumeCardFragment(location, history) {
 
 export async function verifyCard(token, endpoint, origin, send = globalThis.fetch) {
   if (!validToken(token)) return message('رمز التحقق غير صالح');
+  // A configuration error must never turn the caller's origin into a token destination.
+  if (origin !== SITE_ORIGIN) return message('خدمة التحقق غير متاحة');
   let url;
   try {
     url = new URL(endpoint, origin);

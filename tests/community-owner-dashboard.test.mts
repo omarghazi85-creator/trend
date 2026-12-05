@@ -60,3 +60,14 @@ test('already-existing membership requires a fresh lookup before any further enr
  assert.equal(f.registration.hidden,true);f.code.value=proof;await f.confirm.click();
  assert.equal(f.calls.length,2);
 });
+
+
+test('leaving enrollment clears a pasted proof on existing membership or failed request',async()=>{
+ for(const response of [ok({status:'already_member'}),{ok:false,status:429}]){
+  const f=fixture([ok({member:null,nonces}),response]);
+  await f.refresh.click();f.country.value='SD';f.code.value=proof;
+  await f.request.click();
+  assert.equal(f.registration.hidden,true);assert.equal(f.code.value,'');
+  assert.equal(f.calls.length,2);
+ }
+});

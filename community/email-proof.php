@@ -24,7 +24,7 @@ final class ATN_Community_Email_Proof {
     private function identity(int $userId, string $email, string $country): array {
         $email = trim($email);
         if ($userId < 1 || strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)
-            || !preg_match('/^[A-Z]{2}$/D', $country)) {
+            || !ATN_Community_Membership::validCountry($country)) {
             throw new InvalidArgumentException('invalid_proof_identity');
         }
         // Preserve local-part case; normalize only the case-insensitive domain.

@@ -55,3 +55,8 @@ test('invalid dates, missing country, and unknown administrative levels fail clo
  try{$fn();$errors[]='unexpected';}catch(InvalidArgumentException $e){$errors[]=$e->getMessage();}
  } echo json_encode($errors);`),['invalid_date','invalid_membership_identity','invalid_level']);
 });
+
+test('assigned country codes include all six priority markets and Palestine; placeholders cannot issue cards',()=>{
+ const x=run("$valid=[];foreach(['SA','EG','SD','SO','DJ','KM','PS','GB'] as $c){$valid[]=ATN_Community_Membership::issue('AT-000001',$c,'2026-12-04')['country'];}$invalid=[];foreach(['ZZ','AA','UK','XX','sa',''] as $c){try{ATN_Community_Membership::issue('AT-000001',$c,'2026-12-04');$invalid[]='unexpected';}catch(InvalidArgumentException $e){$invalid[]=$e->getMessage();}}echo json_encode([$valid,$invalid]);");
+ assert.deepEqual(x,[['SA','EG','SD','SO','DJ','KM','PS','GB'],Array(6).fill('invalid_membership_identity')]);
+});

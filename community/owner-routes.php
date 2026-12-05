@@ -68,7 +68,7 @@ final class ATN_Community_Owner_Routes {
             throw new InvalidArgumentException('invalid_payload');
         }
         if (isset($data['country']) || in_array('country', $keys, true)) {
-            if (!is_string($data['country']) || !preg_match('/^[A-Z]{2}$/D', $data['country'])) {
+            if (!is_string($data['country']) || !ATN_Community_Membership::validCountry($data['country'])) {
                 throw new InvalidArgumentException('invalid_payload');
             }
         }

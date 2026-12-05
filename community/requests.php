@@ -68,7 +68,7 @@ final class ATN_Community_Requests {
     // Never return the proof to the browser or include it in logs/analytics.
     public function requestProof(string $method, string $nonce, string $country): array {
         $actor = $this->mutation($method, 'enrollment_request', $nonce);
-        if (!preg_match('/^[A-Z]{2}$/D', $country)) {
+        if (!ATN_Community_Membership::validCountry($country)) {
             throw new InvalidArgumentException('invalid_country');
         }
         if ($this->store->findForOwner($actor['id']) !== null) {

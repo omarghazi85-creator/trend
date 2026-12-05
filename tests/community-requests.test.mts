@@ -59,3 +59,12 @@ test('owner view and renewal use session identity, Riyadh date and revision; sta
  assert.equal(other,null);assert.equal(a.status,'expiring');assert.equal(a.can_renew,true);assert.equal(b.expires_on,'2028-12-04');
  assert.equal(b.number,a.number);assert.equal(b.verification_token,a.verification_token);assert.equal(repeat,'stale_revision');assert.deepEqual(b,c);assert.equal(writes,2);
 });
+
+test('unassigned country codes never reach member storage or mail delivery',()=>{
+ const x=run("$errors=[];foreach(['ZZ','AA','UK','XX','sa',''] as $c){$errors[]=failure(fn()=>$r->requestProof('POST','enrollment_request-nonce',$c));}echo json_encode([$errors,$sent,$db->reads,$db->writes]);");
+ assert.deepEqual(x,[Array(6).fill('invalid_country'),[],0,0]);
+});
+test('email proof refuses unassigned country codes even when called independently',()=>{
+ const x=run("$bad=failure(fn()=>$proof->create(7,'member@example.com','ZZ',$now));$p=$proof->create(7,'member@example.com','KM',$now);echo json_encode([$bad,$proof->valid($p,7,'member@example.com','ZZ',$now),$proof->valid($p,7,'member@example.com','KM',$now)]);");
+ assert.deepEqual(x,['invalid_proof_identity',false,true]);
+});

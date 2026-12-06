@@ -151,7 +151,7 @@ test('raw spool acknowledges only after directory sync and safely retries a fail
  const input=batch('km',[row('km')]);
  await assert.rejects(persistRawObservationBatch(directory,input),/injected_directory_sync_failure/);
  const names=await readdir(directory);
- assert.equal(names.length,1);assert.match(names[0],/^km-2026-12-04-[a-f0-9]{64}\\.json$/);
+ assert.equal(names.length,1);assert.match(names[0],/^km-2026-12-04-[a-f0-9]{64}\.json$/);
  const before=await readFile(join(directory,names[0]));
  const retry=await persistRawObservationBatch(directory,input);
  assert.equal(retry.status,'unchanged');

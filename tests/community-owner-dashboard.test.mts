@@ -7,20 +7,23 @@ const token='a'.repeat(64), proof='1796480000.'+'b'.repeat(32)+'.'+'c'.repeat(64
 const member={number:'AT-000123',country:'SD',level:'reader',status:'expiring',joined_on:'2025-12-10',expires_on:'2026-12-10',verification_token:token,revision:1,can_renew:true};
 const nonces={enrollment_request:'request-nonce',enrollment_confirm:'confirm-nonce',membership_renew:'renew-nonce'};
 const ok=data=>({ok:true,status:200,json:async()=>data});
-function fixture(responses){
+function fixture(responses,card=null){
  const doc={createElement(tag){
    return {tag,textContent:'',children:[],attrs:{},handlers:{},hidden:false,disabled:false,value:'',
-     setAttribute(k,v){this.attrs[k]=v},append(...nodes){this.children.push(...nodes)},
+     setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},append(...nodes){this.children.push(...nodes)},
+     getContext(){return {fillStyle:'',font:'',direction:'',textAlign:'',fillRect(){},drawImage(){},measureText(s){return {width:s.length*10}},fillText(){},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}}},
+     toBlob(cb){cb(new Blob(['synthetic image'],{type:'image/png'}))},
      addEventListener(k,fn){this.handlers[k]=fn},click(){return this.handlers.click?.()}};
  }};
  const root={ownerDocument:doc,children:[],replaceChildren(...nodes){this.children=nodes}};
  const calls=[];
  const client=createOwnerClient({origin,restNonce:'rest-nonce',send:async(url,options)=>{calls.push({url,options});return responses.shift();}});
- const section=mountOwnerDashboard(root,{client});
+ const section=mountOwnerDashboard(root,{client,card});
  const [,,message,refresh,registration,details,renew]=section.children;
  const [countryLabel,request,proofLabel,confirm]=registration.children;
  const country=countryLabel.children[0],code=proofLabel.children[0];
- return {root,section,client,calls,message,refresh,registration,details,renew,country,request,code,confirm};
+ const panel=section.children[8];
+ return {root,section,client,calls,message,refresh,registration,details,renew,country,request,code,confirm,panel};
 }
 test('owner view starts idle, registers through explicit actions and clears the proof without rendering private data',async()=>{
  const f=fixture([ok({member:null,nonces}),ok({status:'verification_requested'}),ok({...member,email:'private@example.com'})]);
@@ -84,4 +87,27 @@ test('expired email proof clears the input and directs the member to request a f
  await f.refresh.click();f.country.value='SD';f.code.value=proof;await f.confirm.click();
  assert.equal(f.code.value,'');assert.equal(f.registration.hidden,true);
  assert.match(f.message.textContent,/اطلب رمزًا جديدًا/);assert.equal(f.calls.length,2);
+});
+
+const testCard={name_ar:'محمد أحمد',name_en:'Mohammed Ahmed',brand:{accent:'#123d3a',logo:{currentSrc:origin+'/test-logo.png',naturalWidth:600,naturalHeight:200,complete:true}}};
+test('card controls require approved inputs and explicit owner actions; download is local and invalidated on renewal',async()=>{
+ const without=fixture([ok({member,nonces})]);await without.refresh.click();assert.equal(without.panel,undefined);
+ const renewed={...member,revision:2,expires_on:'2027-12-10',status:'active',can_renew:false};
+ const f=fixture([ok({member,nonces}),ok(renewed)],testCard);
+ const [png,pdf,link]=f.panel.children;
+ assert.equal(f.panel.hidden,true);await png.click();assert.equal(f.calls.length,0);
+ await f.refresh.click();assert.equal(f.panel.hidden,false);assert.equal(link.hidden,true);
+ await png.click();const first=link.attrs.href;assert.match(first,/^blob:/);assert.equal(link.attrs.download,'arabiatrend-membership.png');
+ assert.equal((await (await fetch(first)).blob()).type,'image/png');
+ await pdf.click();const second=link.attrs.href;assert.notEqual(second,first);
+ await assert.rejects(fetch(first));assert.equal((await (await fetch(second)).blob()).type,'application/pdf');
+ assert.equal(f.calls.length,1);
+ await f.renew.click();assert.equal(link.hidden,true);assert.equal(link.attrs.href,undefined);await assert.rejects(fetch(second));
+ assert.equal(f.calls.length,2);assert.ok(f.details.children.some(n=>n.textContent==='2027-12-10'));
+});
+test('failed card creation neither exposes a partial download nor discards the current owner view',async()=>{
+ const f=fixture([ok({member,nonces})],{...testCard,brand:{...testCard.brand,logo:{...testCard.brand.logo,currentSrc:'https://elsewhere.example/logo.png'}}});
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ assert.equal(link.hidden,true);assert.equal(link.attrs.href,undefined);assert.equal(f.details.hidden,false);
+ assert.match(f.message.textContent,/تعذر إعداد البطاقة/);assert.equal(f.calls.length,1);
 });

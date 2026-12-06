@@ -4,6 +4,7 @@ const mounted = new WeakMap();
 const levels = Object.freeze({reader:'قارئ',participant:'مشارك',contributor:'مساهم',distinguished:'مساهم متميز',honorary:'شرفي'});
 const statuses = Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
 import {countryCodes,validCountry} from './countries.mjs';
+import {buildMembershipCard} from './card-layout.mjs';
 const errors = Object.freeze({
   authentication_required:'سجّل الدخول مجددًا ثم أعد الاستعلام.',
   rate_limited:'بلغت الحد المسموح للطلبات. حاول لاحقًا.',
@@ -12,7 +13,7 @@ const errors = Object.freeze({
   refresh_required:'أعد الاستعلام عن العضوية قبل المتابعة.',
   renewal_not_available:'التجديد غير متاح حاليًا. أعد الاستعلام.'
 });
-export function mountOwnerDashboard(root, {client} = {}) {
+export function mountOwnerDashboard(root, {client,card=null} = {}) {
   if (mounted.has(root)) return mounted.get(root);
   if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
     throw new TypeError('invalid_owner_dashboard');
@@ -46,6 +47,19 @@ export function mountOwnerDashboard(root, {client} = {}) {
   const renew=button('تجديد العضوية');
   const notice=node('p','العضوية لا تمثل اعتمادًا صحفيًا رسميًا');
   section.append(heading,slogan,message,refresh,registration,details,renew,notice);
+  // The approved, authenticated page supplies names and already loaded official
+  // brand assets. No name is inferred from an email, ID, or membership number.
+  // Until those inputs exist the card controls remain absent.
+  const cardReady=typeof card?.name_ar==='string'&&card.name_ar.trim()!==''&&card.brand?.logo&&card.brand?.accent;
+  const cardPanel=node('div'), png=button('إعداد بطاقة PNG'), pdf=button('إعداد بطاقة PDF');
+  const download=node('a','تنزيل البطاقة'); download.hidden=true;
+  download.setAttribute('referrerpolicy','no-referrer');
+  if(cardReady){cardPanel.append(png,pdf,download);section.append(cardPanel);}
+  let currentMember=null,cardUrl=null;
+  function clearCard(){
+    if(cardUrl!==null)URL.revokeObjectURL(cardUrl);
+    cardUrl=null;download.hidden=true;download.removeAttribute('href');download.removeAttribute('download');
+  }
   let phase='idle', busy=false, canRenew=false, proofRequested=false;
   function update(){
     refresh.disabled=busy;
@@ -55,7 +69,11 @@ export function mountOwnerDashboard(root, {client} = {}) {
     // Hiding the registration panel is not sufficient: clear any pasted
     // proof when the flow exits or fails so it cannot remain in the DOM.
     if(phase!=='enroll')proof.value='';
-    if(phase!=='member')for(const value of Object.values(values)) value.textContent='';
+    if(phase!=='member'){
+      for(const value of Object.values(values)) value.textContent='';
+      currentMember=null;clearCard();
+    }
+    cardPanel.hidden=phase!=='member';png.disabled=pdf.disabled=busy||!currentMember;
   }
   function show(member){
     if(member===null){phase='enroll';canRenew=false;message.textContent='لا توجد عضوية. اختر الدولة وأكّد بريدك.';return;}
@@ -63,6 +81,7 @@ export function mountOwnerDashboard(root, {client} = {}) {
     if(!validCountry(region)||!Object.hasOwn(levels,level)||!Object.hasOwn(statuses,status))throw new Error('invalid_member_response');
     const fields={number,country:names.of(region),level:levels[level],status:statuses[status],joined_on,expires_on};
     for(const [key,value] of Object.entries(fields))values[key].textContent=value;
+    clearCard();currentMember=cardReady?member:null;
     phase='member';canRenew=can_renew===true;message.textContent='تم استرجاع بيانات العضوية.';
   }
   async function run(action){
@@ -102,5 +121,26 @@ export function mountOwnerDashboard(root, {client} = {}) {
     if(phase!=='member'||!canRenew||busy)return;
     return run(async()=>{phase='idle';canRenew=false;update();show(await client.renew());});
   });
+  function prepareCard(format){
+    if(!cardReady||phase!=='member'||!currentMember||busy)return;
+    return run(async()=>{
+      clearCard();
+      const canvas=doc.createElement('canvas');
+      try{
+        // The current membership (including QR and dates) takes precedence;
+        // the authenticated page can supply names only, never status or ID.
+        const payload={...currentMember,name_ar:card.name_ar,name_en:card.name_en};
+        const blob=await buildMembershipCard(canvas,payload,card.brand,format);
+        cardUrl=URL.createObjectURL(blob);
+        download.setAttribute('href',cardUrl);
+        download.setAttribute('download','arabiatrend-membership.'+format);
+        download.hidden=false;message.textContent='البطاقة جاهزة للتنزيل.';
+      }catch{
+        clearCard();message.textContent='تعذر إعداد البطاقة. تحقق من بيانات الاسم والشعار ثم حاول مجددًا.';
+      }finally{canvas.width=0;canvas.height=0;}
+    });
+  }
+  png.addEventListener('click',()=>prepareCard('png'));
+  pdf.addEventListener('click',()=>prepareCard('pdf'));
   update();root.replaceChildren(section);mounted.set(root,section);return section;
 }

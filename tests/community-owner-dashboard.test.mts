@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountOwnerDashboard} from '../community/owner-dashboard.mjs';
+import {mountOwnerDashboard,unmountOwnerDashboard} from '../community/owner-dashboard.mjs';
 import {createOwnerClient} from '../community/owner-client.mjs';
 const origin='https://arabiatrend.com';
 const token='a'.repeat(64), proof='1796480000.'+'b'.repeat(32)+'.'+'c'.repeat(64);
@@ -110,4 +110,28 @@ test('failed card creation neither exposes a partial download nor discards the c
  await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
  assert.equal(link.hidden,true);assert.equal(link.attrs.href,undefined);assert.equal(f.details.hidden,false);
  assert.match(f.message.textContent,/تعذر إعداد البطاقة/);assert.equal(f.calls.length,1);
+});
+
+
+test('changing the authenticated owner context revokes the old card and clears detached member data',async()=>{
+ const f=fixture([ok({member,nonces})],testCard);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();const url=link.attrs.href;
+ assert.match(url,/^blob:/);
+ const next=fixture([]);
+ const replacement=mountOwnerDashboard(f.root,{client:next.client});
+ assert.notEqual(replacement,f.section);assert.equal(f.root.children[0],replacement);
+ assert.equal(link.attrs.href,undefined);await assert.rejects(fetch(url));
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ await f.refresh.click();assert.equal(f.calls.length,1);
+ unmountOwnerDashboard(f.root);assert.equal(f.root.children.length,0);
+});
+test('unmount clears enrollment proof and ignores an outstanding membership response',async()=>{
+ const f=fixture([ok({member:null,nonces})]);await f.refresh.click();f.code.value=proof;
+ unmountOwnerDashboard(f.root);assert.equal(f.code.value,'');assert.equal(f.root.children.length,0);
+ let finish;const delayed={ok:true,status:200,json:()=>new Promise(resolve=>{finish=resolve;})};
+ const g=fixture([delayed]);const pending=g.refresh.click();
+ while(!finish)await Promise.resolve();
+ unmountOwnerDashboard(g.root);finish({member,nonces});await pending;
+ assert.equal(g.root.children.length,0);assert.equal(g.details.hidden,true);
+ assert.ok(g.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
 });

@@ -14,10 +14,12 @@ const errors = Object.freeze({
   renewal_not_available:'التجديد غير متاح حاليًا. أعد الاستعلام.'
 });
 export function mountOwnerDashboard(root, {client,card=null} = {}) {
-  if (mounted.has(root)) return mounted.get(root);
+  const previous=mounted.get(root);
+  if(previous&&previous.client===client&&previous.card===card)return previous.section;
   if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
     throw new TypeError('invalid_owner_dashboard');
   }
+  if(previous)previous.dispose();
   const doc = root.ownerDocument;
   const node = (tag, text='') => { const n=doc.createElement(tag); n.textContent=text; return n; };
   const button = text => {const b=node('button',text); b.setAttribute('type','button'); return b;};
@@ -55,7 +57,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
   const download=node('a','تنزيل البطاقة'); download.hidden=true;
   download.setAttribute('referrerpolicy','no-referrer');
   if(cardReady){cardPanel.append(png,pdf,download);section.append(cardPanel);}
-  let currentMember=null,cardUrl=null;
+  let currentMember=null,cardUrl=null,disposed=false;
   function clearCard(){
     if(cardUrl!==null)URL.revokeObjectURL(cardUrl);
     cardUrl=null;download.hidden=true;download.removeAttribute('href');download.removeAttribute('download');
@@ -76,6 +78,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     cardPanel.hidden=phase!=='member';png.disabled=pdf.disabled=busy||!currentMember;
   }
   function show(member){
+    if(disposed)return;
     if(member===null){phase='enroll';canRenew=false;message.textContent='لا توجد عضوية. اختر الدولة وأكّد بريدك.';return;}
     const {number,country:region,level,status,joined_on,expires_on,can_renew}=member;
     if(!validCountry(region)||!Object.hasOwn(levels,level)||!Object.hasOwn(statuses,status))throw new Error('invalid_member_response');
@@ -85,13 +88,14 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     phase='member';canRenew=can_renew===true;message.textContent='تم استرجاع بيانات العضوية.';
   }
   async function run(action){
-    if(busy)return;
+    if(busy||disposed)return;
     busy=true;update();
     try{await action();}
     catch(error){
+      if(disposed)return;
       phase='idle';canRenew=false;proofRequested=false;
       message.textContent=Object.hasOwn(errors,error?.message)?errors[error.message]:'تعذر إكمال الطلب. أعد الاستعلام دون تكرار العملية.';
-    }finally{busy=false;update();}
+    }finally{busy=false;if(!disposed)update();}
   }
   refresh.addEventListener('click',()=>run(async()=>{
     phase='idle';canRenew=false;proofRequested=false;proof.value='';update();
@@ -103,6 +107,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     if(!validCountry(region)){message.textContent='اختر الدولة أولًا.';return;}
     return run(async()=>{
       const status=await client.requestProof(region);
+      if(disposed)return;
       if(status==='already_member'){phase='idle';message.textContent='توجد عضوية بالفعل. أعد الاستعلام.';return;}
       if(status!=='verification_requested')throw new Error('invalid_member_response');
       proofRequested=true;message.textContent='تم طلب الرمز. أدخله من بريدك لتأكيد العضوية.';
@@ -131,16 +136,29 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
         // the authenticated page can supply names only, never status or ID.
         const payload={...currentMember,name_ar:card.name_ar,name_en:card.name_en};
         const blob=await buildMembershipCard(canvas,payload,card.brand,format);
+        if(disposed)return;
         cardUrl=URL.createObjectURL(blob);
         download.setAttribute('href',cardUrl);
         download.setAttribute('download','arabiatrend-membership.'+format);
         download.hidden=false;message.textContent='البطاقة جاهزة للتنزيل.';
       }catch{
+        if(disposed)return;
         clearCard();message.textContent='تعذر إعداد البطاقة. تحقق من بيانات الاسم والشعار ثم حاول مجددًا.';
       }finally{canvas.width=0;canvas.height=0;}
     });
   }
   png.addEventListener('click',()=>prepareCard('png'));
   pdf.addEventListener('click',()=>prepareCard('pdf'));
-  update();root.replaceChildren(section);mounted.set(root,section);return section;
+  function dispose(){
+    if(disposed)return;
+    disposed=true;phase='idle';canRenew=false;proofRequested=false;
+    proof.value='';country.value='';message.textContent='';update();
+    // Revokes local card URLs and clears all visible member fields via update.
+    if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}
+  }
+  update();root.replaceChildren(section);mounted.set(root,{section,client,card,dispose});return section;
 }
+
+// Called by the authenticated host when leaving the owner page or signing out.
+// A changed client/brand context also disposes the previous mount automatically.
+export function unmountOwnerDashboard(root){mounted.get(root)?.dispose();}

@@ -54,7 +54,7 @@ final class ATN_Community_Schema_Readiness {
     public function inspect(): array {
         $tables = $this->metadata("SELECT TABLE_NAME AS table_name, ENGINE AS engine, TABLE_TYPE AS table_type
             FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
-        $columns = $this->metadata("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name
+        $columns = $this->metadata("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, EXTRA AS extra
             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
         $indexes = $this->metadata("SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name,
             NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS seq_in_index, COLUMN_NAME AS column_name, SUB_PART AS sub_part
@@ -71,10 +71,25 @@ final class ATN_Community_Schema_Readiness {
             }
             $found = [];
             foreach ($columns as $row) {
-                if (($row['table_name'] ?? null) === $name) { $found[] = $row['column_name'] ?? null; }
+                if (($row['table_name'] ?? null) === $name && is_string($row['column_name'] ?? null)) {
+                    $found[$row['column_name']][] = $row;
+                }
             }
             foreach ($contract['columns'] as $column) {
-                if (!in_array($column, $found, true)) { $issues[] = 'missing_column:' . $column; }
+                $matches = $found[$column] ?? [];
+                if (count($matches) !== 1) {
+                    $issues[] = 'missing_or_ambiguous_column:' . $column;
+                    continue;
+                }
+                // All current adapter schemas require NOT NULL, including unique
+                // keys (SQL permits multiple NULLs in a UNIQUE index).
+                if (($matches[0]['is_nullable'] ?? null) !== 'NO') {
+                    $issues[] = 'nullable_or_unknown_column:' . $column;
+                }
+                // Membership numbers and audit IDs rely on database allocation.
+                if ($column === 'id' && strtolower((string) ($matches[0]['extra'] ?? '')) !== 'auto_increment') {
+                    $issues[] = 'missing_auto_increment:' . $column;
+                }
             }
             foreach ($contract['unique'] as $index => $expected) {
                 $parts = [];

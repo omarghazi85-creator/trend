@@ -24,7 +24,7 @@ $contract=[
 foreach($contract as $key=>[$columns,$indexes]){
  $name='wp_atn_community_'.$key;
  $db->tables[]=['table_name'=>$name,'engine'=>'InnoDB','table_type'=>'BASE TABLE'];
- foreach($columns as $column)$db->columns[]=['table_name'=>$name,'column_name'=>$column];
+ foreach($columns as $column)$db->columns[]=['table_name'=>$name,'column_name'=>$column,'is_nullable'=>'NO','extra'=>$column==='id'?'auto_increment':''];
  foreach($indexes as $index=>$parts)foreach($parts as $i=>$part)$db->indexes[]=['table_name'=>$name,'index_name'=>$index,'seq_in_index'=>(string)($i+1),'non_unique'=>'0','column_name'=>$part,'sub_part'=>null];
 }
 $check=new ATN_Community_Schema_Readiness($db);
@@ -47,11 +47,25 @@ test('community schema readiness is explicit and inspects only three scoped cata
 test('community schema readiness blocks missing columns, nontransactional tables and unsafe indexes',()=>{
  const result=run("$db->tables[0]['engine']='MyISAM';$db->tables[2]['table_type']='VIEW';$db->columns=array_values(array_filter($db->columns,fn($r)=>$r['column_name']!=='verification_token'));foreach($db->indexes as &$r){if($r['index_name']==='owner_user')$r['non_unique']='1';if($r['index_name']==='verification_token')$r['sub_part']='8';if($r['table_name']==='wp_atn_community_quota')$r['seq_in_index']='1';}unset($r);echo json_encode($check->inspect());");
  assert.equal(result.ready,false);
- assert.deepEqual(result.issues.members,['non_transactional_engine','missing_column:verification_token','invalid_unique_index:owner_user','invalid_unique_index:verification_token']);
+ assert.deepEqual(result.issues.members,['non_transactional_engine','missing_or_ambiguous_column:verification_token','invalid_unique_index:owner_user','invalid_unique_index:verification_token']);
  assert.deepEqual(result.issues.quota,['invalid_unique_index:PRIMARY']);
  assert.deepEqual(result.issues.audit,['missing_base_table']);
 });
 test('community schema readiness fails closed on catalog errors and invalid table prefixes',()=>{
  const result=run("$db->fail=true;$a=failure(fn()=>$check->inspect());$db->prefix='bad-prefix';$b=failure(fn()=>new ATN_Community_Schema_Readiness($db));echo json_encode([$a,$b]);");
  assert.deepEqual(result,['community_schema_check_failed','invalid_table_name']);
+});
+
+test('schema readiness rejects nullable unique keys and missing database allocation',()=>{
+ const result=run("$db->columns[0]['extra']='';foreach($db->columns as &$r){if($r['column_name']==='user_id'||$r['column_name']==='member_id')$r['is_nullable']='YES';if($r['column_name']==='hits')unset($r['is_nullable']);}unset($r);echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues.members,['missing_auto_increment:id','nullable_or_unknown_column:user_id']);
+ assert.deepEqual(result.issues.quota,['nullable_or_unknown_column:hits']);
+ assert.deepEqual(result.issues.audit,['nullable_or_unknown_column:member_id']);
+});
+test('schema readiness rejects ambiguous metadata and checks audit auto allocation',()=>{
+ const result=run("$db->columns[]=$db->columns[1];foreach($db->columns as &$r){if($r['table_name']==='wp_atn_community_audit'&&$r['column_name']==='id')$r['extra']='';}unset($r);echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues.members,['missing_or_ambiguous_column:user_id']);
+ assert.deepEqual(result.issues.audit,['missing_auto_increment:id']);
 });

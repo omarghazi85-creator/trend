@@ -30,6 +30,16 @@ jobs:
           php -l atn-lightview.php
           php -l includes/atn-section.php
 
+      - name: Syntax check all development community modules
+        run: |
+          set -euo pipefail
+          for file in community/*.php; do
+            php -l "$file"
+          done
+          for file in community/*.mjs; do
+            node --check "$file"
+          done
+
       - name: Verify WordPress plugin archive matches source
         run: |
           python3 - <<'PY'

@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAdminClient} from '../community/admin-client.mjs';
+const m={number:'AT-000001',country:'SA',level:'reader',status:'active',joined_on:'2026-12-06',expires_on:'2027-12-06',suspended:false,revision:1,email:'private@example.invalid',verification_token:'private'};
+const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+function fixture(responses:any[],plainPermalinks=false){
+ const calls:any[]=[];
+ const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',plainPermalinks,send:async(url:any,options:any)=>{
+   calls.push({url,options});const r=responses.shift();if(r===undefined)throw new Error('unexpected');
+   return {ok:(r.status??200)===200,status:r.status??200,json:async()=>r.data};
+ }});
+ return {client,calls};
+}
+const listing={data:{items:[m],next:null,decision_nonce:'decision'}};
+test('administrator transport requires trusted same origin and explicit requests; projects no private fields',async()=>{
+ assert.throws(()=>createAdminClient({siteOrigin:'https://evil.example',restNonce:'rest'}));
+ const {client,calls}=fixture([listing,{data:{member:m}}]);
+ assert.equal(calls.length,0);
+ const p=await client.list();assert.equal(p.items.length,1);assert.equal('email' in p.items[0],false);
+ assert.equal('verification_token' in p.items[0],false);
+ const selected=await client.find(m.number);assert.equal(selected.number,m.number);
+ assert.equal(calls[0].url,'https://arabiatrend.com/wp-json/atn-community/v1/admin/members?limit=20');
+ assert.equal(calls[0].options.credentials,'same-origin');assert.equal(calls[0].options.cache,'no-store');
+ assert.equal(calls[0].options.redirect,'error');assert.equal(calls[0].options.headers['X-WP-Nonce'],'rest');
+});
+test('decisions require a list nonce and exact lookup, use selected revision once, and do not retry',async()=>{
+ const {client,calls}=fixture([listing,{data:{member:m}},{data:{number:m.number,level:'participant',suspended:false,revision:2,changed:true}}]);
+ await assert.rejects(client.decide('level','participant'),/refresh_required/);assert.equal(calls.length,0);
+ await client.list();await client.find(m.number);
+ const result=await client.decide('level','participant');assert.equal(result.revision,2);
+ assert.equal(calls[2].options.method,'POST');
+ assert.deepEqual(JSON.parse(calls[2].options.body),{nonce:'decision',number:m.number,revision:1,action:'level',level:'participant'});
+ assert.ok(!calls[2].url.includes('decision_nonce'));
+ await assert.rejects(client.decide('suspend'),/refresh_required/);assert.equal(calls.length,3);
+});
+test('stale administrator decision clears authorization without retry or leaking response',async()=>{
+ const {client,calls}=fixture([listing,{data:{member:m}},{status:409,data:{error:'private details'}}]);
+ await client.list();await client.find(m.number);
+ await assert.rejects(client.decide('suspend'),/refresh_required/);
+ await assert.rejects(client.decide('suspend'),/refresh_required/);assert.equal(calls.length,3);
+});
+test('bounded cursor pages reject wrong member, malformed cursor and unapproved request inputs',async()=>{
+ const {client,calls}=fixture([{data:{items:[m],next:'AT-000002',decision_nonce:'d'}},{data:{member:{...m,number:'AT-000002'}}}]);
+ await assert.rejects(client.list(null,1),/invalid_admin_response/);
+ await assert.rejects(client.find(m.number),/invalid_admin_response/);
+ await assert.rejects(client.list(null,21),/invalid_page_size/);
+ await assert.rejects(client.find('AT-0000001'),/invalid_membership_number/);
+ await assert.rejects(client.find('AT-000000'),/invalid_membership_number/);
+ assert.equal(calls.length,2);
+});
+test('history uses bounded plain permalink query and explicit audit projection',async()=>{
+ const {client,calls}=fixture([{data:{items:[{...row,extra:'private'}],next:2}}],true);
+ const h=await client.history(m.number,1,1);
+ assert.deepEqual(h.items,[row]);assert.equal(h.next,2);
+ assert.equal(calls[0].url,'https://arabiatrend.com/?rest_route=/atn-community/v1/admin/members/AT-000001/history&after_revision=1&limit=1');
+});
+test('disposed session rejects a late response and never issues further requests',async()=>{
+ let resolve:any;
+ const c=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:()=>new Promise(r=>{resolve=r;})});
+ const pending=c.list();c.dispose();resolve({ok:true,json:async()=>listing.data});
+ await assert.rejects(pending,/admin_session_closed/);
+ await assert.rejects(c.find(m.number),/admin_session_closed/);
+});
+test('unexpected mutation result fails closed',async()=>{
+ const {client,calls}=fixture([listing,{data:{member:m}},{data:{number:m.number,level:'honorary',suspended:false,revision:2,changed:true}}]);
+ await client.list();await client.find(m.number);
+ await assert.rejects(client.decide('level','participant'),/invalid_admin_response/);
+ await assert.rejects(client.decide('suspend'),/refresh_required/);assert.equal(calls.length,3);
+});

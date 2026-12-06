@@ -1,0 +1,109 @@
+// Development-only, explicit administrator requests. No automatic mounting,
+// polling, persistent storage, automatic retries, or capability changes.
+import {validCountry} from './countries.mjs';
+const origin='https://arabiatrend.com', ns='/atn-community/v1/admin/';
+const levels=new Set(['reader','participant','contributor','distinguished','honorary']);
+const statuses=new Set(['active','expiring','expired','suspended']);
+const number=n=>typeof n==='string'&&/^AT-(?:[0-9]{6}|[1-9][0-9]{6,17})$/.test(n)&&n!=='AT-000000';
+const id=n=>BigInt(n.slice(3));
+const integer=(n,min=1)=>Number.isSafeInteger(n)&&n>=min;
+const nonce=n=>typeof n==='string'&&n.length>0&&n.length<=256&&!/[\x00-\x20\x7f]/.test(n);
+const date=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+const bad=()=>{throw new Error('invalid_admin_response');};
+function member(m){
+ if(!m||!number(m.number)||!validCountry(m.country)||!levels.has(m.level)||!statuses.has(m.status)||
+    !date(m.joined_on)||!date(m.expires_on)||m.joined_on>=m.expires_on||
+    typeof m.suspended!=='boolean'||m.suspended!==(m.status==='suspended')||!integer(m.revision))bad();
+ const {number:n,country,level,status,joined_on,expires_on,suspended,revision}=m;
+ return Object.freeze({number:n,country,level,status,joined_on,expires_on,suspended,revision});
+}
+function event(e){
+ if(!e||!integer(e.actor_user_id)||!integer(e.revision)||!levels.has(e.old_level)||!levels.has(e.new_level)||
+    typeof e.old_suspended!=='boolean'||typeof e.new_suspended!=='boolean'||
+    (e.old_level===e.new_level&&e.old_suspended===e.new_suspended)||
+    typeof e.changed_at_utc!=='string'||!date(e.changed_at_utc.slice(0,10))||
+    !/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(e.changed_at_utc))bad();
+ const {actor_user_id,revision,old_level,new_level,old_suspended,new_suspended,changed_at_utc}=e;
+ return Object.freeze({actor_user_id,revision,old_level,new_level,old_suspended,new_suspended,changed_at_utc});
+}
+function page(data,limit,project,key,after){
+ if(!data||!Array.isArray(data.items)||data.items.length>limit)bad();
+ const items=data.items.map(project);
+ let last=after;
+ for(const item of items){
+   if(key(item)<=last)bad();
+   last=key(item);
+ }
+ if(data.next!==null&&(items.length!==limit||data.next!== (typeof last==='bigint'?items.at(-1).number:last)))bad();
+ return Object.freeze({items:Object.freeze(items),next:data.next});
+}
+export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,send=globalThis.fetch}={}){
+ if(siteOrigin!==origin||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function')throw new TypeError('invalid_admin_client');
+ let selected=null,decisionNonce=null,busy=false,closed=false;
+ const open=()=>{if(closed)throw new Error('admin_session_closed');};
+ function dispose(){closed=true;selected=null;decisionNonce=null;restNonce='';}
+ function endpoint(path,params={}){
+   const q=new URLSearchParams(params).toString();
+   return origin+(plainPermalinks?'/?rest_route='+ns+path+(q?'&'+q:''):'/wp-json'+ns+path+(q?'?'+q:''));
+ }
+ async function exclusive(fn){
+   open();if(busy)throw new Error('request_in_progress');busy=true;
+   try{return await fn();}catch(e){selected=null;decisionNonce=null;throw e;}finally{busy=false;}
+ }
+ async function request(path,params={},body){
+   const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+     referrerPolicy:'no-referrer',headers:{Accept:'application/json','X-WP-Nonce':restNonce}};
+   if(body!==undefined){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
+   let response;
+   try{response=await send(endpoint(path,params),options);}catch{open();throw new Error('community_unavailable');}
+   open();
+   if(!response.ok)throw new Error(({400:'invalid_payload',403:'administrator_required',404:'membership_not_found',409:'refresh_required',429:'rate_limited'})[response.status]??'community_unavailable');
+   let data;try{data=await response.json();}catch{bad();}
+   open();return data;
+ }
+ function limitValue(limit){if(!integer(limit)||limit>20)throw new TypeError('invalid_page_size');}
+ return Object.freeze({
+   dispose,
+   async list(after=null,limit=20){
+     limitValue(limit);if(after!==null&&!number(after))throw new TypeError('invalid_membership_number');
+     return exclusive(async()=>{
+       selected=null;decisionNonce=null;
+       const data=await request('members',after===null?{limit}:{after,limit});
+       const result=page(data,limit,member,m=>id(m.number),after===null?0n:id(after));
+       if(!nonce(data.decision_nonce))bad();
+       decisionNonce=data.decision_nonce;return result;
+     });
+   },
+   async find(n){
+     if(!number(n))throw new TypeError('invalid_membership_number');
+     return exclusive(async()=>{
+       selected=null;
+       const m=member((await request('members/'+n))?.member);
+       if(m.number!==n)bad();return selected=m;
+     });
+   },
+   async history(n,after=0,limit=20){
+     limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
+     return exclusive(async()=>page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after));
+   },
+   async decide(action,level){
+     open();
+     if(!['level','suspend','reactivate'].includes(action)||(action==='level'?!levels.has(level):level!==undefined))throw new TypeError('invalid_admin_decision');
+     return exclusive(async()=>{
+       if(!selected||!decisionNonce)throw new Error('refresh_required');
+       const prior=selected, token=decisionNonce;
+       selected=null;decisionNonce=null;
+       const expectedLevel=action==='level'?level:prior.level;
+       const expectedSuspended=action==='suspend'?true:action==='reactivate'?false:prior.suspended;
+       const changed=expectedLevel!==prior.level||expectedSuspended!==prior.suspended;
+       const payload={nonce:token,number:prior.number,revision:prior.revision,action};
+       if(action==='level')payload.level=level;
+       const d=await request('decision',{},payload);
+       if(!d||d.number!==prior.number||d.level!==expectedLevel||d.suspended!==expectedSuspended||
+          d.changed!==changed||!integer(d.revision)||d.revision!==prior.revision+Number(changed))bad();
+       // Require a fresh list and exact member lookup before any further decision.
+       return Object.freeze({number:d.number,level:d.level,suspended:d.suspended,revision:d.revision,changed:d.changed});
+     });
+   }
+ });
+}

@@ -3,10 +3,14 @@
  * title/hash, network calls, WordPress writes, or automated publication. */
 import {isEditorialTitleAllowed} from './trend-policy.mts';
 
-export type CheckedTrendDetail = {url:string; title:string; checked:boolean};
-export type PublishedCoverage = {url:string; title:string; status:string; reviewed:boolean; hrefs:readonly string[]};
+export type CheckedTrendDetail = {url:string; title:string; checked:boolean; country?:string};
+export type ReviewedEditorialLink = {detailUrl:string; country:string; topicMatch:boolean};
+export type PublishedCoverage = {url:string; title:string; status:string; reviewed:boolean; hrefs:readonly string[]; countries?:readonly string[]; reviewedLinks?:readonly ReviewedEditorialLink[]};
 const ORIGIN='https://arabiatrend.com';
 const countries='sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km';
+const countryCode=new RegExp('^(?:'+countries+')$','u');
+const focusedCountry=new RegExp('^'+ORIGIN.replaceAll('.','\\.')+'/trend-archive/('+countries+')-(?:search|music|week)-','u');
+function validCountry(value:unknown):value is string{return typeof value==='string'&&value.length===2&&countryCode.test(value);}
 const focused=new RegExp('^'+ORIGIN.replaceAll('.','\\.')+'/trend-archive/(?:'+countries+')-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*/?\\?atn_item=[a-f0-9]{16}$','u');
 const native=/^https:\/\/arabiatrend\.com\/arab-trends-now\/?\?atn_topic=[a-f0-9]{64}$/u;
 const topic=/^https:\/\/arabiatrend\.com\/trend-archive\/topic-[a-f0-9]{24,64}\/?$/u;
@@ -28,9 +32,11 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  const ambiguous=new Set<string>();
  for(const detail of details){
   const key=detailKey(detail.url);
-  if(!key||detail.checked!==true||!label(detail.title))continue;
+  if(!key||detail.checked!==true||!label(detail.title)||!validCountry(detail.country))continue;
+  const inPath=focusedCountry.exec(detail.url)?.[1];
+  if(inPath&&inPath!==detail.country)continue;
   const prev=checked.get(key);
-  if(prev&&prev.title!==detail.title){ambiguous.add(key);checked.delete(key);continue;}
+  if(prev&&(prev.title!==detail.title||prev.country!==detail.country)){ambiguous.add(key);checked.delete(key);continue;}
   if(!ambiguous.has(key)&&!prev)checked.set(key,detail);
  }
  const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[]}>=[];
@@ -42,12 +48,26 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
   const articleKey=post.url.replace(/\/$/u,'');
   if(seenArticles.has(articleKey))throw new Error('duplicate_editorial_article');
   seenArticles.add(articleKey);
+  // A published hyperlink is not proof of topical or geographic relevance.
+  if((post.reviewedLinks?.length??0)>100||(post.countries?.length??0)>22)throw new Error('editorial_review_limit');
+  const reviewedPairs=new Map<string,string>();
+  const conflictingPairs=new Set<string>();
+  for(const review of post.reviewedLinks??[]){
+   const key=detailKey(review.detailUrl);
+   if(!key)continue;
+   if(review.topicMatch!==true||!validCountry(review.country)||!post.countries?.includes(review.country)){
+    conflictingPairs.add(key);continue;
+   }
+   const previous=reviewedPairs.get(key);
+   if(previous&&previous!==review.country)conflictingPairs.add(key);
+   else reviewedPairs.set(key,review.country);
+  }
   const matched=new Set<string>();let unverified=false;
   for(const href of post.hrefs){
    const key=detailKey(href);
    if(!key)continue;
    const detail=checked.get(key);
-   if(!detail){unverified=true;continue;}
+   if(!detail||conflictingPairs.has(key)||!reviewedPairs.has(key)||reviewedPairs.get(key)!==detail.country){unverified=true;continue;}
    if(matched.has(detail.url))continue;
    matched.add(detail.url);
    const linked=reverse.get(detail.url)??[];

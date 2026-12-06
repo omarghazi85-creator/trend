@@ -135,3 +135,16 @@ test('unmount clears enrollment proof and ignores an outstanding membership resp
  assert.equal(g.root.children.length,0);assert.equal(g.details.hidden,true);
  assert.ok(g.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
 });
+
+
+test('closing owner dashboard disables old transport while a brand-only remount preserves the active client',async()=>{
+ const f=fixture([ok({member,nonces}),ok({member,nonces})]);
+ await f.refresh.click();
+ const replacement=mountOwnerDashboard(f.root,{client:f.client,card:{}});
+ assert.notEqual(replacement,f.section);
+ await replacement.children[3].click();assert.equal(f.calls.length,2);
+ unmountOwnerDashboard(f.root);
+ await assert.rejects(f.client.view(),/owner_session_closed/);
+ await assert.rejects(f.client.renew(),/owner_session_closed/);
+ assert.equal(f.calls.length,2);
+});

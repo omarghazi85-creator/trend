@@ -26,9 +26,12 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
  if(origin!==ORIGIN||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function'){
    throw new TypeError('invalid_owner_client');
  }
- let member=null,nonces=null,busy=false;
+ let member=null,nonces=null,busy=false,disposed=false;
+ const requireOpen=()=>{if(disposed)throw new Error('owner_session_closed');};
+ function dispose(){disposed=true;member=null;nonces=null;restNonce='';}
  const endpoint=path=>ORIGIN+(plainPermalinks?'/?rest_route='+NS+path:'/wp-json'+NS+path);
  async function exclusive(fn){
+   requireOpen();
    if(busy)throw new Error('request_in_progress');
    busy=true;
    try{return await fn();}finally{busy=false;}
@@ -41,7 +44,8 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      options.body=JSON.stringify(body);
    }
    let response;
-   try{response=await send(endpoint(path),options);}catch{throw new Error('community_unavailable');}
+   try{response=await send(endpoint(path),options);}catch{requireOpen();throw new Error('community_unavailable');}
+   requireOpen();
    if(!response.ok){
      // Only accept the exact, documented error code; never relay a server
      // message, proof, or arbitrary response content to the UI.
@@ -59,6 +63,7 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
    return exclusive(async()=>{
      member=null;nonces=null;
      const data=await request('membership');
+     requireOpen();
      if(!data||!data.nonces||!Object.keys(actions).every(key=>nonce(data.nonces[key])))throw new Error('invalid_member_response');
      const next=data.member===null?null:projectMember(data.member);
      nonces=Object.fromEntries(Object.keys(actions).map(key=>[key,data.nonces[key]]));
@@ -73,13 +78,18 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      // Consume the local action authorization before transmission. On an
      // uncertain response a fresh explicit read is required; never retry.
      delete nonces[action];
-     try{return project(await request(actions[action],{nonce:token,...payload}));}
+     try{
+       const data=await request(actions[action],{nonce:token,...payload});
+       requireOpen();
+       return project(data);
+     }
      catch(error){member=null;nonces=null;throw error;}
    });
  }
  return Object.freeze({
-   view,
+   view,dispose,
    async requestProof(region){
+     requireOpen();
      if(!country(region))throw new TypeError('invalid_country');
      if(member)throw new Error('already_member');
      return mutate('enrollment_request',{country:region},data=>{
@@ -89,6 +99,7 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      });
    },
    async confirm(region,proof){
+     requireOpen();
      if(!country(region))throw new TypeError('invalid_country');
      if(typeof proof!=='string'||!/^[1-9]\d{0,9}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
      if(member)throw new Error('already_member');
@@ -101,6 +112,7 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      });
    },
    async renew(){
+     requireOpen();
      if(!member?.can_renew)throw new Error('renewal_not_available');
      const prior=member;
      return mutate('membership_renew',{revision:prior.revision},data=>{

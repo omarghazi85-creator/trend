@@ -119,3 +119,32 @@ test('confirmation distinguishes an expired or invalid email proof without expos
  await assert.rejects(f.client.confirm('SD','0.'+'b'.repeat(32)+'.'+'c'.repeat(64)),/invalid_proof/);
  assert.equal(f.calls.length,1);
 });
+
+
+test('disposed owner client rejects all later requests and cannot reuse an enrollment authorization',async()=>{
+ const f=fixture([ok({member:null,nonces})]);await f.client.view();
+ f.client.dispose();f.client.dispose();
+ await assert.rejects(f.client.view(),/owner_session_closed/);
+ await assert.rejects(f.client.requestProof('SD'),/owner_session_closed/);
+ await assert.rejects(f.client.confirm('SD',proof),/owner_session_closed/);
+ await assert.rejects(f.client.renew(),/owner_session_closed/);
+ assert.equal(f.calls.length,1);
+});
+test('disposing during response decoding prevents a delayed read or renewal restoring private owner state',async()=>{
+ for(const action of ['view','renew'] as const){
+  let finish:any,calls=0;
+  const delayed={ok:true,status:200,json:()=>new Promise(resolve=>{finish=resolve;})};
+  const client=createOwnerClient({origin,restNonce,send:async()=>{
+   calls++;return action==='renew'&&calls===1?ok({member,nonces}):delayed;
+  }});
+  if(action==='renew')await client.view();
+  const pending=client[action]();
+  while(!finish)await Promise.resolve();
+  client.dispose();
+  finish(action==='view'?{member,nonces}:{...member,revision:2,expires_on:'2027-12-10',status:'active',can_renew:false});
+  await assert.rejects(pending,/owner_session_closed/);
+  await assert.rejects(client.view(),/owner_session_closed/);
+  await assert.rejects(client.renew(),/owner_session_closed/);
+  assert.equal(calls,action==='view'?1:2);
+ }
+});

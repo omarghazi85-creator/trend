@@ -19,7 +19,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
   if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
     throw new TypeError('invalid_owner_dashboard');
   }
-  if(previous)previous.dispose();
+  if(previous)previous.dispose(previous.client!==client);
   const doc = root.ownerDocument;
   const node = (tag, text='') => { const n=doc.createElement(tag); n.textContent=text; return n; };
   const button = text => {const b=node('button',text); b.setAttribute('type','button'); return b;};
@@ -149,9 +149,12 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
   }
   png.addEventListener('click',()=>prepareCard('png'));
   pdf.addEventListener('click',()=>prepareCard('pdf'));
-  function dispose(){
+  function dispose(closeClient=true){
     if(disposed)return;
     disposed=true;phase='idle';canRenew=false;proofRequested=false;
+    // A replaced authentication context must not retain transport nonces or
+    // accept a late response. A brand-only remount can reuse the same client.
+    if(closeClient&&typeof client.dispose==='function')client.dispose();
     proof.value='';country.value='';message.textContent='';update();
     // Revokes local card URLs and clears all visible member fields via update.
     if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}

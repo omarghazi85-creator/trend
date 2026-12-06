@@ -375,6 +375,49 @@ function atn_lightview_archive_focus_heading_title($title, $post_id) {
     return $item ? $item['name'] : $title;
 }
 add_filter('the_title', 'atn_lightview_archive_focus_heading_title', 30, 2);
+/**
+ * Read a reviewed, page-local coverage snapshot; never trust pre-rendered HTML.
+ * No snapshot means no additional post lookups. At most five current articles
+ * are checked, and no remote request, write, or background task is introduced.
+ */
+function atn_lightview_reviewed_coverage_html($snapshot, $detail, $name, $country) {
+    if (!is_string($snapshot) || $snapshot === '' || strlen($snapshot) > 262144 ||
+        !is_string($detail) || !is_string($name) || !is_string($country)) { return ''; }
+    $data = json_decode($snapshot, true, 16);
+    if (!is_array($data) || ($data['version'] ?? null) !== 1 ||
+        ($data['scope'] ?? null) !== 'offline_reviewed_coverage_only' ||
+        !isset($data['blocks']) || !is_array($data['blocks']) || count($data['blocks']) > 80) { return ''; }
+    $matched = null;
+    foreach ($data['blocks'] as $block) {
+        if (!is_array($block) || ($block['detailUrl'] ?? null) !== $detail) { continue; }
+        if ($matched !== null || ($block['country'] ?? null) !== $country ||
+            ($block['detailTitle'] ?? null) !== $name) { return ''; }
+        $matched = $block;
+    }
+    if (!$matched || !isset($matched['articles']) || !is_array($matched['articles']) ||
+        count($matched['articles']) > 5) { return ''; }
+    $links = array();
+    $seen = array();
+    foreach ($matched['articles'] as $article) {
+        if (!is_array($article) || !is_string($article['url'] ?? null) ||
+            !is_string($article['title'] ?? null) || strlen($article['title']) > 960 ||
+            !preg_match('~^https://arabiatrend\.com/archives/([1-9][0-9]{0,11})/?$~D', $article['url'], $m) ||
+            preg_match('~[<>]~', $article['title']) ||
+            !atn_lightview_archive_title_allowed($article['title'])) { continue; }
+        $id = (int) $m[1];
+        if (isset($seen[$id])) { continue; }
+        $seen[$id] = true;
+        $article_post = get_post($id);
+        if (!($article_post instanceof WP_Post) || $article_post->post_type !== 'post' ||
+            $article_post->post_status !== 'publish' || $article_post->post_password !== '' ||
+            $article_post->post_title !== $article['title'] ||
+            rtrim((string) get_permalink($article_post), '/') !== rtrim($article['url'], '/')) { continue; }
+        $links[] = '<li><a href="' . esc_url($article['url']) . '">' . esc_html($article['title']) . '</a></li>';
+    }
+    if (!$links) { return ''; }
+    return '<section class="atn-editorial-coverage atn-coverage" dir="rtl" aria-label="تغطيات صحفية ذات صلة">' .
+        '<h2>تغطيات صحفية ذات صلة</h2><ul>' . implode('', $links) . '</ul></section>';
+}
 add_filter('the_content', function ($content) {
     if (is_admin() || !is_singular('page') || !is_main_query()) { return $content; }
     $post = get_queried_object();
@@ -393,7 +436,11 @@ add_filter('the_content', function ($content) {
             '<h2>' . esc_html($item['name']) . '</h2>' .
             '<p>هذا العنصر من الحصيلة المنشورة بعنوان «' . esc_html($post->post_title) .
             '». تفاصيله كما حفظت في سجل الرصد، دون استنتاجات أو مصادر جديدة.</p>' .
-            '<div class="atna-grid">' . $item_html . '</div></section>';
+            '<div class="atna-grid">' . $item_html . '</div>' .
+            atn_lightview_reviewed_coverage_html(
+                get_post_meta($post->ID, '_atn_reviewed_coverage_v1', true),
+                add_query_arg('atn_item', $requested, $back), $item['name'], substr($post->post_name, 0, 2)
+            ) . '</section>';
     }
     // One sequential replacement per saved article: identical HTML must not
     // inherit an earlier duplicate heading's source link or detail key.

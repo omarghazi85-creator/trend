@@ -90,6 +90,7 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
  const temp=join(directory,'.raw-'+randomUUID()+'.tmp');
  // Exclusive temporary file and same-directory hard link: no partial final
  // file is visible, and concurrent retries cannot replace an existing batch.
+ let status:'stored'|'unchanged'='stored';
  const handle=await open(temp,'wx',0o600);
  try{
   try{await handle.writeFile(body,'utf8');await handle.sync();}
@@ -98,8 +99,15 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
   catch(error){
    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
    if(!await matchesStoredBatch(file,body))throw new Error('raw_spool_digest_conflict');
-   return {status:'unchanged',accepted:admitted.length,rejected,digest,file};
+   status='unchanged';
   }
-  return {status:'stored',accepted:admitted.length,rejected,digest,file};
  }finally{await unlink(temp);}
+ // File sync alone does not make the directory entry durable. Acknowledge
+ // only after syncing the containing directory, including successful retries.
+ // If this fails, the final file may already exist; a retry verifies it
+ // instead of overwriting it. The external worker must use a filesystem
+ // that supports directory fsync (the existing spool targets Linux).
+ const directoryHandle=await open(directory,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+ try{await directoryHandle.sync();}finally{await directoryHandle.close();}
+ return {status,accepted:admitted.length,rejected,digest,file};
 }

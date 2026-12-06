@@ -1,0 +1,55 @@
+/** Offline replay of a single explicitly selected external raw batch.
+ * No directory scans, network, automatic publishing, or production hooks.
+ * The caller supplies a trusted private persistent directory.
+ */
+import {createHash} from 'node:crypto';
+import {constants} from 'node:fs';
+import {open} from 'node:fs/promises';
+import {isAbsolute,join} from 'node:path';
+import {RAW_OBSERVATION_MAX_BYTES,requirePrivateRawDirectory} from './raw-observation-spool.mts';
+import {makeTrendSnapshot,type TrendRecord,type TrendSnapshot} from './trends.mts';
+
+// Allow headroom for canonical serialization, while bounding allocations.
+const MAX_STORED_BYTES=RAW_OBSERVATION_MAX_BYTES*3;
+const FILE=/^([a-z]{2})-(\d{4}-\d{2}-\d{2})-([a-f0-9]{64})\.json$/u;
+
+export type RawReplayResult={digest:string;accepted:number;rejected:number;snapshot:TrendSnapshot};
+
+export async function replayRawObservationBatch(directory:string,filename:string):Promise<RawReplayResult>{
+ const match=FILE.exec(filename);
+ if(!isAbsolute(directory)||!match||match[0]!==filename)throw new Error('invalid_raw_batch_path');
+ directory=await requirePrivateRawDirectory(directory);
+ const [,country,day,digest]=match;
+ makeTrendSnapshot(country,day,[]);
+ // Refuse symlinks, FIFOs and unexpectedly large files. Do not allocate
+ // memory according to a caller-controlled file size or use unbounded reads.
+ const handle=await open(join(directory,filename),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ let body:Buffer;
+ try{
+  const info=await handle.stat();
+  if(!info.isFile()||info.size<1||info.size>MAX_STORED_BYTES)throw new Error('invalid_raw_batch_size');
+  if((info.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
+  const bytes=Buffer.alloc(info.size+1);
+  let offset=0;
+  while(offset<bytes.length){
+   const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);
+   if(bytesRead===0)break;
+   offset+=bytesRead;
+  }
+  if(offset!==info.size)throw new Error('invalid_raw_batch_size');
+  body=bytes.subarray(0,offset);
+ }finally{await handle.close();}
+ if(createHash('sha256').update(body).digest('hex')!==digest)throw new Error('raw_batch_digest_mismatch');
+ const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body)) as {country?:unknown;day?:unknown;rows?:unknown};
+ if(!input||typeof input!=='object'||Array.isArray(input)||input.country!==country||
+    input.day!==day||!Array.isArray(input.rows)||input.rows.length>200)throw new Error('invalid_raw_batch');
+ // Never trust historical admission: reapply the current editorial and
+ // partition gate before producing a snapshot. Raw originals stay untouched.
+ const admitted:TrendRecord[]=[];
+ let rejected=0;
+ for(const row of input.rows){
+  if(makeTrendSnapshot(country,day,[row as TrendRecord]).terms.length===0){rejected++;continue;}
+  admitted.push(row as TrendRecord);
+ }
+ return {digest,accepted:admitted.length,rejected,snapshot:makeTrendSnapshot(country,day,admitted)};
+}

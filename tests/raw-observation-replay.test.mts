@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,basename} from 'node:path';
+import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
+import {replayRawObservationBatch} from '../src/raw-observation-replay.mts';
+const day='2026-12-04';
+const row=(country:string)=>({country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',sourceUrl:'https://example.com/news',mediaUrl:'https://example.com/image.jpg'});
+async function withDirectory(fn:(directory:string)=>Promise<void>){
+ const directory=await mkdtemp(join(tmpdir(),'atn-replay-'));
+ try{await fn(directory);}finally{await rm(directory,{recursive:true,force:true});}
+}
+async function historical(directory:string,country:string,body:string|Buffer){
+ const digest=createHash('sha256').update(body).digest('hex');
+ const name=country+'-'+day+'-'+digest+'.json';
+ await writeFile(join(directory,name),body,{mode:0o600});
+ return name;
+}
+test('offline raw replay aggregates admitted observations in six countries without touching original files',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const stored=await persistRawObservationBatch(directory,JSON.stringify({country,day,rows:[clean,{...clean,source:'youtube',score:12}]}));
+  const file=stored.file!;
+  const before=await readFile(file);
+  const result=await replayRawObservationBatch(directory,basename(file));
+  assert.equal(result.digest,stored.digest);assert.equal(result.accepted,2);assert.equal(result.rejected,0);
+  assert.equal(result.snapshot.country,country);assert.equal(result.snapshot.day,day);
+  assert.equal(result.snapshot.terms.length,1);
+  assert.deepEqual(result.snapshot.terms[0].sources,['google','youtube']);
+  assert.equal(result.snapshot.terms[0].score,12);
+  assert.deepEqual(await readFile(file),before);
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));
+test('historical raw data is screened again, including nested excluded metadata and mismatched dates',()=>withDirectory(async directory=>{
+ const clean=row('sd');
+ const body=JSON.stringify({country:'sd',day,rows:[clean,{...clean,description:'OnlyFans'},{...clean,extra:{poster:'https://pornhub.com/image'}},{...clean,country:'eg'},{...clean,observedAt:'2026-12-03T09:00:00Z'}]});
+ const name=await historical(directory,'sd',body);
+ const result=await replayRawObservationBatch(directory,name);
+ assert.equal(result.accepted,1);assert.equal(result.rejected,4);
+ assert.equal(result.snapshot.terms.length,1);
+ assert.equal(JSON.stringify(result).includes('OnlyFans'),false);
+ assert.equal(await readFile(join(directory,name),'utf8'),body);
+}));
+test('raw replay rejects tampering, mismatched partition and oversized batches',()=>withDirectory(async directory=>{
+ const body=JSON.stringify({country:'so',day,rows:[row('so')]});
+ const name=await historical(directory,'so',body);
+ await writeFile(join(directory,name),body.replace('google','youtub'));
+ await assert.rejects(replayRawObservationBatch(directory,name),/raw_batch_digest_mismatch/);
+ const mismatch=await historical(directory,'dj',body);
+ await assert.rejects(replayRawObservationBatch(directory,mismatch),/invalid_raw_batch/);
+ const big=await historical(directory,'so',JSON.stringify({country:'so',day,rows:Array(201).fill(row('so'))}));
+ await assert.rejects(replayRawObservationBatch(directory,big),/invalid_raw_batch/);
+ await truncate(join(directory,name),400000);
+ await assert.rejects(replayRawObservationBatch(directory,name),/invalid_raw_batch_size/);
+}));
+test('raw replay refuses paths outside the selected spool, symlinks and invalid UTF-8',()=>withDirectory(async directory=>{
+ const body=JSON.stringify({country:'km',day,rows:[row('km')]});
+ const name=await historical(directory,'km',body);
+ await assert.rejects(replayRawObservationBatch(directory,'../'+name),/invalid_raw_batch_path/);
+ await assert.rejects(replayRawObservationBatch(directory,name+'\n'),/invalid_raw_batch_path/);
+ await assert.rejects(replayRawObservationBatch('.',name),/invalid_raw_batch_path/);
+ const alias='km-'+day+'-'+'a'.repeat(64)+'.json';
+ await symlink(join(directory,name),join(directory,alias));
+ await assert.rejects(replayRawObservationBatch(directory,alias));
+ const invalid=await historical(directory,'km',Buffer.from([0xff]));
+ await assert.rejects(replayRawObservationBatch(directory,invalid));
+ assert.equal(await readFile(join(directory,name),'utf8'),body);
+}));
+
+test('direct raw replay refuses nonprivate and symbolic spool directories without modifying originals',()=>withDirectory(async root=>{
+ const target=join(root,'private');
+ const alias=join(root,'alias');
+ await mkdir(target,{mode:0o700});
+ const body=JSON.stringify({country:'km',day,rows:[row('km')]});
+ const name=await historical(target,'km',body);
+ await symlink(target,alias,'dir');
+ for(const directory of [alias,alias+'/',join(root,'missing')]){
+  await assert.rejects(replayRawObservationBatch(directory,name),/invalid_directory/);
+ }
+ await chmod(target,0o755);
+ await assert.rejects(replayRawObservationBatch(target,name),/invalid_directory/);
+ await chmod(target,0o700);
+ const result=await replayRawObservationBatch(target+'/',name);
+ assert.equal(result.accepted,1);
+ assert.equal(await readFile(join(target,name),'utf8'),body);
+ assert.deepEqual(await readdir(target),[name]);
+}));
+
+test('replay rejects a nonprivate historical file before returning any snapshot',()=>withDirectory(async directory=>{
+ const body=JSON.stringify({country:'so',day,rows:[row('so')]});
+ const name=await historical(directory,'so',body);
+ const file=join(directory,name);
+ await chmod(file,0o640);
+ await assert.rejects(replayRawObservationBatch(directory,name),/invalid_raw_batch_permissions/);
+ assert.equal(await readFile(file,'utf8'),body);
+ await chmod(file,0o600);
+ assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
+}));

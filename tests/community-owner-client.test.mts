@@ -94,3 +94,28 @@ test('unassigned locations are rejected before owner requests or card data admis
   assert.equal((await f.client.view())?.country,code);
  }
 });
+
+test('enrollment conflicts and confirmations invalidate stale action authorizations',async()=>{
+ const conflict=fixture([ok({member:null,nonces}),ok({status:'already_member'})]);
+ await conflict.client.view();await conflict.client.requestProof('SD');
+ await assert.rejects(conflict.client.confirm('SD',proof),/refresh_required/);
+ assert.equal(conflict.calls.length,2);
+ const confirmed=fixture([ok({member:null,nonces}),ok(member),ok({member,nonces}),ok({...member,expires_on:'2027-12-10',status:'active',can_renew:false,revision:2})]);
+ await confirmed.client.view();await confirmed.client.confirm('SD',proof);
+ await assert.rejects(confirmed.client.renew(),/refresh_required/);
+ assert.equal(confirmed.calls.length,2);
+ await confirmed.client.view();await confirmed.client.renew();
+ assert.equal(confirmed.calls.length,4);
+});
+test('confirmation distinguishes an expired or invalid email proof without exposing arbitrary server errors',async()=>{
+ for(const [error,expected] of [['invalid_email_proof','invalid_proof'],['private-proof-content','invalid_payload']]){
+  const f=fixture([ok({member:null,nonces}),{ok:false,status:400,json:async()=>({error})}]);
+  await f.client.view();
+  await assert.rejects(f.client.confirm('SD',proof),new RegExp('^Error: '+expected+'$'));
+  await assert.rejects(f.client.confirm('SD',proof),/refresh_required/);
+  assert.equal(f.calls.length,2);
+ }
+ const f=fixture([ok({member:null,nonces})]);await f.client.view();
+ await assert.rejects(f.client.confirm('SD','0.'+'b'.repeat(32)+'.'+'c'.repeat(64)),/invalid_proof/);
+ assert.equal(f.calls.length,1);
+});

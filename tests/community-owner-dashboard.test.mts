@@ -71,3 +71,17 @@ test('leaving enrollment clears a pasted proof on existing membership or failed 
   assert.equal(f.calls.length,2);
  }
 });
+
+test('confirmation of an existing renewable member requires an explicit fresh lookup',async()=>{
+ const f=fixture([ok({member:null,nonces}),ok(member),ok({member,nonces})]);
+ await f.refresh.click();f.country.value='SD';f.code.value=proof;await f.confirm.click();
+ assert.equal(f.renew.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام قبل التجديد/);
+ await f.renew.click();assert.equal(f.calls.length,2);
+ await f.refresh.click();assert.equal(f.renew.hidden,false);
+});
+test('expired email proof clears the input and directs the member to request a fresh code without retrying',async()=>{
+ const f=fixture([ok({member:null,nonces}),{ok:false,status:400,json:async()=>({error:'invalid_email_proof'})}]);
+ await f.refresh.click();f.country.value='SD';f.code.value=proof;await f.confirm.click();
+ assert.equal(f.code.value,'');assert.equal(f.registration.hidden,true);
+ assert.match(f.message.textContent,/اطلب رمزًا جديدًا/);assert.equal(f.calls.length,2);
+});

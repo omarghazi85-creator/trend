@@ -8,7 +8,7 @@ const errors = Object.freeze({
   authentication_required:'سجّل الدخول مجددًا ثم أعد الاستعلام.',
   rate_limited:'بلغت الحد المسموح للطلبات. حاول لاحقًا.',
   invalid_payload:'تعذر قبول البيانات. تحقق منها وأعد الاستعلام.',
-  invalid_proof:'رمز التأكيد غير صالح. تحقق منه وأعد الاستعلام.',
+  invalid_proof:'رمز التأكيد غير صالح أو منتهي الصلاحية. أعد الاستعلام ثم اطلب رمزًا جديدًا.',
   refresh_required:'أعد الاستعلام عن العضوية قبل المتابعة.',
   renewal_not_available:'التجديد غير متاح حاليًا. أعد الاستعلام.'
 });
@@ -93,7 +93,10 @@ export function mountOwnerDashboard(root, {client} = {}) {
     if(phase!=='enroll'||busy)return;
     const region=country.value, code=proof.value.trim();proof.value='';
     if(!validCountry(region)||!code){message.textContent='اختر الدولة وأدخل رمز التأكيد.';return;}
-    return run(async()=>{show(await client.confirm(region,code));});
+    return run(async()=>{
+      show(await client.confirm(region,code));
+      if(canRenew){canRenew=false;message.textContent='تم تأكيد العضوية. أعد الاستعلام قبل التجديد.';}
+    });
   });
   renew.addEventListener('click',()=>{
     if(phase!=='member'||!canRenew||busy)return;

@@ -43,6 +43,13 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
    let response;
    try{response=await send(endpoint(path),options);}catch{throw new Error('community_unavailable');}
    if(!response.ok){
+     // Only accept the exact, documented error code; never relay a server
+     // message, proof, or arbitrary response content to the UI.
+     if(response.status===400 && path==='enrollment-confirm'){
+       let error;
+       try{error=(await response.json())?.error;}catch{}
+       if(error==='invalid_email_proof')throw new Error('invalid_proof');
+     }
      const code={400:'invalid_payload',403:'authentication_required',404:'membership_not_found',409:'refresh_required',429:'rate_limited'}[response.status];
      throw new Error(code??'community_unavailable');
    }
@@ -77,14 +84,21 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      if(member)throw new Error('already_member');
      return mutate('enrollment_request',{country:region},data=>{
        if(!data||!['verification_requested','already_member'].includes(data.status))throw new Error('invalid_member_response');
+       if(data.status==='already_member'){member=null;nonces=null;}
        return data.status;
      });
    },
    async confirm(region,proof){
      if(!country(region))throw new TypeError('invalid_country');
-     if(typeof proof!=='string'||!/^\d{1,10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
+     if(typeof proof!=='string'||!/^[1-9]\d{0,9}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
      if(member)throw new Error('already_member');
-     return mutate('enrollment_confirm',{country:region,proof},data=>member=projectMember(data));
+     return mutate('enrollment_confirm',{country:region,proof},data=>{
+       const next=projectMember(data);
+       // A racing enrollment can return an existing membership. Its renewal
+       // requires a fresh owner lookup, never a nonce from the enrollment view.
+       nonces=null;
+       return member=next;
+     });
    },
    async renew(){
      if(!member?.can_renew)throw new Error('renewal_not_available');

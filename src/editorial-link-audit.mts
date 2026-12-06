@@ -1,0 +1,60 @@
+/** Offline editorial cross-link audit. Only use URLs observed in the visitor-facing
+ * HTML and details independently checked by an editor. No matching by guessed
+ * title/hash, network calls, WordPress writes, or automated publication. */
+import {isEditorialTitleAllowed} from './trend-policy.mts';
+
+export type CheckedTrendDetail = {url:string; title:string; checked:boolean};
+export type PublishedCoverage = {url:string; title:string; status:string; reviewed:boolean; hrefs:readonly string[]};
+const ORIGIN='https://arabiatrend.com';
+const countries='sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km';
+const focused=new RegExp('^'+ORIGIN.replaceAll('.','\\.')+'/trend-archive/(?:'+countries+')-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*/?\\?atn_item=[a-f0-9]{16}$','u');
+const native=/^https:\/\/arabiatrend\.com\/arab-trends-now\/?\?atn_topic=[a-f0-9]{64}$/u;
+const topic=/^https:\/\/arabiatrend\.com\/trend-archive\/topic-[a-f0-9]{24,64}\/?$/u;
+const article=/^https:\/\/arabiatrend\.com\/archives\/[1-9][0-9]{0,11}\/?$/u;
+
+// Preserve the exact checked URL for output. A single trailing slash on the
+// path is the only alias accepted for comparing existing WordPress links.
+function detailKey(value:unknown):string|null {
+ if(typeof value!=='string'||value.length>240||/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(value))return null;
+ if(!native.test(value)&&!topic.test(value)&&!focused.test(value))return null;
+ return value.replace(/\/(?=\?|$)/u,'');
+}
+function label(value:unknown):value is string {
+ return typeof value==='string'&&value.length<=240&&!/[<>]/u.test(value)&&isEditorialTitleAllowed(value);
+}
+export function auditEditorialLinks(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
+ if(details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');
+ const checked=new Map<string,CheckedTrendDetail>();
+ const ambiguous=new Set<string>();
+ for(const detail of details){
+  const key=detailKey(detail.url);
+  if(!key||detail.checked!==true||!label(detail.title))continue;
+  const prev=checked.get(key);
+  if(prev&&prev.title!==detail.title){ambiguous.add(key);checked.delete(key);continue;}
+  if(!ambiguous.has(key)&&!prev)checked.set(key,detail);
+ }
+ const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[]}>=[];
+ const reverse=new Map<string,Array<{url:string;title:string}>>();
+ const seenArticles=new Set<string>();
+ for(const post of coverage){
+  if(post.status!=='publish'||post.reviewed!==true||!label(post.title)||typeof post.url!=='string'||!article.test(post.url)||/[\s\p{Cc}]/u.test(post.url))continue;
+  if(!Array.isArray(post.hrefs)||post.hrefs.length>100)throw new Error('editorial_href_limit');
+  const articleKey=post.url.replace(/\/$/u,'');
+  if(seenArticles.has(articleKey))throw new Error('duplicate_editorial_article');
+  seenArticles.add(articleKey);
+  const matched=new Set<string>();let unverified=false;
+  for(const href of post.hrefs){
+   const key=detailKey(href);
+   if(!key)continue;
+   const detail=checked.get(key);
+   if(!detail){unverified=true;continue;}
+   if(matched.has(detail.url))continue;
+   matched.add(detail.url);
+   const linked=reverse.get(detail.url)??[];
+   linked.push({url:post.url,title:post.title});
+   reverse.set(detail.url,linked);
+  }
+  results.push({articleUrl:post.url,articleTitle:post.title,state:matched.size?'linked':unverified?'unverified_detail':'missing_verified_detail',detailUrls:[...matched]});
+ }
+ return {articles:results,reverseLinks:[...reverse].map(([detailUrl,articles])=>({detailUrl,articles}))};
+}

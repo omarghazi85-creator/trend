@@ -81,7 +81,8 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      });
    },
    async confirm(region,proof){
-     if(!country(region)||typeof proof!=='string'||!/^\d{1,10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
+     if(!country(region))throw new TypeError('invalid_country');
+     if(typeof proof!=='string'||!/^\d{1,10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof))throw new TypeError('invalid_proof');
      if(member)throw new Error('already_member');
      return mutate('enrollment_confirm',{country:region,proof},data=>member=projectMember(data));
    },

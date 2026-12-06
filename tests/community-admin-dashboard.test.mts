@@ -82,13 +82,16 @@ test('in-flight history does not reveal a previous membership after a lookup edi
  const request=f.history.click();
  assert.equal(f.calls.length,3);
  f.query.value='AT-000002';f.query.handlers.input();
- release({items:[row],next:2});await request;
+ // A non-null cursor is valid only for a complete page of 20 ascending revisions.
+ release({items:Array.from({length:20},(_,i)=>({...row,revision:i+2})),next:21});await request;
  assert.equal(f.audit.children.length,0);
  assert.equal(f.details.hidden,true);
  assert.equal(f.more.hidden,true);
  f.query.value=m.number;await f.find.click();
+ assert.equal(f.calls.length,4);
  assert.equal(f.details.hidden,false);
  assert.equal(f.audit.children.length,0);
+ assert.equal(f.more.hidden,true);
 });
 test('silent lookup changes also discard in-flight history and clear the selected member',async()=>{
  let release!:(value:any)=>void;

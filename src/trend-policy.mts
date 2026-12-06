@@ -572,6 +572,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^(?:ping|attributionsrc)$/iu.test(pluralDestinationKey)){
    return isEditorialFeedUrlListAllowed(entry);
   }
+  // Media RSS player elements point to an external player, not descriptive
+  // prose. Screen scalar, repeated and XML attribute representations before
+  // raw persistence. Do not reinterpret ordinary fields such as player names.
+  if(/^media:?player$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;

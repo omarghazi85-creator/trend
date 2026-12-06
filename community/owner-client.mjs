@@ -6,7 +6,7 @@ const actions={enrollment_request:'enrollment-request',enrollment_confirm:'enrol
 const levels=new Set(['reader','participant','contributor','distinguished','honorary']);
 const statuses=new Set(['active','expiring','expired','suspended']);
 const nonce=value=>typeof value==='string'&&value.length>0&&value.length<=256&&!/[\x00-\x20\x7f]/.test(value);
-const country=value=>typeof value==='string'&&/^[A-Z]{2}$/.test(value);
+import {validCountry as country} from './countries.mjs';
 const validDate=value=>{
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
  const date=new Date(value+'T00:00:00Z');

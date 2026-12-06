@@ -76,3 +76,21 @@ test('malformed member or changed permanent identity fails closed and does not r
  await assert.rejects(b.client.renew(),/renewal_not_available/);
  assert.equal(b.calls.length,2);
 });
+
+
+test('unassigned locations are rejected before owner requests or card data admission',async()=>{
+ for(const code of ['ZZ','EU','XK','AA','UK','SD\\n']){
+  const f=fixture([ok({member:null,nonces})]);await f.client.view();
+  await assert.rejects(f.client.requestProof(code),/invalid_country/);
+  await assert.rejects(f.client.confirm(code,proof),/invalid_country/);
+  assert.equal(f.calls.length,1);
+  const g=fixture([ok({member:{...member,country:code},nonces})]);
+  await assert.rejects(g.client.view(),/invalid_member_response/);
+  await assert.rejects(g.client.renew(),/renewal_not_available/);
+  assert.equal(g.calls.length,1);
+ }
+ for(const code of ['SA','EG','SD','SO','DJ','KM']){
+  const f=fixture([ok({member:{...member,country:code},nonces})]);
+  assert.equal((await f.client.view())?.country,code);
+ }
+});

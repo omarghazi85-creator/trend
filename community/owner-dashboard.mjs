@@ -3,8 +3,7 @@
 const mounted = new WeakMap();
 const levels = Object.freeze({reader:'قارئ',participant:'مشارك',contributor:'مساهم',distinguished:'مساهم متميز',honorary:'شرفي'});
 const statuses = Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
-const countryCodes = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
-const codes = new Set(countryCodes);
+import {countryCodes,validCountry} from './countries.mjs';
 const errors = Object.freeze({
   authentication_required:'سجّل الدخول مجددًا ثم أعد الاستعلام.',
   rate_limited:'بلغت الحد المسموح للطلبات. حاول لاحقًا.',
@@ -61,7 +60,7 @@ export function mountOwnerDashboard(root, {client} = {}) {
   function show(member){
     if(member===null){phase='enroll';canRenew=false;message.textContent='لا توجد عضوية. اختر الدولة وأكّد بريدك.';return;}
     const {number,country:region,level,status,joined_on,expires_on,can_renew}=member;
-    if(!codes.has(region)||!Object.hasOwn(levels,level)||!Object.hasOwn(statuses,status))throw new Error('invalid_member_response');
+    if(!validCountry(region)||!Object.hasOwn(levels,level)||!Object.hasOwn(statuses,status))throw new Error('invalid_member_response');
     const fields={number,country:names.of(region),level:levels[level],status:statuses[status],joined_on,expires_on};
     for(const [key,value] of Object.entries(fields))values[key].textContent=value;
     phase='member';canRenew=can_renew===true;message.textContent='تم استرجاع بيانات العضوية.';
@@ -82,7 +81,7 @@ export function mountOwnerDashboard(root, {client} = {}) {
   request.addEventListener('click',()=>{
     if(phase!=='enroll'||busy||proofRequested)return;
     const region=country.value;
-    if(!codes.has(region)){message.textContent='اختر الدولة أولًا.';return;}
+    if(!validCountry(region)){message.textContent='اختر الدولة أولًا.';return;}
     return run(async()=>{
       const status=await client.requestProof(region);
       if(status==='already_member'){phase='idle';message.textContent='توجد عضوية بالفعل. أعد الاستعلام.';return;}
@@ -93,7 +92,7 @@ export function mountOwnerDashboard(root, {client} = {}) {
   confirm.addEventListener('click',()=>{
     if(phase!=='enroll'||busy)return;
     const region=country.value, code=proof.value.trim();proof.value='';
-    if(!codes.has(region)||!code){message.textContent='اختر الدولة وأدخل رمز التأكيد.';return;}
+    if(!validCountry(region)||!code){message.textContent='اختر الدولة وأدخل رمز التأكيد.';return;}
     return run(async()=>{show(await client.confirm(region,code));});
   });
   renew.addEventListener('click',()=>{

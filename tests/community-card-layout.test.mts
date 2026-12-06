@@ -66,3 +66,16 @@ test('export is explicit, supports optional local photo and never exports failed
   await assert.rejects(buildMembershipCard(c,member,brand,'svg'));
   assert.equal(exports,0);
 });
+
+
+test('card rejects unassigned regions before touching the canvas; six priority countries remain valid',()=>{
+ for(const code of ['ZZ','EU','XK','AA','UK','SA\\n']){
+  const {calls,canvas}=fake();
+  assert.throws(()=>renderMembershipCard(canvas,{...member,country:code},brand),/invalid_card_data/);
+  assert.equal(calls.length,0);
+ }
+ for(const code of ['SA','EG','SD','SO','DJ','KM']){
+  const {calls,canvas}=fake();renderMembershipCard(canvas,{...member,country:code},brand);
+  assert.ok(calls.some(a=>a[0]==='text'&&a[1].startsWith('الدولة: ')));
+ }
+});

@@ -3,6 +3,7 @@
 // already loaded same-origin brand image and approved brand color.
 import {cardQrMatrix} from './card-qr.mjs';
 import {exportCard} from './card-export.mjs';
+import {validCountry} from './countries.mjs';
 
 const levels=Object.freeze({reader:'قارئ',participant:'مشارك',contributor:'مساهم',distinguished:'مساهم متميز',honorary:'شرفي'});
 const statuses=Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
@@ -45,7 +46,7 @@ export function renderMembershipCard(canvas,member,{logo,accent,photo=null}={}){
   if(!member||!validName(member.name_ar)||
      (member.name_en!=null&&member.name_en!==''&&!validName(member.name_en))||
      !/^AT-\d{6,18}$/.test(member.number??'')||
-     typeof member.country!=='string'||!/^[A-Z]{2}$/.test(member.country)||
+     !validCountry(member.country)||
      !Object.hasOwn(levels,member.level)||!Object.hasOwn(statuses,member.status)||
      !validDate(member.joined_on)||!validDate(member.expires_on)||
      member.joined_on>=member.expires_on||

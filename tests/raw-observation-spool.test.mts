@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -131,4 +131,31 @@ test('raw spool excludes unchecked flattened lazy-image destinations before writ
   assert.deepEqual(JSON.parse(await readFile(result.file!,'utf8')),{country,day,rows:[safe]});
  }
  assert.equal((await readdir(directory)).length,6);
+}));
+
+// Inject a directory fsync failure: a collector must not acknowledge a batch
+// merely because the file link exists. Retrying must preserve the same bytes.
+test('raw spool acknowledges only after directory sync and safely retries a failed sync',t=>withDirectory(async directory=>{
+ const probe=await open(directory,'r');
+ const prototype=Object.getPrototypeOf(probe);
+ const originalSync=prototype.sync;
+ await probe.close();
+ const calls:string[]=[];
+ let failDirectory=true;
+ t.mock.method(prototype,'sync',async function(this:FileHandle){
+  const kind=(await this.stat()).isDirectory()?'directory':'file';
+  calls.push(kind);
+  if(kind==='directory'&&failDirectory){failDirectory=false;throw new Error('injected_directory_sync_failure');}
+  return originalSync.call(this);
+ });
+ const input=batch('km',[row('km')]);
+ await assert.rejects(persistRawObservationBatch(directory,input),/injected_directory_sync_failure/);
+ const names=await readdir(directory);
+ assert.equal(names.length,1);assert.match(names[0],/^km-2026-12-04-[a-f0-9]{64}\\.json$/);
+ const before=await readFile(join(directory,names[0]));
+ const retry=await persistRawObservationBatch(directory,input);
+ assert.equal(retry.status,'unchanged');
+ assert.deepEqual(await readFile(retry.file!),before);
+ assert.deepEqual(await readdir(directory),names);
+ assert.deepEqual(calls,['file','directory','file','directory']);
 }));

@@ -49,3 +49,26 @@ test('history is bounded and explicit; leaving clears private view and disposes 
  unmountAdminDashboard(f.root);assert.equal(f.root.children.length,0);assert.equal(f.audit.children.length,0);assert.equal(f.query.value,'');
  await f.first.click();assert.equal(f.calls.length,3);await assert.rejects(f.client.list(),/admin_session_closed/);
 });
+
+
+test('editing lookup invalidates the selected membership and any prepared decision',async()=>{
+ const f=fixture([listing,found,found]);f.query.value=m.number;await f.find.click();
+ f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ f.query.value='AT-000002';f.query.handlers.input();
+ assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);
+ await f.apply.click();await f.prepare.click();assert.equal(f.calls.length,2);
+ f.query.value=m.number;f.query.handlers.input();await f.find.click();
+ assert.equal(f.details.hidden,false);assert.equal(f.apply.hidden,true);assert.equal(f.calls.length,3);
+});
+test('invalid lookup and silent input changes cannot execute the old decision',async()=>{
+ const f=fixture([listing,found]);f.query.value=m.number;await f.find.click();
+ f.action.value='suspend';await f.prepare.click();
+ f.query.value='AT-000002';await f.apply.click();assert.equal(f.calls.length,2);
+ f.query.value='invalid';await f.find.click();
+ assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);
+ await f.apply.click();assert.equal(f.calls.length,2);
+});
+test('mount with no administrator client fails explicitly',()=>{
+ const f=fixture([]);unmountAdminDashboard(f.root);
+ assert.throws(()=>mountAdminDashboard(f.root,{}),/invalid_admin_dashboard/);
+});

@@ -7,7 +7,7 @@ const validNumber=n=>typeof n==='string'&&/^AT-(?:[0-9]{6}|[1-9][0-9]{6,17})$/.t
 const errors=Object.freeze({administrator_required:'لا توجد صلاحية إدارة. سجّل الدخول مجددًا.',membership_not_found:'لم توجد عضوية بهذا الرقم.',refresh_required:'تغيرت البيانات أو انتهت صلاحية الطلب. أعد الاستعلام.',rate_limited:'بلغت الحد المسموح. حاول لاحقًا.'});
 export function mountAdminDashboard(root,{client}={}){
  const old=mounted.get(root);
- if(old?.client===client)return old.section;
+ if(old&&old.client===client)return old.section;
  if(!client||!['list','find','history','decide','dispose'].every(k=>typeof client[k]==='function'))throw new TypeError('invalid_admin_dashboard');
  old?.dispose();
  const doc=root.ownerDocument;
@@ -64,15 +64,23 @@ export function mountAdminDashboard(root,{client}={}){
   message.textContent=p.items.length?'تم استرجاع صفحة العضويات.':'لا توجد عضويات في هذه الصفحة.';
  }
  function lookup(number){
-  if(!validNumber(number)){message.textContent='أدخل رقم عضوية صالحًا.';return;}
-  return run(async()=>{clearMember();if(!authorized){await client.list(null,1);if(disposed)return;authorized=true;}const m=await client.find(number);if(!disposed)show(m);});
+  if(busy||disposed)return;
+  if(!validNumber(number)){clearMember();message.textContent='أدخل رقم عضوية صالحًا.';update();return;}
+  return run(async()=>{clearMember();if(!authorized){await client.list(null,1);if(disposed)return;authorized=true;}const m=await client.find(number);if(!disposed&&query.value.trim()===number)show(m);
+   else if(!disposed){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';}});
  }
  first.addEventListener('click',()=>run(()=>load(null)));
  next.addEventListener('click',()=>{if(cursor!==null)return run(()=>load(cursor));});
  find.addEventListener('click',()=>lookup(query.value.trim()));
+ // Editing the target invalidates the displayed selection and any prepared
+ // decision. Never leave a confirmation for an older membership on screen.
+ query.addEventListener('input',()=>{
+  if(disposed)return;
+  if(member&&query.value.trim()!==member.number){clearMember();message.textContent='أعد البحث عن رقم العضوية قبل اتخاذ القرار.';update();}
+ });
  for(const el of [action,level])el.addEventListener('change',()=>{clearDecision();update();});
  prepare.addEventListener('click',()=>{
-  if(busy||disposed||!member||!authorized)return;
+  if(busy||disposed||!member||!authorized||query.value.trim()!==member.number)return;
   const a=action.value,l=level.value;clearDecision();
   if(!['level','suspend','reactivate'].includes(a)||(a==='level'&&!Object.hasOwn(levels,l))){message.textContent='اختر قرارًا صالحًا.';update();return;}
   if((a==='level'&&l===member.level)||(a==='suspend'&&member.suspended)||(a==='reactivate'&&!member.suspended)){message.textContent='لا يوجد تغيير مطلوب.';update();return;}
@@ -80,7 +88,7 @@ export function mountAdminDashboard(root,{client}={}){
   confirmation.textContent='تأكيد '+(a==='level'?'تغيير المستوى إلى '+levels[l]:a==='suspend'?'تعليق العضوية':'إعادة تفعيل العضوية')+' للرقم '+member.number+'؟';update();
  });
  apply.addEventListener('click',()=>{
-  if(busy||disposed||!pending||!member||pending.number!==member.number||pending.revision!==member.revision||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
+  if(busy||disposed||!pending||!member||query.value.trim()!==member.number||pending.number!==member.number||pending.revision!==member.revision||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
   const p=pending;clearDecision();
   return run(async()=>{authorized=false;await client.decide(p.action,p.level);if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
  });

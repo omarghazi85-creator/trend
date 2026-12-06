@@ -94,7 +94,12 @@ export function mountAdminDashboard(root,{client}={}){
  });
  async function loadHistory(after){
   clearDecision();historyCursor=null;audit.replaceChildren();
-  const p=await client.history(member.number,after,20);if(disposed)return;
+  const target=member;
+  const p=await client.history(target.number,after,20);
+  // A lookup edit can invalidate the selection while the history request is in flight.
+  // Never reveal the previous member's audit trail after that invalidation.
+  if(disposed||member!==target)return;
+  if(query.value.trim()!==target.number){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';return;}
   historyCursor=p.next;
   for(const e of p.items){audit.append(n('li','مراجعة '+e.revision+' — '+e.changed_at_utc+' UTC — '+levels[e.old_level]+' ← '+levels[e.new_level]+' — '+(e.new_suspended?'معلقة':'غير معلقة')+' — المسؤول '+e.actor_user_id));}
   if(!p.items.length)audit.append(n('li','لا توجد قرارات في هذه الصفحة.'));

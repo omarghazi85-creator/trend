@@ -159,3 +159,21 @@ test('raw spool acknowledges only after directory sync and safely retries a fail
  assert.deepEqual(await readdir(directory),names);
  assert.deepEqual(calls,['file','directory','file','directory']);
 }));
+
+test('Media RSS player destinations are screened before raw storage across six countries',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/player';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const keys=['media:player','media_player','media.player','mediaPlayer','@_media:player','media%3aplayer'];
+  const good=keys.map(key=>({...clean,extra:{[key]:{url:safe,width:640}}}));
+  const bad=keys.flatMap(key=>['/relative-player','news.example.com/player',{width:640},[safe,'/relative-player'],{url:safe,$:{url:'/relative-player'}}].map(value=>({...clean,extra:{[key]:value}})));
+  const ordinary={...clean,extra:{player:'Football player'}};
+  const result=await persistRawObservationBatch(directory,batch(country,[...good,...bad,ordinary]));
+  assert.equal(result.accepted,good.length+1,country);
+  assert.equal(result.rejected,bad.length,country);
+  const raw=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(raw.rows.length,good.length+1);
+  assert.equal(JSON.stringify(raw).includes('relative-player'),false);
+  assert.deepEqual(raw.rows.find((item:typeof ordinary)=>item.extra.player),ordinary);
+ }
+}));

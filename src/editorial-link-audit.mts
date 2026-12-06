@@ -78,3 +78,21 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  }
  return {articles:results,reverseLinks:[...reverse].map(([detailUrl,articles])=>({detailUrl,articles}))};
 }
+
+/** Render a bounded, crawlable HTML section for one exact reviewed detail.
+ * This is a pure renderer for a future archive adapter, not a publication hook.
+ * Always recompute the audit from the reviewed evidence rather than accepting
+ * arbitrary prebuilt links. Unknown details and empty coverage emit no section.
+ */
+export function renderReviewedEditorialCoverage(detailUrl:string,details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]):string {
+ const key=detailKey(detailUrl);
+ if(!key)return '';
+ const result=auditEditorialLinks(details,coverage);
+ const group=result.reverseLinks.find(entry=>detailKey(entry.detailUrl)===key);
+ if(!group?.articles.length)return '';
+ const escapeHtml=(value:string):string=>value.replace(/[&<>"']/gu,char=>(
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'} as Record<string,string>
+ )[char]);
+ const items=group.articles.map(post=>'<li><a href="'+escapeHtml(post.url)+'">'+escapeHtml(post.title)+'</a></li>').join('');
+ return '<section class="atn-editorial-coverage" dir="rtl" aria-label="تغطيات صحفية ذات صلة"><h2>تغطيات صحفية ذات صلة</h2><ul>'+items+'</ul></section>';
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditEditorialLinks} from '../src/editorial-link-audit.mts';
+import {auditEditorialLinks,renderReviewedEditorialCoverage} from '../src/editorial-link-audit.mts';
 const root='https://arabiatrend.com';
 const native=root+'/arab-trends-now?atn_topic='+'a'.repeat(64);
 const focused=(country:string)=>root+'/trend-archive/'+country+'-search-2026-12-06/?atn_item='+'b'.repeat(16);
@@ -69,4 +69,38 @@ test('pair review cannot introduce a link absent from published HTML; review evi
  const p=article([],{reviewedLinks:[{detailUrl:native,country:'sd',topicMatch:true}]});
  assert.deepEqual(auditEditorialLinks([detail(native)],[p]).reverseLinks,[]);
  assert.throws(()=>auditEditorialLinks([detail(native)],[article([native],{reviewedLinks:Array(101).fill({detailUrl:native,country:'sd',topicMatch:true})})]),/editorial_review_limit/);
+});
+
+test('reviewed coverage renders real descriptive HTML links for the exact six-country detail, not external media',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country);
+  const other=focused(country==='sd'?'eg':'sd');
+  const post=article([url,'https://media.example.com/video'],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const output=renderReviewedEditorialCoverage(url.replace('/?','?'),[detail(url,{country})],[post]);
+  assert.equal(output,'<section class="atn-editorial-coverage" dir="rtl" aria-label="تغطيات صحفية ذات صلة"><h2>تغطيات صحفية ذات صلة</h2><ul><li><a href="'+post.url+'">'+post.title+'</a></li></ul></section>');
+  assert.equal(renderReviewedEditorialCoverage(other,[detail(url,{country})],[post]),'');
+ }
+});
+test('coverage rendering omits empty, ambiguous, unreviewed, prohibited and forged article relationships',()=>{
+ const url=focused('sd');
+ const p=article([url]);
+ for(const post of [article([]),article([url],{reviewed:false}),article([url],{status:'draft'}),
+  article([url],{countries:['eg']}),article([url],{title:'<img src=x onerror=alert(1)>'}),
+  article([url],{url:'https://arabiatrend.com.evil.test/archives/123'}),
+  article([url],{reviewedLinks:[{detailUrl:url,country:'sd',topicMatch:false}]})]){
+  assert.equal(renderReviewedEditorialCoverage(url,[detail(url)],[post]),'');
+ }
+ assert.equal(renderReviewedEditorialCoverage(url,[detail(url),detail(url,{title:'موضوع مختلف'})],[p]),'');
+ assert.equal(renderReviewedEditorialCoverage(url+'#fragment',[detail(url)],[p]),'');
+ assert.equal(renderReviewedEditorialCoverage(native,[detail(native,{checked:false})],[article([native])]),'');
+});
+test('coverage renders separate reviewed articles at most once, retaining their exact internal URLs',()=>{
+ const url=focused('sd');
+ const posts=[article([url,url.replace('/?','?')]),article([url],{url:root+'/archives/88094/',title:'تطورات الأسواق المحلية'})];
+ const output=renderReviewedEditorialCoverage(url,[detail(url)],posts);
+ assert.equal((output.match(/<li>/gu)||[]).length,2);
+ assert.ok(output.includes('href="'+posts[0].url+'">'+posts[0].title+'</a>'));
+ assert.ok(output.includes('href="'+posts[1].url+'">'+posts[1].title+'</a>'));
+ assert.equal(renderReviewedEditorialCoverage(url,[detail(url)],[]),'');
+ assert.throws(()=>renderReviewedEditorialCoverage(url,[detail(url)],Array(6).fill(posts[0])),/editorial_audit_limit/);
 });

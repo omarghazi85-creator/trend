@@ -10,7 +10,7 @@ function fixture(responses:any[]){
  setAttribute(k:string,v:string){this.attrs[k]=v;},append(...nodes:any[]){this.children.push(...nodes);},replaceChildren(...nodes:any[]){this.children=nodes;},addEventListener(k:string,fn:any){this.handlers[k]=fn;},click(){return this.handlers.click?.();}};}};
  const root={ownerDocument:doc,children:[] as any[],replaceChildren(...nodes:any[]){this.children=nodes;}};
  const calls:any[]=[];
- const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(url:any,opts:any)=>{calls.push({url,opts});const r=responses.shift();if(!r)throw Error('unexpected');return {ok:!r.status,status:r.status??200,json:async()=>r.data??r};}});
+ const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(url:any,opts:any)=>{calls.push({url,opts});const r=await responses.shift();if(!r)throw Error('unexpected');return {ok:!r.status,status:r.status??200,json:async()=>r.data??r};}});
  const section=mountAdminDashboard(root,{client});
  const [,message,first,next,list,label,find,details,decision,history,more,audit]=section.children;
  const [actionLabel,levelLabel,prepare,confirmation,apply]=decision.children;
@@ -71,4 +71,35 @@ test('invalid lookup and silent input changes cannot execute the old decision',a
 test('mount with no administrator client fails explicitly',()=>{
  const f=fixture([]);unmountAdminDashboard(f.root);
  assert.throws(()=>mountAdminDashboard(f.root,{}),/invalid_admin_dashboard/);
+});
+
+test('in-flight history does not reveal a previous membership after a lookup edit',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const f=fixture([listing,found,waiting,found]);
+ f.query.value=m.number;await f.find.click();
+ const request=f.history.click();
+ assert.equal(f.calls.length,3);
+ f.query.value='AT-000002';f.query.handlers.input();
+ release({items:[row],next:2});await request;
+ assert.equal(f.audit.children.length,0);
+ assert.equal(f.details.hidden,true);
+ assert.equal(f.more.hidden,true);
+ f.query.value=m.number;await f.find.click();
+ assert.equal(f.details.hidden,false);
+ assert.equal(f.audit.children.length,0);
+});
+test('silent lookup changes also discard in-flight history and clear the selected member',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const f=fixture([listing,found,waiting]);
+ f.query.value=m.number;await f.find.click();
+ const request=f.history.click();
+ f.query.value='AT-000002';
+ release({items:[],next:null});await request;
+ assert.equal(f.details.hidden,true);
+ assert.equal(f.audit.children.length,0);
+ assert.equal(f.more.hidden,true);
+ assert.match(f.message.textContent,/أعد الاستعلام/);
 });

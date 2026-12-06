@@ -24,6 +24,28 @@ final class ATN_Community_Schema_Readiness {
         ],
     ];
 
+    // Match the existing adapter DDL, accepting optional integer display widths
+    // reported by MariaDB/MySQL versions. A unique index on a truncated or
+    // case-insensitive token is not equivalent to the intended token contract.
+    private const TYPES = [
+        'members'=>['id'=>'bigint unsigned','user_id'=>'bigint unsigned','country'=>'char(2)',
+            'level'=>'varchar(20)','joined_on'=>'date','expires_on'=>'date','suspended'=>'tinyint unsigned',
+            'verification_token'=>'char(64)','revision'=>'bigint unsigned'],
+        'quota'=>['action'=>'varchar(24)','bucket'=>'smallint unsigned','window_start'=>'bigint unsigned','hits'=>'smallint unsigned'],
+        'audit'=>['id'=>'bigint unsigned','member_id'=>'bigint unsigned','actor_user_id'=>'bigint unsigned',
+            'old_level'=>'varchar(20)','new_level'=>'varchar(20)','old_suspended'=>'tinyint unsigned',
+            'new_suspended'=>'tinyint unsigned','revision'=>'bigint unsigned','changed_at'=>'datetime'],
+    ];
+
+    private static function columnTypeMatches(array $metadata, string $expected): bool {
+        $type = strtolower((string) ($metadata['column_type'] ?? ''));
+        $type = preg_replace('/^(bigint|smallint|tinyint)\\([0-9]+\\) unsigned$/D', '$1 unsigned', $type);
+        if ($expected === 'datetime' && $type === 'datetime(0)') { $type = 'datetime'; }
+        if ($type !== $expected || !array_key_exists('collation_name', $metadata)) { return false; }
+        $text = strpos($expected, 'char(') !== false;
+        return $text ? $metadata['collation_name'] === 'ascii_bin' : $metadata['collation_name'] === null;
+    }
+
     public function __construct($wpdb) {
         $this->db = $wpdb;
         foreach (self::CONTRACT as $key => $contract) {
@@ -54,7 +76,8 @@ final class ATN_Community_Schema_Readiness {
     public function inspect(): array {
         $tables = $this->metadata("SELECT TABLE_NAME AS table_name, ENGINE AS engine, TABLE_TYPE AS table_type
             FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
-        $columns = $this->metadata("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, EXTRA AS extra
+        $columns = $this->metadata("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, EXTRA AS extra,
+            COLUMN_TYPE AS column_type, COLLATION_NAME AS collation_name
             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
         $indexes = $this->metadata("SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name,
             NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS seq_in_index, COLUMN_NAME AS column_name, SUB_PART AS sub_part
@@ -85,6 +108,9 @@ final class ATN_Community_Schema_Readiness {
                 // keys (SQL permits multiple NULLs in a UNIQUE index).
                 if (($matches[0]['is_nullable'] ?? null) !== 'NO') {
                     $issues[] = 'nullable_or_unknown_column:' . $column;
+                }
+                if (!self::columnTypeMatches($matches[0], self::TYPES[$key][$column])) {
+                    $issues[] = 'invalid_column_type_or_collation:' . $column;
                 }
                 // Membership numbers and audit IDs rely on database allocation.
                 if ($column === 'id' && strtolower((string) ($matches[0]['extra'] ?? '')) !== 'auto_increment') {

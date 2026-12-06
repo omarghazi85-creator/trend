@@ -21,10 +21,15 @@ $contract=[
  'quota'=>[['action','bucket','window_start','hits'],['PRIMARY'=>['action','bucket']]],
  'audit'=>[['id','member_id','actor_user_id','old_level','new_level','old_suspended','new_suspended','revision','changed_at'],['PRIMARY'=>['id'],'member_revision'=>['member_id','revision']]]
 ];
+$types=[
+ 'members'=>['id'=>'bigint(20) unsigned','user_id'=>'bigint unsigned','country'=>'char(2)','level'=>'varchar(20)','joined_on'=>'date','expires_on'=>'date','suspended'=>'tinyint(3) unsigned','verification_token'=>'char(64)','revision'=>'bigint unsigned'],
+ 'quota'=>['action'=>'varchar(24)','bucket'=>'smallint(5) unsigned','window_start'=>'bigint unsigned','hits'=>'smallint unsigned'],
+ 'audit'=>['id'=>'bigint unsigned','member_id'=>'bigint unsigned','actor_user_id'=>'bigint unsigned','old_level'=>'varchar(20)','new_level'=>'varchar(20)','old_suspended'=>'tinyint unsigned','new_suspended'=>'tinyint unsigned','revision'=>'bigint unsigned','changed_at'=>'datetime(0)']
+];
 foreach($contract as $key=>[$columns,$indexes]){
  $name='wp_atn_community_'.$key;
  $db->tables[]=['table_name'=>$name,'engine'=>'InnoDB','table_type'=>'BASE TABLE'];
- foreach($columns as $column)$db->columns[]=['table_name'=>$name,'column_name'=>$column,'is_nullable'=>'NO','extra'=>$column==='id'?'auto_increment':''];
+ foreach($columns as $column)$db->columns[]=['table_name'=>$name,'column_name'=>$column,'is_nullable'=>'NO','extra'=>$column==='id'?'auto_increment':'','column_type'=>$types[$key][$column],'collation_name'=>strpos($types[$key][$column],'char(')!==false?'ascii_bin':null];
  foreach($indexes as $index=>$parts)foreach($parts as $i=>$part)$db->indexes[]=['table_name'=>$name,'index_name'=>$index,'seq_in_index'=>(string)($i+1),'non_unique'=>'0','column_name'=>$part,'sub_part'=>null];
 }
 $check=new ATN_Community_Schema_Readiness($db);
@@ -68,4 +73,19 @@ test('schema readiness rejects ambiguous metadata and checks audit auto allocati
  assert.equal(result.ready,false);
  assert.deepEqual(result.issues.members,['missing_or_ambiguous_column:user_id']);
  assert.deepEqual(result.issues.audit,['missing_auto_increment:id']);
+});
+
+test('schema readiness blocks truncated tokens, incorrect collation and incompatible numeric or date types',()=>{
+ const result=run("$db->columns[0]['column_type']='int unsigned';foreach($db->columns as &$r){if($r['column_name']==='verification_token'){$r['column_type']='char(32)';$r['collation_name']='ascii_general_ci';}if($r['column_name']==='expires_on')$r['column_type']='varchar(10)';if($r['column_name']==='bucket')$r['column_type']='tinyint unsigned';if($r['column_name']==='changed_at')unset($r['collation_name']);}unset($r);echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues.members,['invalid_column_type_or_collation:id','invalid_column_type_or_collation:expires_on','invalid_column_type_or_collation:verification_token']);
+ assert.deepEqual(result.issues.quota,['invalid_column_type_or_collation:bucket']);
+ assert.deepEqual(result.issues.audit,['invalid_column_type_or_collation:changed_at']);
+});
+test('schema readiness rejects case-insensitive token and action fields independently of their length',()=>{
+ const result=run("foreach($db->columns as &$r){if($r['column_name']==='verification_token'||$r['column_name']==='action')$r['collation_name']='ascii_general_ci';}unset($r);echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues.members,['invalid_column_type_or_collation:verification_token']);
+ assert.deepEqual(result.issues.quota,['invalid_column_type_or_collation:action']);
+ assert.deepEqual(result.issues.audit,[]);
 });

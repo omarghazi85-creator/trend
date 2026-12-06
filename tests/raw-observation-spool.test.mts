@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
+
+const day='2026-12-04';
+const row=(country:string)=>({country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',sourceUrl:'https://example.com/news',mediaUrl:'https://example.com/image.jpg'});
+const batch=(country:string,rows:unknown[])=>JSON.stringify({country,day,rows});
+async function withDirectory(fn:(directory:string)=>Promise<void>){
+ const directory=await mkdtemp(join(tmpdir(),'atn-raw-'));
+ try{await fn(directory);}finally{await rm(directory,{recursive:true,force:true});}
+}
+
+test('external spool writes only admitted raw observations in six countries and preserves source links',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const result=await persistRawObservationBatch(directory,batch(country,[
+   clean,{...clean,description:'OnlyFans'},{...clean,extra:{poster:'https://pornhub.com/image'}},
+   {...clean,observedAt:'2026-12-03T09:00:00Z'},{...clean,country:'zz'}
+  ]));
+  assert.equal(result.status,'stored',country);
+  assert.equal(result.accepted,1);assert.equal(result.rejected,4);
+  assert.ok(result.file);assert.match(result.digest!,/^[0-9a-f]{64}$/);
+  const raw=await readFile(result.file!,'utf8');
+  assert.deepEqual(JSON.parse(raw),{country,day,rows:[clean]});
+  assert.equal(raw.includes('OnlyFans'),false);assert.equal(raw.includes('pornhub'),false);
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));
+
+test('raw spool creates no file for empty or entirely rejected batches',()=>withDirectory(async directory=>{
+ for(const rows of [[],[{...row('sd'),term:'OnlyFans'}]]){
+  const r=await persistRawObservationBatch(directory,batch('sd',rows));
+  assert.equal(r.status,'empty');assert.equal(r.file,null);assert.equal(r.accepted,0);
+ }
+ assert.deepEqual(await readdir(directory),[]);
+}));
+
+test('reordered concurrent retries deduplicate without replacing earlier raw observations',()=>withDirectory(async directory=>{
+ const first=row('so'),second={...first,source:'youtube',observedAt:day+'T10:00:00Z'};
+ const results=await Promise.all([
+  persistRawObservationBatch(directory,batch('so',[first,second])),
+  persistRawObservationBatch(directory,batch('so',[second,first,first]))
+ ]);
+ assert.deepEqual(results.map(r=>r.status).sort(),['stored','unchanged']);
+ assert.equal(results[0].digest,results[1].digest);
+ assert.equal((await readdir(directory)).length,1);
+ assert.equal(JSON.parse(await readFile(results[0].file!,'utf8')).rows.length,2);
+ const next=await persistRawObservationBatch(directory,batch('so',[{...first,term:'الطقس اليوم'}]));
+ assert.equal(next.status,'stored');
+ assert.equal((await readdir(directory)).length,2);
+}));
+
+test('invalid input and conflicting files fail closed without replacing the stored file',()=>withDirectory(async directory=>{
+ await assert.rejects(persistRawObservationBatch(directory,batch('zz',[])),/invalid_country_or_day/);
+ await assert.rejects(persistRawObservationBatch(directory,batch('sa',Array(201).fill(row('sa')))),/invalid_batch|payload_too_large/);
+ await assert.rejects(persistRawObservationBatch(directory,' '.repeat(100001)),/payload_too_large/);
+ assert.deepEqual(await readdir(directory),[]);
+ const r=await persistRawObservationBatch(directory,batch('sa',[row('sa')]));
+ await writeFile(r.file!,'corrupt');
+ await assert.rejects(persistRawObservationBatch(directory,batch('sa',[row('sa')])),/raw_spool_digest_conflict/);
+ assert.equal(await readFile(r.file!,'utf8'),'corrupt');
+ assert.equal((await readdir(directory)).length,1);
+}));
+
+test('retry refuses a symlink even when its destination contains exactly the expected batch',()=>withDirectory(async directory=>{
+ const input=batch('dj',[row('dj')]);
+ const r=await persistRawObservationBatch(directory,input);
+ const target=join(directory,'existing-target.json');
+ const original=await readFile(r.file!);
+ await writeFile(target,original);
+ await unlink(r.file!);
+ await symlink(target,r.file!);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.equal((await lstat(r.file!)).isSymbolicLink(),true);
+ assert.deepEqual(await readFile(target),original);
+ assert.deepEqual((await readdir(directory)).sort(),[r.file!.split('/').pop()!,'existing-target.json'].sort());
+}));
+
+test('retry rejects oversized existing files without replacing them or leaving temporary files',()=>withDirectory(async directory=>{
+ const input=batch('km',[row('km')]);
+ const r=await persistRawObservationBatch(directory,input);
+ // Sparse file: exercise the size check without allocating a large fixture.
+ await truncate(r.file!,2*1024*1024);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.equal((await lstat(r.file!)).size,2*1024*1024);
+ assert.equal((await readdir(directory)).length,1);
+}));
+
+test('direct raw ingest refuses nonprivate and symbolic spool directories before writing',()=>withDirectory(async root=>{
+ const target=join(root,'private');
+ const publicDir=join(root,'shared');
+ const alias=join(root,'alias');
+ await mkdir(target,{mode:0o700});
+ await mkdir(publicDir,{mode:0o700});
+ await chmod(publicDir,0o755);
+ await symlink(target,alias,'dir');
+ const input=batch('sd',[row('sd')]);
+ for(const directory of ['.',publicDir,alias,alias+'/',join(root,'missing')]){
+  await assert.rejects(persistRawObservationBatch(directory,input),/invalid_directory/);
+ }
+ assert.deepEqual(await readdir(target),[]);
+ assert.deepEqual(await readdir(publicDir),[]);
+ const stored=await persistRawObservationBatch(target+'/',input);
+ assert.equal(stored.status,'stored');
+ assert.equal((await readdir(target)).length,1);
+}));
+
+test('retry refuses a nonprivate existing batch even if its digest and bytes match',()=>withDirectory(async directory=>{
+ const input=batch('sd',[row('sd')]);
+ const r=await persistRawObservationBatch(directory,input);
+ const before=await readFile(r.file!);
+ await chmod(r.file!,0o644);
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.deepEqual(await readFile(r.file!),before);
+ assert.equal((await lstat(r.file!)).mode&0o777,0o644);
+ assert.equal((await readdir(directory)).length,1);
+ await chmod(r.file!,0o600);
+ assert.equal((await persistRawObservationBatch(directory,input)).status,'unchanged');
+}));
+
+
+test('raw spool excludes unchecked flattened lazy-image destinations before writing',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const safe={...row(country),extra:{'data-original':'https://example.com/photo.jpg'}};
+  const invalid=['data-original','data-bg','data-background','data-background-image','data-lazy-background'].map(key=>({...row(country),extra:{[key]:'/relative.jpg'}}));
+  const result=await persistRawObservationBatch(directory,batch(country,[safe,...invalid]));
+  assert.equal(result.accepted,1);assert.equal(result.rejected,invalid.length);
+  assert.deepEqual(JSON.parse(await readFile(result.file!,'utf8')),{country,day,rows:[safe]});
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));
+
+// Inject a directory fsync failure: a collector must not acknowledge a batch
+// merely because the file link exists. Retrying must preserve the same bytes.
+test('raw spool acknowledges only after directory sync and safely retries a failed sync',t=>withDirectory(async directory=>{
+ const probe=await open(directory,'r');
+ const prototype=Object.getPrototypeOf(probe);
+ const originalSync=prototype.sync;
+ await probe.close();
+ const calls:string[]=[];
+ let failDirectory=true;
+ t.mock.method(prototype,'sync',async function(this:FileHandle){
+  const kind=(await this.stat()).isDirectory()?'directory':'file';
+  calls.push(kind);
+  if(kind==='directory'&&failDirectory){failDirectory=false;throw new Error('injected_directory_sync_failure');}
+  return originalSync.call(this);
+ });
+ const input=batch('km',[row('km')]);
+ await assert.rejects(persistRawObservationBatch(directory,input),/injected_directory_sync_failure/);
+ const names=await readdir(directory);
+ assert.equal(names.length,1);assert.match(names[0],/^km-2026-12-04-[a-f0-9]{64}\.json$/);
+ const before=await readFile(join(directory,names[0]));
+ const retry=await persistRawObservationBatch(directory,input);
+ assert.equal(retry.status,'unchanged');
+ assert.deepEqual(await readFile(retry.file!),before);
+ assert.deepEqual(await readdir(directory),names);
+ assert.deepEqual(calls,['file','directory','file','directory']);
+}));
+
+test('Media RSS player destinations are screened before raw storage across six countries',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/player';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const keys=['media:player','media_player','media.player','mediaPlayer','@_media:player','media%3aplayer'];
+  const good=keys.map(key=>({...clean,extra:{[key]:{url:safe,width:640}}}));
+  const bad=keys.flatMap(key=>['/relative-player','news.example.com/player',{width:640},[safe,'/relative-player'],{url:safe,$:{url:'/relative-player'}}].map(value=>({...clean,extra:{[key]:value}})));
+  const ordinary={...clean,extra:{player:'Football player'}};
+  const result=await persistRawObservationBatch(directory,batch(country,[...good,...bad,ordinary]));
+  assert.equal(result.accepted,good.length+1,country);
+  assert.equal(result.rejected,bad.length,country);
+  const raw=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(raw.rows.length,good.length+1);
+  assert.equal(JSON.stringify(raw).includes('relative-player'),false);
+  assert.deepEqual(raw.rows.find((item:typeof ordinary)=>item.extra.player),ordinary);
+ }
+}));

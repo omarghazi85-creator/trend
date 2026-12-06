@@ -528,6 +528,42 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // HTML-derived feed adapters may preserve video poster or image longdesc
+  // attributes as plain metadata instead of href/src. These are destinations,
+  // never prose: require an individually screened absolute HTTPS URL.
+  // Do not apply the rule to ambiguous generic fields such as background.
+  if(/^(?:poster|dataposter|videoposter|longdesc|imagelongdesc)$/iu.test(pluralDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
+  // HTML adapters also flatten lazy image destinations into data-* keys.
+  // Match the existing HTML attribute policy without treating generic
+  // background or original editorial labels as URLs.
+  if(/^(?:dataoriginal|databg|databackground|databackgroundimage|datalazybackground)$/iu.test(pluralDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
+  // RSS/Media RSS and JSON adapters also expose images or thumbnails as
+  // bare URL strings. A relative path or plain hostname in these fields
+  // must not be retained as prose; structured objects still undergo the
+  // existing recursive checks (including RSS image captions and titles).
+  // Repeated image/thumbnail elements and Media RSS content may be
+  // represented as arrays of bare destinations instead of URL objects.
+  // Validate every scalar candidate before recursion; keep ordinary
+  // article content as prose and structured media captions unchanged.
+  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||/^media:?content$/iu.test(compactDestinationKey)){
+   const candidates=Array.isArray(entry)?entry:[entry];
+   if(candidates.length>24||candidates.some(candidate=>
+    candidate!==undefined&&candidate!==null&&
+    (typeof candidate==='string'
+     ?candidate.trim()!==''&&!isEditorialSourceUrlAllowed(candidate)
+     :typeof candidate!=='object'||Array.isArray(candidate))))return false;
+   // Structured media objects still pass through the bounded recursive gate.
+  }
+  // Open Graph and Twitter Card adapters flatten media properties into
+  // namespaced keys. Screen exact destination aliases without treating
+  // descriptive properties (e.g. og:image:alt or twitter:card) as URLs.
+  if(/^(?:(?:og|opengraph):?(?:image|video|audio)|twitter:?(?:image|player)(?::?stream)?)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){
@@ -536,6 +572,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^(?:ping|attributionsrc)$/iu.test(pluralDestinationKey)){
    return isEditorialFeedUrlListAllowed(entry);
   }
+  // Media RSS player elements point to an external player, not descriptive
+  // prose. Screen scalar, repeated and XML attribute representations before
+  // raw persistence. Do not reinterpret ordinary fields such as player names.
+  if(/^media:?player$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;

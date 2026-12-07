@@ -61,9 +61,11 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
    const id=b.detailUrl.split('=')[1];
    const previous=merged.get(id);
    if(!previous){merged.set(id,b);continue;}
-   // Conflicting titles or slash aliases need human reconciliation. Do not
-   // silently replace an exact URL, prior editorial evidence, or an article.
-   if(previous.detailUrl!==b.detailUrl||previous.detailTitle!==b.detailTitle||previous.country!==b.country)return fail();
+   // readBlocks already validates the exact parent and unique focus ID.
+   // The only allowed URL alias is the trailing slash before atn_item;
+   // preserve the previously reviewed URL rather than replacing it.
+   if(previous.detailUrl.replace('/?atn_item=','?atn_item=')!==b.detailUrl.replace('/?atn_item=','?atn_item=')||
+      previous.detailTitle!==b.detailTitle||previous.country!==b.country)return fail();
    const articles=new Map(previous.articles.map(a=>[a.url.replace(/\/$/u,''),a]));
    for(const a of b.articles){
     const key=a.url.replace(/\/$/u,'');

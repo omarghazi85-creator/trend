@@ -40,6 +40,20 @@ jobs:
             node --check "$file"
           done
 
+      - name: Check reviewed coverage transactions against disposable MySQL
+        if: startsWith(github.ref, 'refs/heads/batch/')
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          sudo systemctl start mysql
+          MYSQL_PWD=root mysql -uroot <<'SQL'
+          CREATE DATABASE atn_coverage_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+          CREATE USER 'atn_coverage_ci'@'localhost' IDENTIFIED BY 'atn_fixture_only';
+          GRANT ALL ON atn_coverage_ci.* TO 'atn_coverage_ci'@'localhost';
+          SQL
+          php -l tests/editorial-coverage-mysql.php
+          php tests/editorial-coverage-mysql.php
+
       - name: Verify WordPress plugin archive matches source
         run: |
           python3 - <<'PY'

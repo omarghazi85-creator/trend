@@ -3,6 +3,7 @@
  * candidates, for a separate authorized editorial review and import.
  */
 import {buildEditorialCoverageSnapshot} from '../src/editorial-coverage-snapshot.mts';
+import {planWordPressCoverageMerge} from '../src/editorial-coverage-merge.mts';
 import {Readable} from 'node:stream';
 import {readBoundedJsonStream} from '../src/bounded-json.mts';
 
@@ -31,10 +32,15 @@ function wordpressPages(snapshot:ReturnType<typeof buildEditorialCoverageSnapsho
 }
 try{
  const args=process.argv.slice(2);
- if(args.length>1||(args.length===1&&args[0]!=='--wordpress-pages'))throw new Error('invalid_editorial_evidence');
+ if(args.length>1||(args.length===1&&!['--wordpress-pages','--wordpress-merge'].includes(args[0])))throw new Error('invalid_editorial_evidence');
  const input=await readBoundedJsonStream(Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,null,1_500_000);
  const snapshot=buildEditorialCoverageSnapshot(input);
- console.log(JSON.stringify(args.length?wordpressPages(snapshot):snapshot));
+ if(args[0]==='--wordpress-merge'){
+  const candidate=wordpressPages(snapshot);
+  if(candidate.unsupportedDetails)throw new Error('unsupported_wordpress_detail');
+  const current=(input as {currentPages?:unknown}).currentPages;
+  console.log(JSON.stringify(planWordPressCoverageMerge(candidate.pages,current)));
+ }else console.log(JSON.stringify(args.length?wordpressPages(snapshot):snapshot));
 }catch{
  console.error(JSON.stringify({error:'editorial_coverage_snapshot_rejected'}));
  process.exitCode=1;

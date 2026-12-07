@@ -88,3 +88,38 @@ test('WordPress handoff emits empty candidates for missing reviews and rejects u
  assert.deepEqual(JSON.parse(ok.stdout).pages,[]);
  const bad=run('--publish');assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
 });
+
+test('offline merge preserves untouched details and existing reviewed articles; retries are no-ops',()=>{
+ const s=sample('sd'),pageUrl=focus('sd').split('?')[0];
+ const oldArticle={url:root+'/archives/456',title:'تقرير سابق عن الأسواق'};
+ const block={detailUrl:focus('sd'),detailTitle:s.details[0].title,country:'sd',articles:[oldArticle]};
+ const untouched={...block,detailUrl:focus('sd').replace('b'.repeat(16),'a'.repeat(16))};
+ const old=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[block,untouched]});
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(metaValue:string|null)=>spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{input:JSON.stringify({...s,currentPages:[{pageUrl,metaValue}]}),encoding:'utf8',timeout:5000});
+ const first=run(old);assert.equal(first.status,0,first.stderr);
+ const plan=JSON.parse(first.stdout);assert.equal(plan.scope,'offline_wordpress_coverage_merge_only');
+ assert.equal(plan.updates.length,1);assert.equal(plan.updates[0].expectedMetaValue,old);
+ const next=JSON.parse(plan.updates[0].metaValue);
+ assert.deepEqual(next.blocks,[{...block,articles:[oldArticle,{url:s.coverage[0].url,title:s.coverage[0].title}]},untouched]);
+ const retry=run(plan.updates[0].metaValue);assert.equal(retry.status,0,retry.stderr);
+ assert.deepEqual(JSON.parse(retry.stdout).updates,[]);
+ const absent=run(null);assert.equal(absent.status,0,absent.stderr);
+ assert.equal(JSON.parse(absent.stdout).updates[0].expectedMetaValue,null);
+});
+test('offline merge rejects missing baselines, conflicts, and over-capacity without emitting data',()=>{
+ const s=sample('km'),pageUrl=focus('km').split('?')[0];
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const block={detailUrl:focus('km'),detailTitle:s.details[0].title,country:'km',articles:[{url:s.coverage[0].url,title:s.coverage[0].title}]};
+ const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+ const entry=(metaValue:string|null)=>({pageUrl,metaValue});
+ for(const currentPages of [undefined,[],[entry('')],[{pageUrl:focus('sd').split('?')[0],metaValue:null}],
+ [entry(wrap([{...block,country:'sd'}]))],[entry(wrap([{...block,detailTitle:'عنوان مختلف'}]))],
+ [entry(wrap([{...block,detailUrl:block.detailUrl.replace('/?','?')}]))],
+ [entry(wrap([{...block,articles:[{...block.articles[0],title:'عنوان مختلف'}]}]))],
+ [entry(wrap([{...block,articles:Array.from({length:5},(_,i)=>({url:root+'/archives/'+(200+i),title:'تقرير سابق'}))}]))],
+ [entry(wrap([block,block]))],[entry(wrap([{...block,html:'private-test-marker'}]))]]){
+  const bad=spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{input:JSON.stringify({...s,currentPages}),encoding:'utf8',timeout:5000});
+  assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');assert.ok(!bad.stderr.includes('private-test-marker'));
+ }
+});

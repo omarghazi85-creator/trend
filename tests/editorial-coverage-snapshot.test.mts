@@ -56,3 +56,35 @@ test('CLI accepts bounded JSON and emits no snapshot or private evidence on erro
   assert.ok(!bad.stderr.includes('private-test-marker'));
  }
 });
+
+test('WordPress handoff groups exact reviewed details by parent page without HTML or writes',()=>{
+ const s=sample('sd'), second=focus('sd').replace('b'.repeat(16),'a'.repeat(16)).replace('/?','?');
+ const other=focus('so'), native=root+'/arab-trends-now/?atn_topic='+'c'.repeat(64);
+ const details=[...s.details,...[second,other,native].map((url,i)=>({url,title:'الأسواق المحلية',checked:true,country:i===1?'so':'sd'}))];
+ const hrefs=details.map(d=>d.url);
+ const coverage=[{...s.coverage[0],hrefs,countries:['sd','so'],reviewedLinks:details.map(d=>({detailUrl:d.url,country:d.country,topicMatch:true}))}];
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-pages'],{input:JSON.stringify({details,coverage}),encoding:'utf8',timeout:5000});
+ assert.equal(run.status,0,run.stderr);
+ const result=JSON.parse(run.stdout);
+ assert.equal(result.scope,'offline_wordpress_coverage_candidates_only');
+ assert.equal(result.unsupportedDetails,1);
+ assert.equal(result.pages.length,2);
+ for(const page of result.pages){
+  assert.equal(page.metaKey,'_atn_reviewed_coverage_v1');
+  assert.ok(Buffer.byteLength(page.metaValue,'utf8')<=262144);
+  const data=JSON.parse(page.metaValue);
+  assert.equal(data.version,1);
+  assert.equal(data.scope,'offline_reviewed_coverage_only');
+  const expected=page.pageUrl.includes('/sd-')?[focus('sd'),second]:[other];
+  assert.deepEqual(data.blocks.map((b:{detailUrl:string})=>b.detailUrl),expected);
+  assert.ok(data.blocks.every((b:Record<string,unknown>)=>!('html' in b)));
+ }
+});
+test('WordPress handoff emits empty candidates for missing reviews and rejects unknown flags',()=>{
+ const s=sample('km'),script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(flag:string)=>spawnSync(process.execPath,['--experimental-strip-types',script,flag],{input:JSON.stringify({...s,coverage:[{...s.coverage[0],reviewed:false}]}),encoding:'utf8',timeout:5000});
+ const ok=run('--wordpress-pages');assert.equal(ok.status,0,ok.stderr);
+ assert.deepEqual(JSON.parse(ok.stdout).pages,[]);
+ const bad=run('--publish');assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
+});

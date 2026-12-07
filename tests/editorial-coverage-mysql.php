@@ -95,13 +95,23 @@ $next=$snapshot($block);
 $db=new FixtureDb($pdo);
 $writer=new ATN_Reviewed_Coverage_Write($db);
 $cache=[];
-$save=static fn($expected,$value)=>$writer->save('POST',10,$page,$expected,$value,ATN_Reviewed_Coverage_Write::nonceAction(10,$expected,$value));
+$save=static function($expected,$value) use ($writer,$page) {
+    $review=ATN_Reviewed_Coverage_Write::reviewFingerprint(10,$page,$expected,$value);
+    return $writer->save('POST',10,$page,$expected,$value,ATN_Reviewed_Coverage_Write::nonceAction(10,$expected,$value,$review),$review);
+};
 $read=static fn()=> $other->query("SELECT meta_value FROM wp_postmeta WHERE post_id=10 AND meta_key='_atn_reviewed_coverage_v1'")->fetchAll(PDO::FETCH_COLUMN);
 $reject=static function($expected,$value,$reason) use ($save) {
     try { $save($expected,$value); }
     catch (DomainException $e) { check($e->getMessage()===$reason,'unexpected_rejection'); return; }
     throw new RuntimeException('expected_rejection_missing');
 };
+// A previously accepted legacy nonce must not reach the real database.
+try {
+    $writer->save('POST',10,$page,null,$old,ATN_Reviewed_Coverage_Write::nonceAction(10,null,$old));
+    throw new LogicException('legacy_nonce_accepted');
+} catch (DomainException $e) { check($e->getMessage()==='invalid_review','legacy_nonce_wrong_rejection'); }
+check($read()===[] && !$pdo->inTransaction() && $cache===[],'legacy_nonce_wrote');
+echo "PASS: legacy nonce without content fingerprint rejected before writing\n";
 check($save(null,$old)==='saved','insert_failed');
 check($read()===[$old],'insert_not_committed');
 check($cache===[[10,'post_meta']],'insert_cache');

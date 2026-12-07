@@ -146,8 +146,9 @@ final class ATN_Reviewed_Coverage_Write {
         $preview = self::reviewPreview($page,$expected,$next);
         return self::fingerprint($post,self::collectReviewedPosts($post,self::additions($preview['prior'],$preview['candidate'])));
     }
-    /** The nonce must be issued only after a human reviews these exact bytes.
+    /** The nonce binds the preview bytes and its content fingerprint.
      * No generic endpoint is provided. A null baseline means absent, not empty.
+     * The writer rejects a missing fingerprint even with a valid legacy nonce.
      */
     public static function nonceAction(int $id, ?string $expected, string $next, ?string $reviewFingerprint = null): string {
         return 'atn_reviewed_coverage_' . $id . '_' . hash('sha256', json_encode([$expected,$next,$reviewFingerprint], JSON_THROW_ON_ERROR));
@@ -159,7 +160,7 @@ final class ATN_Reviewed_Coverage_Write {
         }
         if (strlen($next) > self::LIMIT || ($expected !== null && strlen($expected) > self::LIMIT) ||
             $nonce === '' || strlen($nonce) > 256 ||
-            ($reviewFingerprint !== null && !preg_match('/^[a-f0-9]{64}$/D',$reviewFingerprint)) ||
+            ($reviewFingerprint === null || !preg_match('/^[a-f0-9]{64}$/D',$reviewFingerprint)) ||
             wp_verify_nonce($nonce, self::nonceAction($id,$expected,$next,$reviewFingerprint)) === false) {
             throw new DomainException('invalid_review');
         }
@@ -174,7 +175,7 @@ final class ATN_Reviewed_Coverage_Write {
         $new = self::blocks($next,$page,$m[1]);
         $added = self::additions($old,$new);
         $reviewedPosts = self::collectReviewedPosts($post,$added);
-        if ($reviewFingerprint !== null && !hash_equals($reviewFingerprint,self::fingerprint($post,$reviewedPosts))) {
+        if (!hash_equals($reviewFingerprint,self::fingerprint($post,$reviewedPosts))) {
             throw new DomainException('stale_article');
         }
         if (!$added) { return 'unchanged'; }

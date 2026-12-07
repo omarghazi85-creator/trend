@@ -39,8 +39,12 @@ class DB {
 }
 $x=json_decode(stream_get_contents(STDIN),true);$cache=[];$db=new DB();
 $w=new ATN_Reviewed_Coverage_Write($db);
-$nonce=ATN_Reviewed_Coverage_Write::nonceAction(10,$x['expected'],$x['next']);
-try{$out=$w->save('POST',10,$x['page'],$x['expected'],$x['next'],($x['bad_nonce']??false)?'bad':$nonce);}
+try{
+ $review=($x['missing_review']??false)?null:ATN_Reviewed_Coverage_Write::reviewFingerprint(10,$x['page'],$x['expected'],$x['next']);
+ if($x['stale_review']??false)$review=str_repeat('a',64);
+ $nonce=ATN_Reviewed_Coverage_Write::nonceAction(10,$x['expected'],$x['next'],$review);
+ $out=$w->save('POST',10,$x['page'],$x['expected'],$x['next'],($x['bad_nonce']??false)?'bad':$nonce,$review);
+}
 catch(Throwable $e){$out=$e->getMessage();}
 echo json_encode([$out,$db->events,$cache]);
 `;
@@ -86,4 +90,10 @@ test('concurrent article change after the initial WordPress read aborts before m
   assert.ok(!events.some((s:string)=>/^(INSERT|UPDATE|SELECT meta_id)/.test(s)));
   assert.deepEqual(cache,[]);
  }
+});
+
+test('writer cannot bypass content review with a valid legacy nonce or a signed stale fingerprint',()=>{
+ assert.deepEqual(run({missing_review:true}),['invalid_review',[],[]]);
+ assert.deepEqual(run({stale_review:true}),['stale_article',[],[]]);
+ assert.deepEqual(run({next:old,missing_review:true}),['invalid_review',[],[]]);
 });

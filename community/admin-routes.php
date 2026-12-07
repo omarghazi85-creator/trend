@@ -65,7 +65,7 @@ final class ATN_Community_Admin_Routes {
         unset($q['rest_route']);
         $allowed = $action === 'members' ? ['after','limit'] :
             ($action === 'history' ? ['after_revision','limit'] : []);
-        if (array_diff(array_keys($q), $allowed) || $r->get_body() !== '') {
+        if (array_diff(array_keys($q), $allowed) || ($r->get_body() ?? '') !== '') {
             throw new InvalidArgumentException('invalid_payload');
         }
         if ($action === 'members') {

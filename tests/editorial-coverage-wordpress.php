@@ -206,6 +206,14 @@ $restNonce=wp_create_nonce('wp_rest');
 $view=atn_ci_rest('GET','/membership',null,[],$restNonce);
 atn_ci_check($view->get_status()===200 && $view->get_data()['member']===$renewed,'community_rest_owner_view');
 atn_ci_private_response($view);
+// A programmatic REST GET has null body; an HTTP GET may have an empty string.
+// Both must work, but even a small supplied JSON body must fail closed.
+$emptyRead=new WP_REST_Request('GET','/atn-community/v1/membership');
+$emptyRead->set_header('X-WP-Nonce',$restNonce);
+$emptyRead->set_body('');
+atn_ci_check(rest_do_request($emptyRead)->get_status()===200,'community_rest_explicit_empty_body');
+atn_ci_check(atn_ci_rest('GET','/membership',['unexpected'=>true],[],$restNonce)->get_status()===400,
+    'community_rest_owner_get_body_rejected');
 atn_ci_check(atn_ci_rest('GET','/membership')->get_status()===403,'community_rest_missing_nonce');
 atn_ci_check(atn_ci_rest('GET','/admin/members',null,[],$restNonce)->get_status()===403,
     'community_rest_member_not_admin');
@@ -242,6 +250,8 @@ atn_ci_check($list->get_status()===200 && count($list->get_data()['items'])===1 
     $list->get_data()['next']===$renewed['number'] &&
     !array_key_exists('verification_token',$list->get_data()['items'][0]),'community_rest_admin_page');
 atn_ci_private_response($list);
+atn_ci_check(atn_ci_rest('GET','/admin/members',['unexpected'=>true],[],$adminNonce)->get_status()===400,
+    'community_rest_admin_get_body_rejected');
 $decision=['nonce'=>$list->get_data()['decision_nonce'],'number'=>$renewed['number'],
     'revision'=>5,'action'=>'suspend'];
 $approved=atn_ci_rest('POST','/admin/decision',$decision,[],$adminNonce);
@@ -255,7 +265,7 @@ atn_ci_check($history->get_status()===200 && count($history->get_data()['items']
 
 unset($_COOKIE[LOGGED_IN_COOKIE]);
 wp_set_current_user(0);
-atn_ci_check(atn_ci_rest('GET','/membership',null,[],$restNonce)->get_status()===403,
+atn_ci_check(atn_ci_rest('GET','/membership',null,[],$restNonce)->get_status()===401,
     'community_rest_anonymous_denied');
 $verified=atn_ci_rest('POST','/verify',['token'=>$renewed['verification_token']]);
 atn_ci_check($verified->get_status()===200 && $verified->get_data()===

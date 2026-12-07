@@ -100,7 +100,7 @@ final class ATN_Community_Owner_Routes {
         $override = $request->get_header('X-HTTP-Method-Override');
         if (($query !== [] && $query !== ['rest_route'=>$path]) ||
             (is_string($override) && $override !== '') ||
-            ($method === 'GET' && $request->get_body() !== '')) {
+            ($method === 'GET' && ($request->get_body() ?? '') !== '')) {
             return $this->respond(400, ['error'=>'invalid_payload']);
         }
         try {

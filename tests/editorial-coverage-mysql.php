@@ -55,8 +55,9 @@ class WP_Post {
 }
 function is_user_logged_in(){return true;}
 function wp_get_session_token(){return 'fixture-session';}
-function current_user_can($cap,...$args){return true;}
-function wp_verify_nonce($n,$action){return $n===$action?1:false;}
+function current_user_can($cap,...$args){return !($GLOBALS['deny_fixture_editor']??false);}
+function wp_create_nonce($action){return $action;}
+function wp_verify_nonce($n,$action){return $n===wp_create_nonce($action)?1:false;}
 function get_post($id){
     global $pdo;
     $q=$pdo->prepare('SELECT ID,post_name,post_type,post_status,post_password,post_content,post_title FROM wp_posts WHERE ID=?');
@@ -171,3 +172,70 @@ check(!$pdo->inTransaction() && $read()===[$next] && count($cache)===2,'unpublis
 $other->exec("UPDATE wp_posts SET post_status='publish' WHERE ID=125");
 check($save($next,$third)==='saved' && $read()===[$third] && count($cache)===3,'retry_after_rollback_failed');
 echo "PASS: unpublish rejected and clean retry committed\n";
+
+
+/* Full private-plan -> screen -> explicit approval -> real InnoDB write.
+ * WordPress APIs remain fixtures; this is not a live WordPress installation. */
+require_once __DIR__ . '/../editorial/coverage-resolver.php';
+$root=sys_get_temp_dir().'/atn-coverage-flow-'.bin2hex(random_bytes(8));
+check(mkdir($root,0700) && mkdir($root.'/wp',0700),'fixture_directory');
+define('ABSPATH',$root.'/wp/');
+$_SERVER['DOCUMENT_ROOT']=ABSPATH;
+$planPath=$root.'/private-plan.json';
+$insert->execute([126,'article-four','post','publish','',0,'نص رابع','تقرير رابع']);
+$block['articles'][]=['url'=>'https://arabiatrend.com/archives/126','title'=>'تقرير رابع'];
+$fourth=$snapshot($block);
+$plan=['version'=>1,'scope'=>'offline_wordpress_coverage_preflight_only','updates'=>[[
+    'pageUrl'=>$page,'metaKey'=>'_atn_reviewed_coverage_v1',
+    'expectedMetaValue'=>$third,'metaValue'=>$fourth
+]]];
+$putPlan=static function(array $value) use ($planPath) {
+    $temp=$planPath.'.tmp';
+    check(file_put_contents($temp,json_encode($value,JSON_THROW_ON_ERROR))!==false,'plan_write');
+    check(chmod($temp,0600) && rename($temp,$planPath),'plan_permissions');
+};
+try {
+    $putPlan($plan);
+    $screen=atn_reviewed_coverage_development_screen($db,$planPath);
+    $q=['page'=>'atn-reviewed-coverage','archive'=>'10'];
+    $_SERVER['REQUEST_METHOD']='GET';
+    $preview=$screen->handle('GET',$q,[]);
+    check($preview['status']===200 && str_contains($preview['html'],'تقرير رابع'),'screen_preview');
+    check($read()===[$third] && count($cache)===3,'preview_wrote');
+    preg_match_all('/<input type="hidden" name="([^"]+)" value="([^"]*)">/',$preview['html'],$fields,PREG_SET_ORDER);
+    $form=[];
+    foreach($fields as $field) {
+        $form[$field[1]]=html_entity_decode($field[2],ENT_QUOTES|ENT_HTML5,'UTF-8');
+    }
+    check(count($form)===6,'missing_rendered_fields');
+    $_SERVER['REQUEST_METHOD']='POST';
+    check($screen->handle('POST',$q,$form)['status']===400,'missing_confirmation_accepted');
+    $form['confirm']='yes';
+    $GLOBALS['deny_fixture_editor']=true;
+    check($screen->handle('POST',$q,$form)['status']===403,'unauthorized_approval');
+    $GLOBALS['deny_fixture_editor']=false;
+    $badNonce=$form;
+    $badNonce['nonce']='invalid';
+    check($screen->handle('POST',$q,$badNonce)['status']===403,'forged_nonce');
+    check($read()===[$third] && count($cache)===3,'rejected_form_wrote');
+    echo "PASS: integrated preview is read-only; confirmation, capability and nonce enforced\n";
+
+    $changed=$plan;
+    $changed['updates'][0]['metaValue']=$fourth.' ';
+    $putPlan($changed);
+    check($screen->handle('POST',$q,$form)['status']===409,'changed_plan_accepted');
+    check($read()===[$third] && count($cache)===3,'changed_plan_wrote');
+    $putPlan($plan);
+    $result=$screen->handle('POST',$q,$form);
+    check($result['status']===200 && str_contains($result['html'],'حُفظت العلاقات المعتمدة'),'screen_save');
+    check($read()===[$fourth] && count($cache)===4,'screen_commit_missing');
+    check($screen->handle('POST',$q,$form)['status']===404,'replay_not_rejected');
+    check($read()===[$fourth] && count($cache)===4 && !$pdo->inTransaction(),'replay_wrote');
+    echo "PASS: integrated changed-plan rejection, approved commit and replay protection\n";
+} finally {
+    unset($GLOBALS['deny_fixture_editor']);
+    if (is_file($planPath.'.tmp')) { unlink($planPath.'.tmp'); }
+    if (is_file($planPath)) { unlink($planPath); }
+    rmdir($root.'/wp');
+    rmdir($root);
+}

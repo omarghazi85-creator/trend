@@ -175,3 +175,95 @@ atn_ci_expect_domain(fn()=>$renew->renew('POST',$renewNonce,4),'stale_revision')
 atn_ci_check((int)$db->get_var("SELECT COUNT(*) FROM {$db->prefix}atn_community_audit")===3,'community_real_audit');
 atn_ci_check(count($captured)===1,'community_no_additional_mail');
 echo "PASS: real WordPress community schema, intercepted proof, issuance, admin decisions, private verification, renewal and audit\n";
+
+// Exercise the registered REST routes through the actual WP_REST_Server
+// dispatcher. This is not an HTTP/proxy test; no production routes are enabled.
+require_once __DIR__.'/../community/routes.php';
+$routes=new ATN_Community_Routes($db,$late);
+add_action('rest_api_init',static function()use($routes){
+    $routes->register(true,static fn(array $server):string=>'192.0.2.19');
+});
+$GLOBALS['wp_rest_server']=null;
+rest_get_server();
+function atn_ci_rest(string $method,string $path,?array $body=null,array $query=[],?string $nonce=null): WP_REST_Response {
+    $_SERVER['REQUEST_METHOD']=$method;
+    $r=new WP_REST_Request($method,'/atn-community/v1'.$path);
+    $r->set_query_params($query);
+    if ($nonce!==null) { $r->set_header('X-WP-Nonce',$nonce); }
+    if ($body!==null) {
+        $r->set_header('Content-Type','application/json');
+        $r->set_body(wp_json_encode($body));
+    }
+    return rest_do_request($r);
+}
+function atn_ci_private_response(WP_REST_Response $r):void {
+    $h=array_change_key_case($r->get_headers(),CASE_LOWER);
+    atn_ci_check(str_contains($h['cache-control']??'','no-store') &&
+        str_contains($h['x-robots-tag']??'','noindex') &&
+        ($h['referrer-policy']??'')==='no-referrer','community_rest_privacy_headers');
+}
+$restNonce=wp_create_nonce('wp_rest');
+$view=atn_ci_rest('GET','/membership',null,[],$restNonce);
+atn_ci_check($view->get_status()===200 && $view->get_data()['member']===$renewed,'community_rest_owner_view');
+atn_ci_private_response($view);
+atn_ci_check(atn_ci_rest('GET','/membership')->get_status()===403,'community_rest_missing_nonce');
+atn_ci_check(atn_ci_rest('GET','/admin/members',null,[],$restNonce)->get_status()===403,
+    'community_rest_member_not_admin');
+$bad=atn_ci_rest('POST','/membership-renew',['nonce'=>'forged','revision'=>5],[],$restNonce);
+atn_ci_check($bad->get_status()===403 && $store->findForOwner($memberId)['revision']===5,
+    'community_rest_action_csrf_no_write');
+
+$other=wp_insert_user(['user_login'=>'atn_ci_other','user_email'=>'other@example.invalid',
+    'user_pass'=>wp_generate_password(24),'role'=>'subscriber']);
+atn_ci_check(is_int($other),'community_rest_other_fixture');
+atn_ci_login($other);
+$otherNonce=wp_create_nonce('wp_rest');
+$otherView=atn_ci_rest('GET','/membership',null,[],$otherNonce);
+atn_ci_check($otherView->get_status()===200 && $otherView->get_data()['member']===null,
+    'community_rest_owner_isolation');
+$nonces=$otherView->get_data()['nonces'];
+$enroll=atn_ci_rest('POST','/enrollment-request',
+    ['nonce'=>$nonces['enrollment_request'],'country'=>'DJ'],[],$otherNonce);
+atn_ci_check($enroll->get_status()===200 && $enroll->get_data()===['status'=>'verification_requested'] &&
+    count($captured)===2 && $captured[1]['to']==='other@example.invalid' &&
+    $store->findForOwner($other)===null,'community_rest_proof_only_by_intercepted_email');
+$otherProof=explode("\n\n",$captured[1]['message'])[1];
+$issued=atn_ci_rest('POST','/enrollment-confirm',
+    ['nonce'=>$nonces['enrollment_confirm'],'country'=>'DJ','proof'=>$otherProof],[],$otherNonce);
+atn_ci_check($issued->get_status()===200 && $issued->get_data()['level']==='reader' &&
+    $issued->get_data()['country']==='DJ' && $issued->get_data()['number']!==$renewed['number'] &&
+    !current_user_can('edit_posts'),'community_rest_issue_reader');
+atn_ci_private_response($issued);
+
+atn_ci_login($admin);
+$adminNonce=wp_create_nonce('wp_rest');
+$list=atn_ci_rest('GET','/admin/members',null,['limit'=>'1'],$adminNonce);
+atn_ci_check($list->get_status()===200 && count($list->get_data()['items'])===1 &&
+    $list->get_data()['next']===$renewed['number'] &&
+    !array_key_exists('verification_token',$list->get_data()['items'][0]),'community_rest_admin_page');
+atn_ci_private_response($list);
+$decision=['nonce'=>$list->get_data()['decision_nonce'],'number'=>$renewed['number'],
+    'revision'=>5,'action'=>'suspend'];
+$approved=atn_ci_rest('POST','/admin/decision',$decision,[],$adminNonce);
+atn_ci_check($approved->get_status()===200 && $approved->get_data()['revision']===6 &&
+    $approved->get_data()['suspended']===true,'community_rest_admin_decision');
+atn_ci_check(atn_ci_rest('POST','/admin/decision',$decision,[],$adminNonce)->get_status()===409,
+    'community_rest_admin_stale');
+$history=atn_ci_rest('GET','/admin/members/'.$renewed['number'].'/history',null,[],$adminNonce);
+atn_ci_check($history->get_status()===200 && count($history->get_data()['items'])===4,
+    'community_rest_admin_audit');
+
+unset($_COOKIE[LOGGED_IN_COOKIE]);
+wp_set_current_user(0);
+atn_ci_check(atn_ci_rest('GET','/membership',null,[],$restNonce)->get_status()===403,
+    'community_rest_anonymous_denied');
+$verified=atn_ci_rest('POST','/verify',['token'=>$renewed['verification_token']]);
+atn_ci_check($verified->get_status()===200 && $verified->get_data()===
+    ['level'=>'contributor','status'=>'suspended','expires_on'=>'2028-12-07'],
+    'community_rest_public_allowlist');
+atn_ci_private_response($verified);
+$rejected=atn_ci_rest('POST','/verify',['token'=>$renewed['verification_token']],['token'=>'invalid']);
+atn_ci_check($rejected->get_status()===400,'community_rest_public_query_rejected');
+atn_ci_private_response($rejected);
+atn_ci_check(count($captured)===2,'community_rest_no_extra_mail');
+echo "PASS: registered community REST dispatch, owner isolation, dual CSRF, enrollment, admin paging/decision/audit and public privacy\n";

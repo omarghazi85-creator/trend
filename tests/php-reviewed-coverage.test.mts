@@ -64,3 +64,24 @@ test('coverage snapshot is read only inside the recognized archive focus branch'
  assert.ok(branch>=0&&meta>branch&&meta<end);
  assert.doesNotMatch(php,/update_post_meta\([^;\n]*_atn_reviewed_coverage_v1/);
 });
+
+test('one verified slash alias resolves the same archive item across six countries without changing article links',()=>{
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c), alias=url(c).replace('/?','?');
+  s.blocks[0].detailUrl=alias;
+  const r=render(s,c,url(c));
+  assert.equal(r.lookups,1);
+  assert.ok(r.html.includes('<a href="'+root+'/archives/123">'+title+'</a>'));
+  assert.equal(render(sample(c),c,alias).lookups,1);
+ }
+});
+test('duplicate slash aliases, malformed query or foreign country fail closed before article lookups',()=>{
+ const s=sample('sd'),alias=url('sd').replace('/?','?');
+ for(const result of [
+  render({...s,blocks:[...s.blocks,{...s.blocks[0],detailUrl:alias}]}),
+  render(s,'sd',url('sd')+'&other=1'),
+  render(s,'sd',url('sd').replace('https://','http://')),
+  render(sample('so'),'sd',url('so')),
+  render({...s,blocks:[{...s.blocks[0],detailUrl:alias+'#fragment'}]})
+ ])assert.deepEqual(result,{html:'',lookups:0});
+});

@@ -387,9 +387,18 @@ function atn_lightview_reviewed_coverage_html($snapshot, $detail, $name, $countr
     if (!is_array($data) || ($data['version'] ?? null) !== 1 ||
         ($data['scope'] ?? null) !== 'offline_reviewed_coverage_only' ||
         !isset($data['blocks']) || !is_array($data['blocks']) || count($data['blocks']) > 80) { return ''; }
+    // A verified archive URL may omit the trailing path slash. Match only
+    // that one alias, just as the offline audit does; never relax query keys,
+    // country, host, or the exact article links emitted below.
+    $focus_pattern = '~^https://arabiatrend\.com/trend-archive/(sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km)-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*/?\?atn_item=[a-f0-9]{16}$~D';
+    if (!preg_match($focus_pattern, $detail, $focus_match) || $focus_match[1] !== $country) { return ''; }
+    $focus_key = str_replace('/?atn_item=', '?atn_item=', $detail);
     $matched = null;
     foreach ($data['blocks'] as $block) {
-        if (!is_array($block) || ($block['detailUrl'] ?? null) !== $detail) { continue; }
+        $candidate = is_array($block) ? ($block['detailUrl'] ?? null) : null;
+        if (!is_string($candidate) || !preg_match($focus_pattern, $candidate) ||
+            str_replace('/?atn_item=', '?atn_item=', $candidate) !== $focus_key) { continue; }
+        // Two slash aliases are the same identity, not two independent reviews.
         if ($matched !== null || ($block['country'] ?? null) !== $country ||
             ($block['detailTitle'] ?? null) !== $name) { return ''; }
         $matched = $block;

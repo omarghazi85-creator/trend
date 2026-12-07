@@ -20,7 +20,7 @@ function connectFixture(): PDO {
 }
 final class FixtureDb {
     public string $posts='wp_posts', $postmeta='wp_postmeta', $last_error='';
-    public $beforeStart=null, $beforeWrite=null;
+    public $beforeStart=null, $beforeWrite=null, $afterWrite=null;
     public function __construct(public PDO $pdo) {}
     public function prepare(string $sql, ...$args): string {
         $i=0;
@@ -41,7 +41,11 @@ final class FixtureDb {
         if (preg_match('/^(INSERT|UPDATE) /',$sql) && $this->beforeWrite) {
             $hook=$this->beforeWrite; $this->beforeWrite=null; $hook();
         }
-        return $this->pdo->exec($sql);
+        $changed=$this->pdo->exec($sql);
+        if (preg_match('/^(INSERT|UPDATE) /',$sql) && $this->afterWrite) {
+            $hook=$this->afterWrite; $this->afterWrite=null; $hook();
+        }
+        return $changed;
     }
 }
 class WP_Post {
@@ -128,3 +132,42 @@ check($read()===[$next] && count($cache)===2,'stale_metadata_wrote');
 check($save($next,$next)==='unchanged','idempotent_retry_failed');
 check($read()===[$next] && count($cache)===2,'retry_wrote');
 echo "PASS: two real row locks, append commit, stale baseline and idempotent retry\n";
+
+/* Failure after an actual SQL update must roll back, not just reject before
+ * writing. The independent reader also proves uncommitted data is invisible. */
+$insert->execute([125,'article-three','post','publish','',0,'نص ثالث','تقرير ثالث']);
+$block['articles'][]=['url'=>'https://arabiatrend.com/archives/125','title'=>'تقرير ثالث'];
+$third=$snapshot($block);
+$db->afterWrite=static function() use ($pdo,$read,$next,$third) {
+    $inside=$pdo->query("SELECT meta_value FROM wp_postmeta WHERE post_id=10 AND meta_key='_atn_reviewed_coverage_v1'")->fetchAll(PDO::FETCH_COLUMN);
+    check($inside===[$third],'update_not_visible_inside_transaction');
+    check($read()===[$next],'uncommitted_update_visible_outside');
+    throw new RuntimeException('fixture_failure_after_write');
+};
+try {
+    $save($next,$third);
+    throw new LogicException('expected_failure_missing');
+} catch (RuntimeException $e) {
+    check($e->getMessage()==='fixture_failure_after_write','unexpected_write_failure');
+}
+check(!$pdo->inTransaction() && $read()===[$next] && count($cache)===2,'failed_write_not_rolled_back');
+echo "PASS: actual metadata update rolled back after injected failure\n";
+
+/* Duplicate private metadata rows must fail closed without modifying either. */
+$duplicate=$other->prepare("INSERT INTO wp_postmeta (post_id,meta_key,meta_value) VALUES (10,'_atn_reviewed_coverage_v1',?)");
+$duplicate->execute([$next]);
+$duplicateId=(int)$other->lastInsertId();
+$reject($next,$third,'stale_metadata');
+check(!$pdo->inTransaction() && $read()===[$next,$next] && count($cache)===2,'duplicate_metadata_changed');
+$other->exec('DELETE FROM wp_postmeta WHERE meta_id='.$duplicateId);
+echo "PASS: duplicate metadata rejected without changes\n";
+
+/* A concurrent unpublish is a distinct failure from a concurrent body edit. */
+$db->beforeStart=static function() use ($other) {
+    $other->exec("UPDATE wp_posts SET post_status='draft' WHERE ID=125");
+};
+$reject($next,$third,'stale_article');
+check(!$pdo->inTransaction() && $read()===[$next] && count($cache)===2,'unpublished_article_wrote');
+$other->exec("UPDATE wp_posts SET post_status='publish' WHERE ID=125");
+check($save($next,$third)==='saved' && $read()===[$third] && count($cache)===3,'retry_after_rollback_failed');
+echo "PASS: unpublish rejected and clean retry committed\n";

@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const file=fileURLToPath(new URL('../editorial/coverage-resolver.php',import.meta.url));
+const fixture=String.raw`
+$x=json_decode(stream_get_contents(STDIN),true);
+$root=sys_get_temp_dir().'/atn-resolver-'.bin2hex(random_bytes(8));mkdir($root,0700);mkdir($root.'/wp',0700);
+define('ABSPATH',$root.'/wp/');
+$_SERVER['DOCUMENT_ROOT']=$root.'/wp';
+$path=$root.'/plan.json';
+if($x['inside']??false)$path=$root.'/wp/plan.json';
+file_put_contents($path,json_encode($x['plan']));chmod($path,($x['public']??false)?0644:0600);
+class WP_Post {public $post_password='';}
+function is_user_logged_in(){global $x;return !($x['deny']??false);}
+function wp_get_session_token(){return 'session';}
+function current_user_can($cap,...$args){return true;}
+function get_post($id){return new WP_Post();}
+function get_permalink($post){global $x;return $x['page'];}
+function atn_lightview_archive_focus_post($p){return $p instanceof WP_Post;}
+function atn_lightview_archive_title_allowed($s){return trim($s)!=='';}
+class DB {public $posts='wp_posts',$postmeta='wp_postmeta',$last_error='',$calls=0;
+ function prepare($s,...$args){if($args!==[262144,10,'_atn_reviewed_coverage_v1']||strpos($s,'LIMIT 2')===false)throw new Exception('unbounded');return $s;}
+ function get_results($s,$mode){global $x;$this->calls++;return $x['rows'];}}
+$db=new DB();
+try {$r=new ATN_Reviewed_Coverage_Resolver($db,$path);$out=['value'=>$r(10)];}
+catch(Throwable $e){$out=['error'=>$e->getMessage()];}
+finally{unlink($path);rmdir($root.'/wp');rmdir($root);}
+echo json_encode([$out,$db->calls]);
+`;
+const page='https://arabiatrend.com/trend-archive/sd-search-2026-12-06/';
+const old=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[]});
+const next=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[{detailUrl:page+'?atn_item=1234567890abcdef',detailTitle:'السودان',country:'sd',articles:[{url:'https://arabiatrend.com/archives/100',title:'خبر السودان'}]}]});
+const update={pageUrl:page,metaKey:'_atn_reviewed_coverage_v1',expectedMetaValue:old,metaValue:next};
+const plan={version:1,scope:'offline_wordpress_coverage_preflight_only',updates:[update]};
+function run(x:Record<string,unknown>={}){
+ const r=spawnSync('php',['-r','require $argv[1]; '+fixture,file],{input:JSON.stringify({page,plan,rows:[{meta_value:old}],...x}),encoding:'utf8'});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+}
+test('resolver returns selected preflight proposal with exact current bytes',()=>{
+ assert.deepEqual(run(),[{value:{page,expected:old,next}},1]);
+ assert.deepEqual(run({plan:{...plan,updates:[{...update,expectedMetaValue:null}]},rows:[]}),[{value:{page,expected:null,next}},1]);
+});
+test('stale, duplicate or oversized baseline fails closed; applied proposal is not replayed',()=>{
+ for(const rows of [[],[{meta_value:old+' '}],[{meta_value:old},{meta_value:old}],[{meta_value:null}]])
+  assert.deepEqual(run({rows}),[{error:'stale_metadata'},1]);
+ assert.deepEqual(run({rows:[{meta_value:next}]}),[{value:null},1]);
+});
+test('reject untrusted plan and never query database without permission or a matching page',()=>{
+ for(const x of [{inside:true},{public:true},{plan:{...plan,scope:'offline_wordpress_coverage_merge_only'}},{plan:{...plan,updates:[update,update]}}])
+  assert.deepEqual(run(x),[{error:'invalid_plan'},0]);
+ assert.deepEqual(run({deny:true}),[{error:'editor_required'},0]);
+ assert.deepEqual(run({page:page.replace('/sd-','/eg-')}),[{value:null},0]);
+});

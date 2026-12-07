@@ -12,7 +12,8 @@ const linkedCard = php.match(/function atn_lightview_archive_focus_linked_card\(
 const postGuard = php.match(/function atn_lightview_archive_focus_post\(\$post\) \{[\s\S]*?\n\}/)?.[0];
 const key = php.match(/function atn_lightview_archive_focus_key\(\) \{[\s\S]*?\n\}/)?.[0];
 const contentFilter = php.match(/add_filter\('the_content', function \(\$content\) \{[\s\S]*?\n\}, 25\);/)?.[0];
-assert.ok(policy&&contentGuard&&blocked&&cards&&linkedCard&&postGuard&&key&&contentFilter);
+const reviewedCoverage = php.match(/function atn_lightview_reviewed_coverage_html\(\$snapshot, \$detail, \$name, \$country\) \{[\s\S]*?\n\}/)?.[0];
+assert.ok(policy&&contentGuard&&blocked&&cards&&linkedCard&&postGuard&&key&&contentFilter&&reviewedCoverage);
 
 test('archived item links are generated only from existing stored cards, never external sources or synthesized pages',()=>{
  assert.match(php,/Version: 0\.12\.42/);
@@ -39,16 +40,20 @@ test('six country cards get stable unique internal read-only destinations; origi
  public $ID=123; public $post_type='page';public $post_status='publish';
  public $post_parent=61269; public $post_name='sd-search-2026-11-22';
  public $post_title='حصيلة كلمات البحث في السودان';
- public $post_content='';public $post_excerpt='';
+ public $post_content='';public $post_excerpt='';public $post_password='';
 }
 $post=new WP_Post;
+$snapshot='';$articleLookups=0;
+function get_post_meta($id,$key,$single){global $snapshot;return $id===123&&$key==='_atn_reviewed_coverage_v1'&&$single?$snapshot:'';}
+function get_post($id){global $articleLookups;$articleLookups++;if($id!==456)return null;
+ $p=new WP_Post;$p->ID=456;$p->post_type='post';$p->post_title='تغطية اقتصادية موثقة';return $p;}
 function get_the_title($post){return $post->post_title;}
 function wp_strip_all_tags($s){return strip_tags($s);}
 function is_admin(){return false;}
 function is_singular($type){return $type==='page';}
 function is_main_query(){return true;}
 function get_queried_object(){global $post;return $post;}
-function get_permalink($post){return 'https://arabiatrend.com/trend-archive/sd-search-2026-11-22';}
+function get_permalink($post){return $post->ID===456?'https://arabiatrend.com/archives/456':'https://arabiatrend.com/trend-archive/sd-search-2026-11-22';}
 function home_url($path){return 'https://arabiatrend.com'.$path;}
 function wp_parse_url($url){return parse_url($url);}
 function esc_url($url){return htmlspecialchars($url, ENT_QUOTES,'UTF-8');}
@@ -56,7 +61,7 @@ function esc_html($s){return htmlspecialchars($s, ENT_QUOTES,'UTF-8');}
 function add_query_arg($name,$value,$url){return $url.'?'.$name.'='.$value;}
 function add_filter($name,$fn,$priority){global $filters;$filters[$name]=$fn;}
 `;
- const script=stubs+policy+'\n'+contentGuard+'\n'+blocked+'\n'+cards+'\n'+linkedCard+'\n'+postGuard+'\n'+key+'\n'+contentFilter+
+ const script=stubs+policy+'\n'+contentGuard+'\n'+blocked+'\n'+cards+'\n'+linkedCard+'\n'+postGuard+'\n'+key+'\n'+reviewedCoverage+'\n'+contentFilter+
  String.raw`
 $post->post_content=stream_get_contents(STDIN);
 $source=atn_lightview_archive_focus_cards($post->post_content);
@@ -73,10 +78,24 @@ $_GET=array('atn_item'=>$sourceKeys[6]);
 $focusedDuplicate=$filters['the_content']($post->post_content);
 $_GET=array('atn_item'=>$sourceKeys[7]);
 $focusedExternal=$filters['the_content']($post->post_content);
+$lookupsWithoutSnapshot=$articleLookups;
+$detail=add_query_arg('atn_item',$sourceKeys[6],get_permalink($post));
+$snapshot=json_encode(array('version'=>1,'scope'=>'offline_reviewed_coverage_only','blocks'=>array(
+ array('detailUrl'=>$detail,'country'=>'sd','detailTitle'=>'أخبار الاقتصاد السودان',
+ 'articles'=>array(array('url'=>'https://arabiatrend.com/archives/456','title'=>'تغطية اقتصادية موثقة')),
+ 'html'=>'<script>untrusted</script>'))));
+$_GET=array('atn_item'=>$sourceKeys[6]);
+$focusedWithCoverage=$filters['the_content']($post->post_content);
+$_GET=array('atn_item'=>$firstKey);
+$otherFocus=$filters['the_content']($post->post_content);
+$_GET=array();
+$overviewWithSnapshot=$filters['the_content']($post->post_content);
 echo json_encode(array(
  'count'=>count($source),'keys'=>array_keys($source),
  'overview'=>$overview,'focused'=>$focused,'focusedDuplicate'=>$focusedDuplicate,
- 'focusedExternal'=>$focusedExternal,'first'=>$firstKey
+ 'focusedExternal'=>$focusedExternal,'first'=>$firstKey,
+ 'lookupsWithoutSnapshot'=>$lookupsWithoutSnapshot,'articleLookups'=>$articleLookups,
+ 'focusedWithCoverage'=>$focusedWithCoverage,'otherFocus'=>$otherFocus,'overviewWithSnapshot'=>$overviewWithSnapshot
 ),JSON_UNESCAPED_UNICODE);
 `;
  const result=spawnSync('php',['-r',script],{input:html,encoding:'utf8'});
@@ -109,5 +128,14 @@ echo json_encode(array(
  assert.ok(data.focusedExternal.includes('class="atna-original-source" href="https://media.example.com/title-only"'));
  assert.ok(data.focusedExternal.includes('https://media.example.com/video-only'));
  assert.ok(!data.focusedExternal.includes('https://media.example.com/duplicate'));
+ // Run the real coverage helper, not a replacement stub. It must remain inert
+ // without reviewed metadata, and render only inside the matching focus.
+ assert.equal(data.lookupsWithoutSnapshot,0);
+ assert.equal(data.articleLookups,1);
+ assert.ok(data.focusedWithCoverage.includes('<a href="https://arabiatrend.com/archives/456">تغطية اقتصادية موثقة</a>'));
+ assert.ok(data.focusedWithCoverage.includes('https://media.example.com/duplicate'));
+ assert.ok(!data.focusedWithCoverage.includes('untrusted'));
+ assert.ok(!data.otherFocus.includes('https://arabiatrend.com/archives/456'));
+ assert.ok(!data.overviewWithSnapshot.includes('https://arabiatrend.com/archives/456'));
 
 });

@@ -103,3 +103,75 @@ try {
     atn_ci_check(atn_lightview_reviewed_coverage_html($next,$detail,'الأسواق','sd')==='','unpublished_hidden');
     echo "PASS: real WordPress session, roles, nonce, stale review, approval, metadata cache, replay and public link\n";
 } finally { unlink($private); }
+
+ // Exercise community adapters on the same disposable WordPress installation.
+ // Explicit fixture DDL only; never install these tables on the live site.
+require_once __DIR__.'/../community/wordpress.php';
+require_once __DIR__.'/../community/admin.php';
+require_once __DIR__.'/../community/schema-readiness.php';
+$db=$GLOBALS['wpdb'];
+$now=strtotime('2026-12-07T12:00:00+03:00');
+$store=new ATN_Community_Store($db);
+$quota=new ATN_Community_Quota($db,str_repeat('fixture-only-key-',3));
+$manager=ATN_Community_Admin::wordpress($db,$now);
+$readiness=new ATN_Community_Schema_Readiness($db);
+atn_ci_check(!$readiness->inspect()['ready'],'community_missing_schema');
+foreach([$store->schemaSql(),$quota->schemaSql(),$manager->schemaSql()] as $ddl){
+    atn_ci_check($db->query($ddl)!==false,'community_fixture_ddl');
+}
+atn_ci_check($readiness->inspect()['ready'],'community_real_schema');
+$captured=[];
+add_filter('pre_wp_mail',static function($previous,$args)use(&$captured){
+    $captured[]=$args;
+    return true;
+},PHP_INT_MAX,2);
+function atn_ci_expect_domain(callable $operation,string $expected):void {
+    try { $operation(); } catch(DomainException $e) {
+        atn_ci_check($e->getMessage()===$expected,'community_unexpected_domain_error');
+        return;
+    }
+    throw new RuntimeException('community_expected_rejection');
+}
+$memberId=wp_insert_user(['user_login'=>'atn_ci_member','user_email'=>'member@example.invalid',
+    'user_pass'=>wp_generate_password(24),'role'=>'subscriber']);
+atn_ci_check(is_int($memberId),'community_fixture_user');
+atn_ci_login($memberId);
+$requests=(new ATN_Community_WordPress($db,$now))->requests();
+atn_ci_check($requests->view()===null,'community_initial_empty');
+$requests->requestProof('POST',wp_create_nonce('atn_community_enrollment_request'),'KM');
+atn_ci_check(count($captured)===1 && $captured[0]['to']==='member@example.invalid','community_mail_intercept');
+atn_ci_check($store->findForOwner($memberId)===null,'community_no_issue_before_proof');
+$proof=explode("\n\n",$captured[0]['message'])[1];
+$nonce=wp_create_nonce('atn_community_enrollment_confirm');
+$member=$requests->confirm('POST',$nonce,'KM',$proof);
+atn_ci_check($member['level']==='reader' && $member['country']==='KM' &&
+    $member['joined_on']==='2026-12-07' && $member['expires_on']==='2027-12-07' &&
+    !current_user_can('edit_posts'),'community_reader_membership');
+atn_ci_check($requests->confirm('POST',$nonce,'KM',$proof)===$member,'community_issue_idempotent');
+atn_ci_expect_domain(fn()=>$manager->decide('POST',wp_create_nonce('atn_community_admin_decision'),
+    $member['number'],1,'level','contributor'),'administrator_required');
+atn_ci_login($admin);
+$decisionNonce=wp_create_nonce('atn_community_admin_decision');
+$changed=$manager->decide('POST',$decisionNonce,$member['number'],1,'level','contributor');
+atn_ci_check($changed['revision']===2 && $changed['level']==='contributor','community_admin_upgrade');
+$manager->decide('POST',$decisionNonce,$member['number'],2,'suspend');
+$public=(new ATN_Community_WordPress($db,$now))->verification('192.0.2.7');
+atn_ci_check($public->verify('GET',$member['verification_token'])['body']===
+    ['level'=>'contributor','status'=>'suspended','expires_on'=>'2027-12-07'],'community_public_private_projection');
+atn_ci_login($memberId);
+$late=strtotime('2027-11-25T12:00:00+03:00');
+$renew=(new ATN_Community_WordPress($db,$late))->requests();
+atn_ci_expect_domain(fn()=>$renew->renew('POST',wp_create_nonce('atn_community_membership_renew'),3),'renewal_not_available');
+atn_ci_login($admin);
+$manager->decide('POST',wp_create_nonce('atn_community_admin_decision'),$member['number'],3,'reactivate');
+atn_ci_login($memberId);
+$renewNonce=wp_create_nonce('atn_community_membership_renew');
+$renewed=$renew->renew('POST',$renewNonce,4);
+atn_ci_check($renewed['number']===$member['number'] && $renewed['joined_on']===$member['joined_on'] &&
+    $renewed['verification_token']===$member['verification_token'] && $renewed['level']==='contributor' &&
+    $renewed['expires_on']==='2028-12-07' && $renewed['revision']===5 &&
+    !current_user_can('edit_posts'),'community_renew_preserves_identity');
+atn_ci_expect_domain(fn()=>$renew->renew('POST',$renewNonce,4),'stale_revision');
+atn_ci_check((int)$db->get_var("SELECT COUNT(*) FROM {$db->prefix}atn_community_audit")===3,'community_real_audit');
+atn_ci_check(count($captured)===1,'community_no_additional_mail');
+echo "PASS: real WordPress community schema, intercepted proof, issuance, admin decisions, private verification, renewal and audit\n";

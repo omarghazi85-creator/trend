@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const file=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+const root='https://arabiatrend.com';
+const fixture=String.raw`
+class WP_Post {public $ID=10,$post_name='sd-search-2026-12-06',$post_type='page',$post_status='publish',$post_password='',$post_content='saved',$post_title='الأرشيف';}
+function is_user_logged_in(){global $x;return !($x['deny']??false);}
+function wp_get_session_token(){return 'session';}
+function current_user_can($cap,...$args){global $x;return !($x['no_cap']??false);}
+function wp_verify_nonce($n,$action){return $n===$action?1:false;}
+function get_post($id){global $x;$p=new WP_Post();$p->ID=$id;if($id!==10){$p->post_type='post';$p->post_title=$id===123?'تقرير أول':'تقرير ثان';if($x['draft']??false)$p->post_status='draft';}return $p;}
+function get_permalink($p){return $p->ID===10?'https://arabiatrend.com/trend-archive/sd-search-2026-12-06/':'https://arabiatrend.com/archives/'.$p->ID;}
+function atn_lightview_archive_focus_post($p){return $p instanceof WP_Post && $p->ID===10;}
+function atn_lightview_archive_title_allowed($s){return trim($s)!=='';}
+function atn_lightview_archive_focus_cards($s){return [str_repeat('a',16)=>['name'=>'الأسواق']];}
+function wp_cache_delete($id,$group){global $cache;$cache[]=[$id,$group];}
+class DB {
+ public $posts='wp_posts',$postmeta='wp_postmeta',$last_error='',$events=[];
+ function prepare($sql,...$args){return json_encode([$sql,$args]);}
+ function get_results($p,$mode){global $x;[$sql,$args]=json_decode($p,true);$this->events[]=$sql;
+  if(strpos($sql,'SELECT ID')===0)return ($x['stale_page']??false)?[]:[['ID'=>10]];
+  return $x['rows'];
+ }
+ function query($q){global $x;$p=json_decode($q,true);$sql=is_array($p)?$p[0]:$q;$this->events[]=$sql;
+  if(strpos($sql,'INSERT')===0||strpos($sql,'UPDATE')===0)return ($x['write_fail']??false)?0:1;
+  return 0;
+ }
+}
+$x=json_decode(stream_get_contents(STDIN),true);$cache=[];$db=new DB();
+$w=new ATN_Reviewed_Coverage_Write($db);
+$nonce=ATN_Reviewed_Coverage_Write::nonceAction(10,$x['expected'],$x['next']);
+try{$out=$w->save('POST',10,$x['page'],$x['expected'],$x['next'],($x['bad_nonce']??false)?'bad':$nonce);}
+catch(Throwable $e){$out=$e->getMessage();}
+echo json_encode([$out,$db->events,$cache]);
+`;
+const page=root+'/trend-archive/sd-search-2026-12-06/';
+const block={detailUrl:page+'?atn_item='+'a'.repeat(16),detailTitle:'الأسواق',country:'sd',articles:[{url:root+'/archives/123',title:'تقرير أول'}]};
+const snapshot=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+const old=snapshot([block]);
+const next=snapshot([{...block,articles:[...block.articles,{url:root+'/archives/124',title:'تقرير ثان'}]}]);
+function run(overrides:Record<string,unknown>={}){
+ const input={page,expected:old,next,rows:[{meta_id:9,meta_value:old}],...overrides};
+ const r=spawnSync('php',['-r','require $argv[1]; '+fixture,file],{input:JSON.stringify(input),encoding:'utf8'});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+}
+test('reviewed initial insert and additive update execute transaction and invalidate only page meta cache',()=>{
+ for(const data of [{expected:null,rows:[]},{}]){
+  const [status,events,cache]=run(data);
+  assert.equal(status,'saved');assert.equal(events[0],'START TRANSACTION');assert.equal(events.at(-1),'COMMIT');
+  assert.match(events[1],/FOR UPDATE/);assert.match(events[2],/FOR UPDATE/);
+  assert.match(events[3],data.expected===null?/^INSERT/:/^UPDATE/);
+  assert.deepEqual(cache,[[10,'post_meta']]);
+ }
+});
+test('missing authority, nonce, destructive edits or unpublished article never touch storage',()=>{
+ for(const [data,reason] of [[{deny:true},'editor_required'],[{no_cap:true},'editor_required'],[{bad_nonce:true},'invalid_review'],[{next:snapshot([])},'non_additive_snapshot'],[{draft:true},'stale_article']] as const){
+  assert.deepEqual(run(data),[reason,[],[]]);
+ }
+});
+test('stale bytes, duplicate metadata, missing archive and unsuccessful writes roll back',()=>{
+ for(const [data,reason] of [[{rows:[{meta_id:9,meta_value:old+' '}]},'stale_metadata'],[{rows:[{meta_id:9,meta_value:old},{meta_id:10,meta_value:old}]},'stale_metadata'],[{stale_page:true},'stale_archive_item'],[{write_fail:true},'stale_metadata'],[{expected:null},'stale_metadata']] as const){
+  const [status,events,cache]=run(data);assert.equal(status,reason);assert.equal(events.at(-1),'ROLLBACK');assert.deepEqual(cache,[]);
+ }
+});
+test('unchanged snapshot makes no writes',()=>assert.deepEqual(run({next:old}),['unchanged',[],[]]));

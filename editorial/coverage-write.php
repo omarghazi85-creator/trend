@@ -1,0 +1,174 @@
+<?php
+/**
+ * Explicit development-only writer for one reviewed archive page.
+ * Not included by the live plugin; no routes, hooks or automatic imports.
+ * Requires InnoDB posts/postmeta on a dedicated request connection, and this
+ * adapter must be the sole writer of the private key. Verify those conditions
+ * and real database concurrency before any release. Never nest a transaction.
+ */
+declare(strict_types=1);
+
+final class ATN_Reviewed_Coverage_Write {
+    private const KEY = '_atn_reviewed_coverage_v1';
+    private const LIMIT = 262144;
+    private $db;
+    public function __construct($wpdb) {
+        $this->db = $wpdb;
+        foreach ([$wpdb->posts, $wpdb->postmeta] as $table) {
+            if (!is_string($table) || !preg_match('/^[A-Za-z0-9_]{1,64}$/D', $table)) {
+                throw new InvalidArgumentException('invalid_table');
+            }
+        }
+    }
+
+    private static function keys(array $value, array $keys): bool {
+        return count($value) === count($keys) && !array_diff($keys, array_keys($value));
+    }
+    private static function title($value): bool {
+        return is_string($value) && strlen($value) <= 960 && !preg_match('/[<>]/', $value)
+            && atn_lightview_archive_title_allowed($value);
+    }
+    private static function blocks(string $raw, string $page, string $country): array {
+        if (strlen($raw) > self::LIMIT) { throw new InvalidArgumentException('invalid_snapshot'); }
+        $data = json_decode($raw, true, 16);
+        if (!is_array($data) || !self::keys($data, ['version','scope','blocks']) ||
+            $data['version'] !== 1 || $data['scope'] !== 'offline_reviewed_coverage_only' ||
+            !is_array($data['blocks']) || count($data['blocks']) > 80 ||
+            array_values($data['blocks']) !== $data['blocks']) {
+            throw new InvalidArgumentException('invalid_snapshot');
+        }
+        $out = [];
+        foreach ($data['blocks'] as $block) {
+            if (!is_array($block) || !self::keys($block, ['detailUrl','detailTitle','country','articles']) ||
+                !is_string($block['detailUrl']) || !self::title($block['detailTitle']) ||
+                $block['country'] !== $country || !is_array($block['articles']) ||
+                count($block['articles']) < 1 || count($block['articles']) > 5 ||
+                array_values($block['articles']) !== $block['articles'] ||
+                !preg_match('~^' . preg_quote(rtrim($page,'/'),'~') . '/?\?atn_item=([a-f0-9]{16})$~D',
+                    $block['detailUrl'], $match) || isset($out[$match[1]])) {
+                throw new InvalidArgumentException('invalid_snapshot');
+            }
+            $seen = [];
+            foreach ($block['articles'] as $article) {
+                if (!is_array($article) || !self::keys($article, ['url','title']) ||
+                    !is_string($article['url']) || !self::title($article['title']) ||
+                    !preg_match('~^https://arabiatrend\.com/archives/([1-9][0-9]{0,11})/?$~D',$article['url'],$m) ||
+                    isset($seen[$m[1]])) {
+                    throw new InvalidArgumentException('invalid_snapshot');
+                }
+                $seen[$m[1]] = true;
+            }
+            $out[$match[1]] = $block;
+        }
+        return $out;
+    }
+    /** Only append; preserve all prior URLs, titles and order exactly. */
+    private static function additions(array $old, array $new): array {
+        if (array_slice(array_keys($new), 0, count($old)) !== array_keys($old)) {
+            throw new DomainException('non_additive_snapshot');
+        }
+        $added = [];
+        foreach ($new as $key => $block) {
+            $prior = $old[$key] ?? null;
+            $count = 0;
+            if ($prior !== null) {
+                $count = count($prior['articles']);
+                if ($prior['detailUrl'] !== $block['detailUrl'] ||
+                    $prior['detailTitle'] !== $block['detailTitle'] ||
+                    $prior['country'] !== $block['country'] ||
+                    array_slice($block['articles'], 0, $count) !== $prior['articles']) {
+                    throw new DomainException('non_additive_snapshot');
+                }
+            }
+            foreach (array_slice($block['articles'], $count) as $article) {
+                $added[] = [$key, $block['detailTitle'], $article];
+                if (count($added) > 5) { throw new DomainException('addition_limit'); }
+            }
+        }
+        return $added;
+    }
+    private function query(string $sql, ...$args): int {
+        $prepared = $args ? $this->db->prepare($sql,...$args) : $sql;
+        if (!is_string($prepared) || $prepared === '') { throw new RuntimeException('storage_error'); }
+        $result = $this->db->query($prepared);
+        if (!is_int($result) || $result < 0) { throw new RuntimeException('storage_error'); }
+        return $result;
+    }
+    private function rows(string $sql, ...$args): array {
+        $prepared = $this->db->prepare($sql,...$args);
+        if (!is_string($prepared) || $prepared === '') { throw new RuntimeException('storage_error'); }
+        $rows = $this->db->get_results($prepared, 'ARRAY_A');
+        if (!is_array($rows) || $this->db->last_error !== '') { throw new RuntimeException('storage_error'); }
+        return $rows;
+    }
+    /** The nonce must be issued only after a human reviews these exact bytes.
+     * No generic endpoint is provided. A null baseline means absent, not empty.
+     */
+    public static function nonceAction(int $id, ?string $expected, string $next): string {
+        return 'atn_reviewed_coverage_' . $id . '_' . hash('sha256', json_encode([$expected,$next], JSON_THROW_ON_ERROR));
+    }
+    public function save(string $method, int $id, string $page, ?string $expected, string $next, string $nonce): string {
+        if ($method !== 'POST' || $id < 1 || !is_user_logged_in() || wp_get_session_token() === '' ||
+            !current_user_can('edit_others_posts') || !current_user_can('edit_post',$id)) {
+            throw new DomainException('editor_required');
+        }
+        if (strlen($next) > self::LIMIT || ($expected !== null && strlen($expected) > self::LIMIT) ||
+            $nonce === '' || strlen($nonce) > 256 ||
+            wp_verify_nonce($nonce, self::nonceAction($id,$expected,$next)) === false) {
+            throw new DomainException('invalid_review');
+        }
+        $post = get_post($id);
+        if (!atn_lightview_archive_focus_post($post) || $post->post_password !== '' ||
+            get_permalink($post) !== $page || strlen($page) > 240 ||
+            !preg_match('~^https://arabiatrend\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m) ||
+            substr($post->post_name,0,2) !== $m[1]) {
+            throw new DomainException('invalid_archive');
+        }
+        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
+        $new = self::blocks($next,$page,$m[1]);
+        $added = self::additions($old,$new);
+        if (!$added) { return 'unchanged'; }
+        $cards = atn_lightview_archive_focus_cards($post->post_content);
+        foreach ($added as [$key,$name,$article]) {
+            if (($cards[$key]['name'] ?? null) !== $name) { throw new DomainException('stale_archive_item'); }
+            preg_match('~/archives/([0-9]+)~',$article['url'],$a);
+            $p = get_post((int)$a[1]);
+            if (!($p instanceof WP_Post) || $p->post_type !== 'post' || $p->post_status !== 'publish' ||
+                $p->post_password !== '' || $p->post_title !== $article['title'] ||
+                rtrim((string)get_permalink($p),'/') !== rtrim($article['url'],'/')) {
+                throw new DomainException('stale_article');
+            }
+        }
+        // Lock the archive row to serialize this adapter's first inserts. Then
+        // compare the current metadata under lock, not a cached WordPress read.
+        $this->query('START TRANSACTION');
+        try {
+            $locked = $this->rows("SELECT ID FROM {$this->db->posts} WHERE ID = %d AND post_type = 'page'
+                AND post_status = 'publish' AND post_password = '' AND post_parent = 61269
+                AND BINARY post_name = BINARY %s AND BINARY post_content = BINARY %s FOR UPDATE",
+                $id,$post->post_name,$post->post_content);
+            if (count($locked) !== 1) { throw new DomainException('stale_archive_item'); }
+            $rows = $this->rows("SELECT meta_id,meta_value FROM {$this->db->postmeta}
+                WHERE post_id = %d AND meta_key = %s LIMIT 2 FOR UPDATE",$id,self::KEY);
+            if (count($rows) > 1 || ($expected === null ? $rows !== [] :
+                (count($rows) !== 1 || $rows[0]['meta_value'] !== $expected))) {
+                throw new DomainException('stale_metadata');
+            }
+            if ($expected === null) {
+                $changed = $this->query("INSERT INTO {$this->db->postmeta} (post_id,meta_key,meta_value)
+                    VALUES (%d,%s,%s)",$id,self::KEY,$next);
+            } else {
+                $changed = $this->query("UPDATE {$this->db->postmeta} SET meta_value = %s
+                    WHERE meta_id = %d AND post_id = %d AND meta_key = %s AND BINARY meta_value = BINARY %s",
+                    $next,(int)$rows[0]['meta_id'],$id,self::KEY,$expected);
+            }
+            if ($changed !== 1) { throw new DomainException('stale_metadata'); }
+            $this->query('COMMIT');
+        } catch (Throwable $e) {
+            $this->db->query('ROLLBACK');
+            throw $e;
+        }
+        wp_cache_delete($id,'post_meta');
+        return 'saved';
+    }
+}

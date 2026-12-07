@@ -54,6 +54,42 @@ jobs:
           php -l tests/editorial-coverage-mysql.php
           php tests/editorial-coverage-mysql.php
 
+      - name: Exercise reviewed coverage using real isolated WordPress core
+        if: startsWith(github.ref, 'refs/heads/batch/')
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          MYSQL_PWD=root mysql -uroot <<'SQL'
+          CREATE DATABASE atn_wp_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+          CREATE USER 'atn_wp_ci'@'localhost' IDENTIFIED BY 'atn_fixture_only';
+          GRANT ALL ON atn_wp_ci.* TO 'atn_wp_ci'@'localhost';
+          SQL
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 35 \
+            https://wordpress.org/wordpress-6.8.3.tar.gz -o "$fixture/core.tar.gz"
+          tar -xzf "$fixture/core.tar.gz" -C "$fixture"
+          cat > "$fixture/wordpress/wp-config.php" <<'PHP'
+          <?php
+          define('DB_NAME','atn_wp_ci');
+          define('DB_USER','atn_wp_ci');
+          define('DB_PASSWORD','atn_fixture_only');
+          define('DB_HOST','localhost');
+          define('DB_CHARSET','utf8mb4');
+          define('DB_COLLATE','');
+          define('WP_HOME','https://arabiatrend.com');
+          define('WP_SITEURL','https://arabiatrend.com');
+          define('WP_HTTP_BLOCK_EXTERNAL',true);
+          define('DISABLE_WP_CRON',true);
+          define('WP_CACHE',false);
+          define('WP_DEBUG',false);
+          $table_prefix='atn_fixture_';
+          if (!defined('ABSPATH')) define('ABSPATH',__DIR__.'/');
+          require_once ABSPATH.'wp-settings.php';
+          PHP
+          php -l tests/editorial-coverage-wordpress.php
+          php tests/editorial-coverage-wordpress.php "$fixture/wordpress"
+
       - name: Verify WordPress plugin archive matches source
         run: |
           python3 - <<'PY'

@@ -1020,3 +1020,23 @@ test('flattened lazy-image destinations cannot bypass source admission in six co
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('known betting operator is excluded before six-country snapshot admission without blocking ordinary sport',async()=>{
+ const day='2026-12-04';
+ const aliases=['bet365 عربي','BET 365','b.e.t-3-6-5','bet%33%36%35','بيت 365','بت365'];
+ const urls=['https://bet365.com/sport','https://www.bet365.com/sport','https://news.example.com/?q=bet%33%36%35'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'نتائج الدوري 365 يوما',source:'google',observedAt:day+'T10:00:00Z',score:10,sourceUrl:'https://news.example.com/sports'};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  const blocked=[...aliases.map(term=>({...base,term,score:999})),...urls.map(sourceUrl=>({...base,sourceUrl,score:999}))];
+  assert.deepEqual(filterTrendObservations([base,...blocked]),[base],country);
+  const actual=makeTrendSnapshot(country,day,[base,...blocked]);
+  assert.deepEqual(actual,expected,country);
+  assert.equal(await snapshotDigest(actual),digest,country);
+ }
+ for(const url of urls)assert.equal(isEditorialSourceUrlAllowed(url),false,url);
+ assert.equal(isEditorialSourceUrlAllowed('https://news.example.com/sports/365-days'),true);
+});

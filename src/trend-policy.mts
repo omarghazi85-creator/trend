@@ -126,6 +126,9 @@ const terms=[
  'lesbian porn','gay porn','hentai','sex','sex pistols','nsfw',
  'nude','nudity','erotica','erotic','gay','lesbian','explicit sex',
  'مثلي','مثليه','المثليه','شذوذ جنسي','محتوى اباحي','محتوي اباحي',
+ // Distinct betting operator observed in Search Console archive queries.
+ // Match the brand, not generic sports or unrelated numeric labels.
+ 'bet365','بيت 365','بت 365','بيت365','بت365',
 ];
 export function normalizeTrendText(raw:string,keepMarkup=false,preserveBlockBoundaries=false):string {
  const decoded=decodeEditorialText(raw);
@@ -153,7 +156,7 @@ const explicitArabicPattern=/(?:^|[^\p{L}\p{N}])(?:[وف]?(?:(?:[بك]?ال|لل
 // underscores or hyphens between letters in feed titles and URLs. Match
 // these brands only, rather than stripping punctuation from every headline:
 // that would create false positives in ordinary Arabic and English text.
-const obfuscatedBrandPatterns=['onlyfans','pornhub','xvideos','xnxx','xhamster','redtube','youporn']
+const obfuscatedBrandPatterns=['onlyfans','pornhub','xvideos','xnxx','xhamster','redtube','youporn','bet365']
  // Some feeds separate every letter with whitespace rather than punctuation.
  // Keep this limited to distinctive source names to avoid broad false positives.
  .map(brand=>new RegExp('(?:^|[^\\p{L}\\p{N}])'+[...brand].join('[._·•/+\\s-]*')+'(?=$|[^\\p{L}\\p{N}])','u'));

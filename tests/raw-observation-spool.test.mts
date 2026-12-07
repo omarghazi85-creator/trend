@@ -1,9 +1,11 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
+import {replayRawObservationBatch} from '../src/raw-observation-replay.mts';
 
 const day='2026-12-04';
 const row=(country:string)=>({country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',sourceUrl:'https://example.com/news',mediaUrl:'https://example.com/image.jpg'});
@@ -176,4 +178,41 @@ test('Media RSS player destinations are screened before raw storage across six c
   assert.equal(JSON.stringify(raw).includes('relative-player'),false);
   assert.deepEqual(raw.rows.find((item:typeof ordinary)=>item.extra.player),ordinary);
  }
+}));
+
+test('betting-brand exclusion protects raw persistence and historical replay without losing ordinary sports sources',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean={...row(country),term:'نتائج المباريات 365',sourceUrl:'https://example.com/sports',mediaUrl:'https://example.com/sports.jpg'};
+  const blocked=[
+   {...clean,term:'Bet365'},
+   {...clean,description:'بيت 365'},
+   {...clean,description:'B e t 3 6 5'},
+   {...clean,sourceUrl:'https://bet365.com/sports'},
+   {...clean,mediaUrl:'https://example.com/bet%33%36%35.jpg'},
+   {...clean,extra:{'media:thumbnail':{url:'https://bet365.com/image.jpg'}}}
+  ];
+  const input=batch(country,[clean,...blocked]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.status,'stored',country);
+  assert.equal(stored.accepted,1,country);
+  assert.equal(stored.rejected,blocked.length,country);
+  assert.deepEqual(JSON.parse(await readFile(stored.file!,'utf8')),{country,day,rows:[clean]});
+  const rejectedOnly=await persistRawObservationBatch(directory,batch(country,blocked));
+  assert.equal(rejectedOnly.status,'empty',country);
+  assert.equal(rejectedOnly.file,null);
+  // Simulate a legacy batch admitted before the new policy. Replay must
+  // filter it anew, without rewriting or deleting the historical original.
+  const digest=createHash('sha256').update(input).digest('hex');
+  const name=country+'-'+day+'-'+digest+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  const admittedReplay=await replayRawObservationBatch(directory,stored.file!.split('/').pop()!);
+  assert.equal(replay.accepted,1,country);
+  assert.equal(replay.rejected,blocked.length,country);
+  assert.deepEqual(replay.snapshot,admittedReplay.snapshot,country);
+  assert.equal(replay.snapshot.terms[0].term,clean.term);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+ assert.equal((await readdir(directory)).length,12);
 }));

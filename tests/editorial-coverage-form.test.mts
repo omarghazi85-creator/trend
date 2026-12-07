@@ -4,16 +4,17 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const file=fileURLToPath(new URL('../editorial/coverage-form.php',import.meta.url));
 const fixture=String.raw`
-class WP_Post {public $ID=10,$post_name='sd-search-2026-12-06',$post_password='',$post_content='saved';}
+class WP_Post {public $ID=10,$post_name='sd-search-2026-12-06',$post_password='',$post_content='saved',$post_type='page',$post_status='publish',$post_title='الأرشيف';}
 function is_user_logged_in(){global $x;return !($x['deny']??false);}
 function wp_get_session_token(){return 'session';}
 function current_user_can($cap,...$args){global $x;return !($x['no_cap']??false);}
 function wp_create_nonce($action){return hash('sha256',$action);}
 function wp_verify_nonce($n,$action){return $n===wp_create_nonce($action)?1:false;}
-function get_post($id){return new WP_Post();}
-function get_permalink($p){return 'https://arabiatrend.com/trend-archive/sd-search-2026-12-06/';}
+function get_post($id){$p=new WP_Post();$p->ID=$id;if($id!==10){$p->post_type='post';$p->post_title=$id===123?'خبر أول & بيانات':'خبر ثان';}return $p;}
+function get_permalink($p){return $p && $p->ID!==10?'https://arabiatrend.com/archives/'.$p->ID:'https://arabiatrend.com/trend-archive/sd-search-2026-12-06/';}
 function atn_lightview_archive_focus_post($p){return $p instanceof WP_Post;}
 function atn_lightview_archive_title_allowed($s){return trim($s)!=='';}
+function atn_lightview_archive_focus_cards($s){return ['0123456789abcdef'=>['name'=>'الاقتصاد & الأسواق']];}
 class DB {public $posts='wp_posts',$postmeta='wp_postmeta';}
 $x=json_decode(stream_get_contents(STDIN),true);
 $_SERVER['REQUEST_METHOD']=$x['actual']??'POST';
@@ -21,8 +22,9 @@ if($x['override']??false)$_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']='GET';
 $id=$x['id']??10;$page=get_permalink(null);$raw=$x['raw'];
 try {
  if($x['render']??false){echo json_encode(ATN_Reviewed_Coverage_Form::render($id,$page,$x['prior']??null,$raw));return;}
+ $review=hash('sha256',json_encode(['sd-search-2026-12-06',hash('sha256','saved'),[]],JSON_THROW_ON_ERROR));
  $p=['atn_coverage'=>'save_v1','archive'=>'10','page'=>$page,'baseline'=>base64_encode($raw),
- 'candidate'=>base64_encode($raw),'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction(10,$raw,$raw)),'confirm'=>'yes'];
+ 'candidate'=>base64_encode($raw),'review'=>$review,'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction(10,$raw,$raw,$review)),'confirm'=>'yes'];
  foreach($x['fields']??[] as $k=>$v){if($v===null)unset($p[$k]);else $p[$k]=$v;}
  echo json_encode(ATN_Reviewed_Coverage_Form::submit(new ATN_Reviewed_Coverage_Write(new DB()),$x['method']??'POST',$id,$p));
 } catch(Throwable $e){echo json_encode($e->getMessage());}
@@ -62,6 +64,7 @@ test('valid approved bytes reach real writer; altered bytes or forged nonce fail
  assert.equal(run(),'unchanged');
  assert.equal(run({fields:{candidate:Buffer.from(raw+' ').toString('base64')}}),'invalid_review');
  assert.equal(run({fields:{nonce:'forged'}}),'invalid_review');
+ assert.equal(run({fields:{review:'a'.repeat(64)}}),'invalid_review');
  assert.equal(run({fields:{baseline:'-'}}),'invalid_review');
 });
 test('reject unconfirmed, cross-archive, malformed or overridden requests before storage',()=>{

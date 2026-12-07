@@ -207,7 +207,7 @@ try {
     foreach($fields as $field) {
         $form[$field[1]]=html_entity_decode($field[2],ENT_QUOTES|ENT_HTML5,'UTF-8');
     }
-    check(count($form)===6,'missing_rendered_fields');
+    check(count($form)===7,'missing_rendered_fields');
     $_SERVER['REQUEST_METHOD']='POST';
     check($screen->handle('POST',$q,$form)['status']===400,'missing_confirmation_accepted');
     $form['confirm']='yes';
@@ -226,6 +226,16 @@ try {
     check($screen->handle('POST',$q,$form)['status']===409,'changed_plan_accepted');
     check($read()===[$third] && count($cache)===3,'changed_plan_wrote');
     $putPlan($plan);
+    // The proposal is unchanged, but the article changed after the GET.
+    $other->exec("UPDATE wp_posts SET post_content='edited after preview' WHERE ID=126");
+    check($screen->handle('POST',$q,$form)['status']===409,'changed_reviewed_article_accepted');
+    check($read()===[$third] && count($cache)===3,'changed_reviewed_article_wrote');
+    $other->exec("UPDATE wp_posts SET post_content='نص رابع' WHERE ID=126");
+    $other->exec("UPDATE wp_posts SET post_content='archive edited after preview' WHERE ID=10");
+    check($screen->handle('POST',$q,$form)['status']===409,'changed_reviewed_archive_accepted');
+    check($read()===[$third] && count($cache)===3,'changed_reviewed_archive_wrote');
+    $other->exec("UPDATE wp_posts SET post_content='saved' WHERE ID=10");
+    echo "PASS: article edited between preview and approval requires fresh review\n";
     $result=$screen->handle('POST',$q,$form);
     check($result['status']===200 && str_contains($result['html'],'حُفظت العلاقات المعتمدة'),'screen_save');
     check($read()===[$fourth] && count($cache)===4,'screen_commit_missing');

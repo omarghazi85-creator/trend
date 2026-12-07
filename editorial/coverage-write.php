@@ -112,33 +112,8 @@ final class ATN_Reviewed_Coverage_Write {
         if (!is_array($rows) || $this->db->last_error !== '') { throw new RuntimeException('storage_error'); }
         return $rows;
     }
-    /** The nonce must be issued only after a human reviews these exact bytes.
-     * No generic endpoint is provided. A null baseline means absent, not empty.
-     */
-    public static function nonceAction(int $id, ?string $expected, string $next): string {
-        return 'atn_reviewed_coverage_' . $id . '_' . hash('sha256', json_encode([$expected,$next], JSON_THROW_ON_ERROR));
-    }
-    public function save(string $method, int $id, string $page, ?string $expected, string $next, string $nonce): string {
-        if ($method !== 'POST' || $id < 1 || !is_user_logged_in() || wp_get_session_token() === '' ||
-            !current_user_can('edit_others_posts') || !current_user_can('edit_post',$id)) {
-            throw new DomainException('editor_required');
-        }
-        if (strlen($next) > self::LIMIT || ($expected !== null && strlen($expected) > self::LIMIT) ||
-            $nonce === '' || strlen($nonce) > 256 ||
-            wp_verify_nonce($nonce, self::nonceAction($id,$expected,$next)) === false) {
-            throw new DomainException('invalid_review');
-        }
-        $post = get_post($id);
-        if (!atn_lightview_archive_focus_post($post) || $post->post_password !== '' ||
-            get_permalink($post) !== $page || strlen($page) > 240 ||
-            !preg_match('~^https://arabiatrend\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m) ||
-            substr($post->post_name,0,2) !== $m[1]) {
-            throw new DomainException('invalid_archive');
-        }
-        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
-        $new = self::blocks($next,$page,$m[1]);
-        $added = self::additions($old,$new);
-        if (!$added) { return 'unchanged'; }
+    private static function collectReviewedPosts($post,array $added): array {
+        if (!$added) { return []; }
         $cards = atn_lightview_archive_focus_cards($post->post_content);
         $reviewedPosts = [];
         foreach ($added as [$key,$name,$article]) {
@@ -154,6 +129,55 @@ final class ATN_Reviewed_Coverage_Write {
         }
         // A bounded, deterministic order avoids duplicate locks for a shared article.
         ksort($reviewedPosts, SORT_NUMERIC);
+        return $reviewedPosts;
+    }
+    private static function fingerprint($post,array $reviewedPosts): string {
+        return hash('sha256',json_encode([$post->post_name,hash('sha256',$post->post_content),$reviewedPosts],JSON_THROW_ON_ERROR));
+    }
+    /** Bind the human review to the content seen at preview time. */
+    public static function reviewFingerprint(int $id,string $page,?string $expected,string $next): string {
+        if (!is_user_logged_in() || wp_get_session_token() === '' ||
+            !current_user_can('edit_others_posts') || !current_user_can('edit_post',$id)) {
+            throw new DomainException('editor_required');
+        }
+        $post = get_post($id);
+        if (!atn_lightview_archive_focus_post($post) || $post->post_password !== '' ||
+            get_permalink($post) !== $page) { throw new DomainException('invalid_archive'); }
+        $preview = self::reviewPreview($page,$expected,$next);
+        return self::fingerprint($post,self::collectReviewedPosts($post,self::additions($preview['prior'],$preview['candidate'])));
+    }
+    /** The nonce must be issued only after a human reviews these exact bytes.
+     * No generic endpoint is provided. A null baseline means absent, not empty.
+     */
+    public static function nonceAction(int $id, ?string $expected, string $next, ?string $reviewFingerprint = null): string {
+        return 'atn_reviewed_coverage_' . $id . '_' . hash('sha256', json_encode([$expected,$next,$reviewFingerprint], JSON_THROW_ON_ERROR));
+    }
+    public function save(string $method, int $id, string $page, ?string $expected, string $next, string $nonce, ?string $reviewFingerprint = null): string {
+        if ($method !== 'POST' || $id < 1 || !is_user_logged_in() || wp_get_session_token() === '' ||
+            !current_user_can('edit_others_posts') || !current_user_can('edit_post',$id)) {
+            throw new DomainException('editor_required');
+        }
+        if (strlen($next) > self::LIMIT || ($expected !== null && strlen($expected) > self::LIMIT) ||
+            $nonce === '' || strlen($nonce) > 256 ||
+            ($reviewFingerprint !== null && !preg_match('/^[a-f0-9]{64}$/D',$reviewFingerprint)) ||
+            wp_verify_nonce($nonce, self::nonceAction($id,$expected,$next,$reviewFingerprint)) === false) {
+            throw new DomainException('invalid_review');
+        }
+        $post = get_post($id);
+        if (!atn_lightview_archive_focus_post($post) || $post->post_password !== '' ||
+            get_permalink($post) !== $page || strlen($page) > 240 ||
+            !preg_match('~^https://arabiatrend\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m) ||
+            substr($post->post_name,0,2) !== $m[1]) {
+            throw new DomainException('invalid_archive');
+        }
+        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
+        $new = self::blocks($next,$page,$m[1]);
+        $added = self::additions($old,$new);
+        $reviewedPosts = self::collectReviewedPosts($post,$added);
+        if ($reviewFingerprint !== null && !hash_equals($reviewFingerprint,self::fingerprint($post,$reviewedPosts))) {
+            throw new DomainException('stale_article');
+        }
+        if (!$added) { return 'unchanged'; }
         // Lock the archive row to serialize this adapter's first inserts. Then
         // compare the current metadata under lock, not a cached WordPress read.
         $this->query('START TRANSACTION');

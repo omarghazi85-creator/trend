@@ -27,9 +27,10 @@ $screen=new ATN_Reviewed_Coverage_Screen(new ATN_Reviewed_Coverage_Write(new DB(
 });
 $q=['page'=>'atn-reviewed-coverage','archive'=>'10'];
 foreach($x['query']??[] as $k=>$v){if($v===null)unset($q[$k]);else $q[$k]=$v;}
+$review=hash('sha256',json_encode(['sd-search-2026-12-06',hash('sha256','saved'),[]],JSON_THROW_ON_ERROR));
 $p=($x['method']??'GET')==='POST'?['atn_coverage'=>'save_v1','archive'=>'10','page'=>$page,
 'baseline'=>base64_encode($raw),'candidate'=>base64_encode($raw),
-'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction(10,$raw,$raw)),'confirm'=>'yes']:[];
+'review'=>$review,'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction(10,$raw,$raw,$review)),'confirm'=>'yes']:[];
 foreach($x['fields']??[] as $k=>$v){if($v===null)unset($p[$k]);else $p[$k]=$v;}
 $r=$screen->handle($x['method']??'GET',$q,$p);echo json_encode([$r,$calls]);
 `;

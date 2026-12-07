@@ -10,7 +10,7 @@ require_once __DIR__ . '/coverage-write.php';
 final class ATN_Reviewed_Coverage_Form {
     private const MAX_BYTES = 262144;
     private const MAX_ENCODED = 349528;
-    private const FIELDS = ['atn_coverage','archive','page','baseline','candidate','nonce','confirm'];
+    private const FIELDS = ['atn_coverage','archive','page','baseline','candidate','review','nonce','confirm'];
 
     private static function editor(int $id): void {
         if ($id < 1 || !is_user_logged_in() || wp_get_session_token() === '' ||
@@ -73,11 +73,13 @@ final class ATN_Reviewed_Coverage_Form {
         $preview = ATN_Reviewed_Coverage_Write::reviewPreview($page,$expected,$next);
         $prior = self::displayBlocks($preview['prior'], $preview['prior']);
         $candidate = self::displayBlocks($preview['candidate'], $preview['prior']);
+        $review = ATN_Reviewed_Coverage_Write::reviewFingerprint($id,$page,$expected,$next);
         $fields = [
             'atn_coverage'=>'save_v1', 'archive'=>(string)$id, 'page'=>$page,
             'baseline'=>$expected === null ? '-' : base64_encode($expected),
             'candidate'=>base64_encode($next),
-            'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction($id,$expected,$next)),
+            'review'=>$review,
+            'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction($id,$expected,$next,$review)),
         ];
         $html = '<form method="post" dir="rtl" lang="ar"><h2>مراجعة التغطيات الصحفية</h2>'
             . '<p>قارن العلاقات السابقة والمقترحة وافتح المقالات للتحقق من تطابق الموضوع والدولة قبل الاعتماد.</p>'
@@ -107,13 +109,13 @@ final class ATN_Reviewed_Coverage_Form {
         }
         if ($post['atn_coverage'] !== 'save_v1' || $post['confirm'] !== 'yes' ||
             $post['archive'] !== (string)$selectedId || strlen($post['page']) > 240 ||
-            strlen($post['nonce']) > 256 || $post['nonce'] === '') {
+            !preg_match('/^[a-f0-9]{64}$/D',$post['review']) || strlen($post['nonce']) > 256 || $post['nonce'] === '') {
             throw new InvalidArgumentException('invalid_payload');
         }
         // Base64 fields preserve exact JSON bytes through WordPress magic quotes.
         $expected = $post['baseline'] === '-' ? null : self::decode($post['baseline']);
         $next = self::decode($post['candidate']);
         self::validate($selectedId,$post['page'],$expected,$next);
-        return $writer->save('POST',$selectedId,$post['page'],$expected,$next,$post['nonce']);
+        return $writer->save('POST',$selectedId,$post['page'],$expected,$next,$post['nonce'],$post['review']);
     }
 }

@@ -45,21 +45,34 @@ final class ATN_Reviewed_Coverage_Form {
         }
         return $raw;
     }
+    /** Render only schema-validated same-site links. Never insert raw HTML. */
+    private static function displayBlocks(array $blocks, array $prior): string {
+        if (!$blocks) { return '<p>لا توجد علاقات</p>'; }
+        $html = '';
+        foreach ($blocks as $key=>$block) {
+            $oldCount = count($prior[$key]['articles'] ?? []);
+            $html .= '<section><h4><a href="' . self::escape($block['detailUrl'])
+                . '" target="_blank" rel="noopener noreferrer">' . self::escape($block['detailTitle'])
+                . '</a> <small dir="ltr">' . self::escape(strtoupper($block['country'])) . '</small></h4><ul>';
+            foreach ($block['articles'] as $index=>$article) {
+                $html .= '<li><a href="' . self::escape($article['url'])
+                    . '" target="_blank" rel="noopener noreferrer">' . self::escape($article['title'])
+                    . '</a> — <strong>' . ($index < $oldCount ? 'معتمدة سابقًا' : 'إضافة مقترحة')
+                    . '</strong></li>';
+            }
+            $html .= '</ul></section>';
+        }
+        return $html;
+    }
     /** Render exact bytes safely; the editor must compare the two snapshots
      * and review the linked articles before confirming. No automatic approval.
      * The surrounding admin screen must send private/no-store headers.
      */
     public static function render(int $id, string $page, ?string $expected, string $next): string {
         self::validate($id,$page,$expected,$next);
-        // Pretty display is derived from the very same bytes submitted below.
-        $display = static function (?string $raw): string {
-            if ($raw === null) { return 'لا توجد علاقات سابقة'; }
-            $data = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
-            return self::escape(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE |
-                JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-        };
-        $prior = $display($expected);
-        $candidate = $display($next);
+        $preview = ATN_Reviewed_Coverage_Write::reviewPreview($page,$expected,$next);
+        $prior = self::displayBlocks($preview['prior'], $preview['prior']);
+        $candidate = self::displayBlocks($preview['candidate'], $preview['prior']);
         $fields = [
             'atn_coverage'=>'save_v1', 'archive'=>(string)$id, 'page'=>$page,
             'baseline'=>$expected === null ? '-' : base64_encode($expected),
@@ -68,8 +81,9 @@ final class ATN_Reviewed_Coverage_Form {
         ];
         $html = '<form method="post" dir="rtl" lang="ar"><h2>مراجعة التغطيات الصحفية</h2>'
             . '<p>قارن العلاقات السابقة والمقترحة وافتح المقالات للتحقق من تطابق الموضوع والدولة قبل الاعتماد.</p>'
-            . '<p>' . self::escape($page) . '</p><h3>العلاقات السابقة</h3><pre dir="auto">' . $prior
-            . '</pre><h3>العلاقات المقترحة</h3><pre dir="auto">' . $candidate . '</pre>';
+            . '<p>' . self::escape($page) . '</p><p>عدد الإضافات المقترحة: ' . $preview['count']
+            . '</p><h3>العلاقات السابقة</h3>' . $prior
+            . '<h3>العلاقات المقترحة</h3>' . $candidate;
         foreach ($fields as $key=>$value) {
             $html .= '<input type="hidden" name="' . $key . '" value="' . self::escape($value) . '">';
         }

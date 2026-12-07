@@ -20,7 +20,7 @@ $_SERVER['REQUEST_METHOD']=$x['actual']??'POST';
 if($x['override']??false)$_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']='GET';
 $id=$x['id']??10;$page=get_permalink(null);$raw=$x['raw'];
 try {
- if($x['render']??false){echo json_encode(ATN_Reviewed_Coverage_Form::render($id,$page,null,$raw));return;}
+ if($x['render']??false){echo json_encode(ATN_Reviewed_Coverage_Form::render($id,$page,$x['prior']??null,$raw));return;}
  $p=['atn_coverage'=>'save_v1','archive'=>'10','page'=>$page,'baseline'=>base64_encode($raw),
  'candidate'=>base64_encode($raw),'nonce'=>wp_create_nonce(ATN_Reviewed_Coverage_Write::nonceAction(10,$raw,$raw)),'confirm'=>'yes'];
  foreach($x['fields']??[] as $k=>$v){if($v===null)unset($p[$k]);else $p[$k]=$v;}
@@ -32,14 +32,31 @@ function run(x:Record<string,unknown>={}){
  const r=spawnSync('php',['-r','require $argv[1]; '+fixture,file],{input:JSON.stringify({raw,...x}),encoding:'utf8'});
  assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
 }
-test('review form safely displays exact candidate and requires explicit confirmation',()=>{
- const hostile=JSON.stringify({name:'</pre><script>alert(1)</script>'});
- const html=run({render:true,raw:hostile});
+const page='https://arabiatrend.com/trend-archive/sd-search-2026-12-06/';
+const block={detailUrl:page+'?atn_item=0123456789abcdef',detailTitle:'الاقتصاد & الأسواق',country:'sd',
+ articles:[{url:'https://arabiatrend.com/archives/123',title:'خبر أول & بيانات'}]};
+const snapshot=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+test('review renders validated clickable links and exact candidate bytes with explicit confirmation',()=>{
+ const prior=snapshot([block]);
+ const candidate=snapshot([{...block,articles:[...block.articles,{url:'https://arabiatrend.com/archives/124',title:'خبر ثان'}]}]);
+ const html=run({render:true,raw:candidate,prior});
  assert.match(html,/name="confirm" value="yes" required/);
- assert.ok(!html.includes('<script>'));
- assert.match(html,/&lt;script&gt;/);
- assert.ok(html.includes(Buffer.from(hostile).toString('base64')));
+ assert.ok(html.includes('href="https://arabiatrend.com/archives/124"'));
+ assert.ok(html.includes('معتمدة سابقًا'));
+ assert.ok(html.includes('إضافة مقترحة'));
+ assert.ok(html.includes('عدد الإضافات المقترحة: 1'));
+ assert.ok(html.includes('خبر أول &amp; بيانات'));
+ assert.ok(html.includes(Buffer.from(candidate).toString('base64')));
  assert.equal(run({render:true,no_cap:true}),'editor_required');
+});
+test('review refuses malformed, external, cross-country or non-additive snapshots before generating confirmation',()=>{
+ for(const bad of [
+  JSON.stringify({name:'</pre><script>alert(1)</script>'}),
+  snapshot([{...block,country:'eg'}]),
+  snapshot([{...block,articles:[{url:'https://example.com/archives/123',title:'خبر'}]}]),
+  snapshot([{...block,detailTitle:'<script>alert(1)</script>'}]),
+ ]) assert.equal(run({render:true,raw:bad}),'invalid_snapshot');
+ assert.equal(run({render:true,raw:snapshot([]),prior:snapshot([block])}),'non_additive_snapshot');
 });
 test('valid approved bytes reach real writer; altered bytes or forged nonce fail closed',()=>{
  assert.equal(run(),'unchanged');

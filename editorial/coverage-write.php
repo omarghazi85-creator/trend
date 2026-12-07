@@ -87,6 +87,17 @@ final class ATN_Reviewed_Coverage_Write {
         }
         return $added;
     }
+    /** Read-only validation for the editor's preview; reuse the writer's exact
+     * schema, same-country checks and additive limits. No database operations. */
+    public static function reviewPreview(string $page, ?string $expected, string $next): array {
+        if (!preg_match('~^https://arabiatrend\\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m)) {
+            throw new InvalidArgumentException('invalid_snapshot');
+        }
+        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
+        $new = self::blocks($next,$page,$m[1]);
+        $added = self::additions($old,$new);
+        return ['prior'=>$old,'candidate'=>$new,'count'=>count($added)];
+    }
     private function query(string $sql, ...$args): int {
         $prepared = $args ? $this->db->prepare($sql,...$args) : $sql;
         if (!is_string($prepared) || $prepared === '') { throw new RuntimeException('storage_error'); }

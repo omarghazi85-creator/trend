@@ -202,7 +202,9 @@ function atn_lightview_archive_title_allowed($title) {
         'onlyfans', 'only fans', 'redtube', 'youporn', 'adult video', 'adult videos',
         'xxx', 'nudes', 'nude pics', 'sex tape', 'sex video', 'sex videos',
         'lesbian porn', 'gay porn', 'hentai', 'sex', 'sex pistols', 'nsfw',
-        'nude', 'nudity', 'erotica', 'erotic', 'gay', 'lesbian', 'explicit sex'
+        'nude', 'nudity', 'erotica', 'erotic', 'gay', 'lesbian', 'explicit sex',
+        // Keep the archived WordPress read guard aligned with the worker's betting-brand rule.
+        'bet365', 'بيت 365', 'بت 365', 'بيت365', 'بت365'
     );
     foreach ($terms as $term) {
         if (preg_match('~(?<![\p{L}\p{N}])' . preg_quote($term, '~') . '(?![\p{L}\p{N}])~u', $title) ||
@@ -221,7 +223,7 @@ function atn_lightview_archive_title_allowed($title) {
     // Archive pages and legacy cache entries must use the same admission
     // standard as the external worker, without matching ordinary substrings.
     // The source names are ASCII; the label has already been entity-decoded.
-    foreach (array('onlyfans', 'pornhub', 'xvideos', 'xnxx', 'xhamster', 'redtube', 'youporn') as $source) {
+    foreach (array('onlyfans', 'pornhub', 'xvideos', 'xnxx', 'xhamster', 'redtube', 'youporn', 'bet365') as $source) {
         $split_name = implode('[._·•/+\\s-]*', str_split($source));
         $pattern = '~(?<![\p{L}\p{N}])' . $split_name . '(?![\p{L}\p{N}])~u';
         if (preg_match($pattern, $title) || preg_match($pattern, $raw_title)) { return false; }

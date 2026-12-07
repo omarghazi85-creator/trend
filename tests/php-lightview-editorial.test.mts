@@ -421,3 +421,22 @@ test('PHP direct archive guard matches worker explicit Arabic inflections in six
  assert.equal(result.status,0,result.stderr);
  assert.deepEqual(JSON.parse(result.stdout),expected);
 });
+
+test('PHP archive mirrors worker betting-brand exclusion for six countries and original source attributes', t=>{
+ const runtime=spawnSync('php',['-v'],{encoding:'utf8'});
+ if(runtime.error){t.skip('PHP CLI unavailable');return;}
+ const guard=php.match(/function atn_lightview_archive_title_allowed\(\$title\) \{[\s\S]*?\n\}/)?.[0];
+ const content=php.match(/function atn_lightview_archive_content_allowed\(\$post\) \{[\s\S]*?\n\}/)?.[0];
+ const direct=php.match(/function atn_lightview_archive_detail_blocked\(\$post\) \{[\s\S]*?\n\}/)?.[0];
+ assert.ok(guard&&content&&direct);
+ const countries=['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر'];
+ const blocked=['Bet365','B e t 3 6 5','bet-365','بيت 365','بت365','b&#101;t365','bet%33%36%35','<a href="https://bet365.com/sports">مصدر</a>'];
+ const safe=['نتائج المباريات','تغطية رياضية 365','أخبار البيت 3650','bet365news','<a href="https://media.example.com/sports">مصدر أصلي</a>'];
+ const samples=countries.flatMap(country=>[...blocked,...safe].map(value=>country+' '+value));
+ const expected=countries.flatMap(()=>[...blocked.map(()=>[false,true]),...safe.map(()=>[true,false])]);
+ const stubs='function wp_strip_all_tags($s){return strip_tags($s);} class WP_Post { public $post_type="page"; public $post_parent=61269; public $post_title="حصيلة رياضية"; public $post_name="sd-search-2026-11-22"; public $post_excerpt=""; public $post_content=""; }';
+ const script=[stubs,guard,content,direct,'$out=[];foreach(json_decode(stream_get_contents(STDIN),true) as $label){$p=new WP_Post;$p->post_content=$label;$out[]=[atn_lightview_archive_title_allowed($label),atn_lightview_archive_detail_blocked($p)];}echo json_encode($out);'].join('\n');
+ const result=spawnSync('php',['-r',script],{input:JSON.stringify(samples),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),expected);
+});

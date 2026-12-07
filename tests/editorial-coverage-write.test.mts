@@ -20,7 +20,16 @@ class DB {
  public $posts='wp_posts',$postmeta='wp_postmeta',$last_error='',$events=[];
  function prepare($sql,...$args){return json_encode([$sql,$args]);}
  function get_results($p,$mode){global $x;[$sql,$args]=json_decode($p,true);$this->events[]=$sql;
-  if(strpos($sql,'SELECT ID')===0)return ($x['stale_page']??false)?[]:[['ID'=>10]];
+  if(strpos($sql,'SELECT ID')===0){
+   if($args[0]===10)return ($x['stale_page']??false)?[]:[['ID'=>10]];
+   if(strpos($sql,"post_status = 'publish'")===false || strpos($sql,"post_password = ''")===false ||
+      strpos($sql,'BINARY post_title = BINARY %s')===false || strpos($sql,'BINARY post_name = BINARY %s')===false ||
+      strpos($sql,'SHA2(post_content, 256) = %s')===false || strpos($sql,'FOR UPDATE')===false ||
+      $args!==[$args[0],$args[0]===123?'تقرير أول':'تقرير ثان','sd-search-2026-12-06',hash('sha256','saved')]) {
+     throw new RuntimeException('invalid_article_lock');
+   }
+   return ($x['stale_article_id']??0)===$args[0]?[]:[['ID'=>$args[0]]];
+  }
   return $x['rows'];
  }
  function query($q){global $x;$p=json_decode($q,true);$sql=is_array($p)?$p[0]:$q;$this->events[]=$sql;
@@ -50,7 +59,9 @@ test('reviewed initial insert and additive update execute transaction and invali
   const [status,events,cache]=run(data);
   assert.equal(status,'saved');assert.equal(events[0],'START TRANSACTION');assert.equal(events.at(-1),'COMMIT');
   assert.match(events[1],/FOR UPDATE/);assert.match(events[2],/FOR UPDATE/);
-  assert.match(events[3],data.expected===null?/^INSERT/:/^UPDATE/);
+  const articleLocks=events.filter((s:string)=>s.includes('SHA2(post_content, 256)'));
+  assert.equal(articleLocks.length,data.expected===null?2:1);
+  assert.match(events.at(-2),data.expected===null?/^INSERT/:/^UPDATE/);
   assert.deepEqual(cache,[[10,'post_meta']]);
  }
 });
@@ -65,3 +76,14 @@ test('stale bytes, duplicate metadata, missing archive and unsuccessful writes r
  }
 });
 test('unchanged snapshot makes no writes',()=>assert.deepEqual(run({next:old}),['unchanged',[],[]]));
+
+test('concurrent article change after the initial WordPress read aborts before metadata writes',()=>{
+ for(const data of [{stale_article_id:124},{expected:null,rows:[],stale_article_id:123}]){
+  const [status,events,cache]=run(data);
+  assert.equal(status,'stale_article');
+  assert.equal(events.at(-1),'ROLLBACK');
+  assert.ok(events.some((s:string)=>s.includes('SHA2(post_content, 256)')));
+  assert.ok(!events.some((s:string)=>/^(INSERT|UPDATE|SELECT meta_id)/.test(s)));
+  assert.deepEqual(cache,[]);
+ }
+});

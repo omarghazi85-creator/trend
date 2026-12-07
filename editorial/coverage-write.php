@@ -129,6 +129,7 @@ final class ATN_Reviewed_Coverage_Write {
         $added = self::additions($old,$new);
         if (!$added) { return 'unchanged'; }
         $cards = atn_lightview_archive_focus_cards($post->post_content);
+        $reviewedPosts = [];
         foreach ($added as [$key,$name,$article]) {
             if (($cards[$key]['name'] ?? null) !== $name) { throw new DomainException('stale_archive_item'); }
             preg_match('~/archives/([0-9]+)~',$article['url'],$a);
@@ -138,7 +139,10 @@ final class ATN_Reviewed_Coverage_Write {
                 rtrim((string)get_permalink($p),'/') !== rtrim($article['url'],'/')) {
                 throw new DomainException('stale_article');
             }
+            $reviewedPosts[(int)$a[1]] = [$p->post_title, $p->post_name, hash('sha256', $p->post_content)];
         }
+        // A bounded, deterministic order avoids duplicate locks for a shared article.
+        ksort($reviewedPosts, SORT_NUMERIC);
         // Lock the archive row to serialize this adapter's first inserts. Then
         // compare the current metadata under lock, not a cached WordPress read.
         $this->query('START TRANSACTION');
@@ -148,6 +152,17 @@ final class ATN_Reviewed_Coverage_Write {
                 AND BINARY post_name = BINARY %s AND BINARY post_content = BINARY %s FOR UPDATE",
                 $id,$post->post_name,$post->post_content);
             if (count($locked) !== 1) { throw new DomainException('stale_archive_item'); }
+            // The initial WP_Post read may be stale or a concurrent editor may
+            // change the article before the transaction. Check the actual row
+            // and keep its lock until commit; only the <=5 new links are checked.
+            foreach ($reviewedPosts as $articleId => [$title,$slug,$bodyHash]) {
+                $articleRows = $this->rows("SELECT ID FROM {$this->db->posts} WHERE ID = %d AND post_type = 'post'
+                    AND post_status = 'publish' AND post_password = ''
+                    AND BINARY post_title = BINARY %s AND BINARY post_name = BINARY %s
+                    AND SHA2(post_content, 256) = %s FOR UPDATE",
+                    $articleId,$title,$slug,$bodyHash);
+                if (count($articleRows) !== 1) { throw new DomainException('stale_article'); }
+            }
             $rows = $this->rows("SELECT meta_id,meta_value FROM {$this->db->postmeta}
                 WHERE post_id = %d AND meta_key = %s LIMIT 2 FOR UPDATE",$id,self::KEY);
             if (count($rows) > 1 || ($expected === null ? $rows !== [] :

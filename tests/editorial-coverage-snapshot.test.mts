@@ -123,3 +123,46 @@ test('offline merge rejects missing baselines, conflicts, and over-capacity with
   assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');assert.ok(!bad.stderr.includes('private-test-marker'));
  }
 });
+
+test('preflight accepts only the reviewed plan recomputed from fresh exact evidence and metadata',()=>{
+ const s=sample('so'),pageUrl=focus('so').split('?')[0];
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(flag:string,input:unknown)=>spawnSync(process.execPath,['--experimental-strip-types',script,flag],{input:JSON.stringify(input),encoding:'utf8',timeout:5000});
+ const input={...s,currentPages:[{pageUrl,metaValue:null}]};
+ const planned=run('--wordpress-merge',input);assert.equal(planned.status,0,planned.stderr);
+ const reviewedPlan=JSON.parse(planned.stdout);
+ const valid=run('--wordpress-preflight',{...input,reviewedPlan});assert.equal(valid.status,0,valid.stderr);
+ assert.deepEqual(JSON.parse(valid.stdout),{version:1,scope:'offline_wordpress_coverage_preflight_only',updates:reviewedPlan.updates});
+ const unrelated={detailUrl:focus('so').replace('b'.repeat(16),'a'.repeat(16)),detailTitle:'الأسواق المحلية',country:'so',articles:[{url:root+'/archives/456',title:'تقرير سابق'}]};
+ const changed=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[unrelated]});
+ const tampered=structuredClone(reviewedPlan);
+ tampered.updates[0].metaValue=tampered.updates[0].metaValue.replace('/archives/123','/archives/999');
+ for(const altered of [
+  {...input}, {...input,reviewedPlan:tampered},
+  {...input,reviewedPlan:{...reviewedPlan,updates:[]}},
+  {...input,reviewedPlan,currentPages:[{pageUrl,metaValue:changed}]},
+  {...input,reviewedPlan,coverage:[{...s.coverage[0],reviewed:false}]},
+  {...input,reviewedPlan,coverage:[{...s.coverage[0],title:'عنوان صحفي آخر'}]}
+ ]){
+  const bad=run('--wordpress-preflight',altered);assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
+ }
+});
+test('merge plans enforce five changed archive pages, without discarding a sixth silently',()=>{
+ const s=sample('sa');
+ const countries=['sa','eg','sd','so','dj','km'];
+ const details=countries.map(country=>({url:focus(country),title:'الأسواق المحلية',checked:true,country}));
+ const input=(count:number)=>{
+  const selected=details.slice(0,count);
+  return {details:selected,coverage:[{...s.coverage[0],countries:countries.slice(0,count),hrefs:selected.map(d=>d.url),reviewedLinks:selected.map(d=>({detailUrl:d.url,country:d.country,topicMatch:true}))}],currentPages:selected.map(d=>({pageUrl:d.url.split('?')[0],metaValue:null as string|null}))};
+ };
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(value:unknown)=>spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{input:JSON.stringify(value),encoding:'utf8',timeout:5000});
+ const five=run(input(5));assert.equal(five.status,0,five.stderr);assert.equal(JSON.parse(five.stdout).updates.length,5);
+ const six=run(input(6));assert.equal(six.status,1,six.stderr);assert.equal(six.stdout,'');
+ const data=input(6);
+ // A sixth page that is already current is not a sixth write.
+ const single={...data,details:data.details.slice(5),currentPages:data.currentPages.slice(5),coverage:[{...data.coverage[0],countries:['km'],hrefs:[focus('km')],reviewedLinks:[{detailUrl:focus('km'),country:'km',topicMatch:true}]}]};
+ const prior=run(single);assert.equal(prior.status,0,prior.stderr);
+ data.currentPages[5]={pageUrl:data.currentPages[5].pageUrl,metaValue:JSON.parse(prior.stdout).updates[0].metaValue};
+ const bounded=run(data);assert.equal(bounded.status,0,bounded.stderr);assert.equal(JSON.parse(bounded.stdout).updates.length,5);
+});

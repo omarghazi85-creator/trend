@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {isEditorialTitleAllowed} from './trend-policy.mts';
 
 /** Offline, additive import planning. Never writes to WordPress. Require an
@@ -10,6 +11,7 @@ type Page={pageUrl:string;metaKey:string;metaValue:string};
 const KEY='_atn_reviewed_coverage_v1';
 const SCOPE='offline_reviewed_coverage_only';
 const LIMIT=262144;
+const MAX_CHANGED_PAGES=5;
 const pagePattern=/^https:\/\/arabiatrend\.com\/trend-archive\/(sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km)-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*\/$/u;
 const articlePattern=/^https:\/\/arabiatrend\.com\/archives\/[1-9][0-9]{0,11}\/?$/u;
 const fail=():never=>{throw new Error('wordpress_coverage_merge_conflict');};
@@ -80,5 +82,18 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
   if(expected!==null&&JSON.stringify(before)===JSON.stringify(blocks))return [];
   return [{pageUrl:page.pageUrl,metaKey:KEY,expectedMetaValue:expected,metaValue}];
  });
+ if(updates.length>MAX_CHANGED_PAGES)return fail();
  return {version:1,scope:'offline_wordpress_coverage_merge_only',updates};
 }
+
+/** Recompute a previously reviewed plan against a fresh, exact metadata read.
+ * A stale baseline, edited evidence or modified proposed value must go back to
+ * editorial review. This is not authentication or an atomic database write;
+ * the eventual importer must still enforce capability, CSRF and atomic CAS.
+ */
+export function preflightWordPressCoverageMerge(pages:readonly Page[],current:unknown,reviewedPlan:unknown){
+ const fresh=planWordPressCoverageMerge(pages,current);
+ if(!isDeepStrictEqual(fresh,reviewedPlan))return fail();
+ return {version:1,scope:'offline_wordpress_coverage_preflight_only',updates:fresh.updates};
+}
+

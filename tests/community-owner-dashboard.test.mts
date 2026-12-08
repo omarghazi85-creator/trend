@@ -145,6 +145,16 @@ test('closing owner dashboard disables old transport while a brand-only remount 
  await replacement.children[3].click();assert.equal(f.calls.length,2);
  unmountOwnerDashboard(f.root);
  await assert.rejects(f.client.view(),/owner_session_closed/);
- await assert.rejects(f.client.renew(),/owner_session_closed/);
+ await assert.rejects(f.client.renew(member),/owner_session_closed/);
  assert.equal(f.calls.length,2);
+});
+
+
+test('a shared-client refresh cannot redirect an already displayed renewal',async()=>{
+ for(const replacement of [{...member,number:'AT-000124'},{...member,revision:2}]){
+  const f=fixture([ok({member,nonces}),ok({member:replacement,nonces})]);
+  await f.refresh.click();await f.client.view();await f.renew.click();
+  assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.options.method==='GET'));
+  assert.equal(f.details.hidden,true);assert.equal(f.renew.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام/);
+ }
 });

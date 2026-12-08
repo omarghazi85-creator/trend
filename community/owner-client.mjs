@@ -127,9 +127,15 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
        return member=next;
      });
    },
-   async renew(){
+   async renew(expected){
      requireOpen();
      if(!member?.can_renew)throw new Error('renewal_not_available');
+     // The explicit renewal must refer to the membership revision displayed
+     // by the initiating view, even if a shared client has since refreshed.
+     if(!expected||expected.number!==member.number||expected.revision!==member.revision){
+       if(busy)throw new Error('request_in_progress');
+       member=null;nonces=null;throw new Error('refresh_required');
+     }
      const prior=member;
      return mutate('membership_renew',{revision:prior.revision},data=>{
        const next=projectMember(data);

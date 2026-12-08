@@ -35,8 +35,8 @@ test('owner client starts idle and performs explicit private enrollment using di
 test('plain permalink renewal derives the current revision and rejects duplicate extension',async()=>{
  const renewed={...member,expires_on:'2027-12-10',status:'active',can_renew:false,revision:2};
  const {client,calls}=fixture([ok({member,nonces}),ok(renewed)],true);
- assert.deepEqual(await client.view(),member);assert.deepEqual(await client.renew(),renewed);
- await assert.rejects(client.renew(),/renewal_not_available/);
+ assert.deepEqual(await client.view(),member);assert.deepEqual(await client.renew(member),renewed);
+ await assert.rejects(client.renew(member),/renewal_not_available/);
  assert.equal(calls.length,2);
  assert.equal(calls[1].url,origin+'/?rest_route=/atn-community/v1/membership-renew');
  assert.deepEqual(JSON.parse(calls[1].options.body),{nonce:nonces.membership_renew,revision:1});
@@ -49,7 +49,7 @@ test('rejects unsafe origins, malformed inputs and missing action authorization 
  await assert.rejects(client.requestProof('sd'),/invalid_country/);
  await assert.rejects(client.confirm('SD','bad'),/invalid_proof/);
  await assert.rejects(client.requestProof('SD'),/refresh_required/);
- await assert.rejects(client.renew(),/renewal_not_available/);
+ await assert.rejects(client.renew(member),/renewal_not_available/);
  assert.equal(calls.length,0);
 });
 test('a pending mutation blocks concurrent requests and an uncertain response requires explicit refresh',async()=>{
@@ -60,20 +60,20 @@ test('a pending mutation blocks concurrent requests and an uncertain response re
    return new Promise(r=>{resolve=r;});
  }});
  await client.view();
- const pending=client.renew();
- await assert.rejects(client.renew(),/request_in_progress/);
+ const pending=client.renew(member);
+ await assert.rejects(client.renew(member),/request_in_progress/);
  await assert.rejects(client.view(),/request_in_progress/);
  resolve({ok:false,status:409});
  await assert.rejects(pending,/refresh_required/);
- await assert.rejects(client.renew(),/renewal_not_available/);
+ await assert.rejects(client.renew(member),/renewal_not_available/);
  assert.equal(calls,2);
 });
 test('malformed member or changed permanent identity fails closed and does not retry',async()=>{
  const a=fixture([ok({member:{...member,expires_on:'2026-02-30'},nonces})]);
  await assert.rejects(a.client.view(),/invalid_member_response/);
  const b=fixture([ok({member,nonces}),ok({...member,number:'AT-000999',expires_on:'2027-12-10',revision:2,status:'active',can_renew:false})]);
- await b.client.view();await assert.rejects(b.client.renew(),/invalid_member_response/);
- await assert.rejects(b.client.renew(),/renewal_not_available/);
+ await b.client.view();await assert.rejects(b.client.renew(member),/invalid_member_response/);
+ await assert.rejects(b.client.renew(member),/renewal_not_available/);
  assert.equal(b.calls.length,2);
 });
 
@@ -86,7 +86,7 @@ test('unassigned locations are rejected before owner requests or card data admis
   assert.equal(f.calls.length,1);
   const g=fixture([ok({member:{...member,country:code},nonces})]);
   await assert.rejects(g.client.view(),/invalid_member_response/);
-  await assert.rejects(g.client.renew(),/renewal_not_available/);
+  await assert.rejects(g.client.renew(member),/renewal_not_available/);
   assert.equal(g.calls.length,1);
  }
  for(const code of ['SA','EG','SD','SO','DJ','KM']){
@@ -102,9 +102,9 @@ test('enrollment conflicts and confirmations invalidate stale action authorizati
  assert.equal(conflict.calls.length,2);
  const confirmed=fixture([ok({member:null,nonces}),ok(member),ok({member,nonces}),ok({...member,expires_on:'2027-12-10',status:'active',can_renew:false,revision:2})]);
  await confirmed.client.view();await confirmed.client.confirm('SD',proof);
- await assert.rejects(confirmed.client.renew(),/refresh_required/);
+ await assert.rejects(confirmed.client.renew(member),/refresh_required/);
  assert.equal(confirmed.calls.length,2);
- await confirmed.client.view();await confirmed.client.renew();
+ await confirmed.client.view();await confirmed.client.renew(member);
  assert.equal(confirmed.calls.length,4);
 });
 test('confirmation distinguishes an expired or invalid email proof without exposing arbitrary server errors',async()=>{
@@ -127,7 +127,7 @@ test('disposed owner client rejects all later requests and cannot reuse an enrol
  await assert.rejects(f.client.view(),/owner_session_closed/);
  await assert.rejects(f.client.requestProof('SD'),/owner_session_closed/);
  await assert.rejects(f.client.confirm('SD',proof),/owner_session_closed/);
- await assert.rejects(f.client.renew(),/owner_session_closed/);
+ await assert.rejects(f.client.renew(member),/owner_session_closed/);
  assert.equal(f.calls.length,1);
 });
 test('disposing during response decoding prevents a delayed read or renewal restoring private owner state',async()=>{
@@ -138,13 +138,13 @@ test('disposing during response decoding prevents a delayed read or renewal rest
    calls++;return action==='renew'&&calls===1?ok({member,nonces}):delayed;
   }});
   if(action==='renew')await client.view();
-  const pending=client[action]();
+  const pending=(action==='renew'?client.renew(member):client.view());
   while(!finish)await Promise.resolve();
   client.dispose();
   finish(action==='view'?{member,nonces}:{...member,revision:2,expires_on:'2027-12-10',status:'active',can_renew:false});
   await assert.rejects(pending,/owner_session_closed/);
   await assert.rejects(client.view(),/owner_session_closed/);
-  await assert.rejects(client.renew(),/owner_session_closed/);
+  await assert.rejects(client.renew(member),/owner_session_closed/);
   assert.equal(calls,action==='view'?1:2);
  }
 });
@@ -155,9 +155,9 @@ for(const status of [401,403]) test(`WordPress ${status} closes owner session wi
   const denial={ok:false,status,json:async()=>{throw new Error('must_not_read_private_error');}};
   const f=fixture(action==='renew'?[ok({member,nonces}),denial]:[denial]);
   if(action==='renew')await f.client.view();
-  await assert.rejects(f.client[action](),/^Error: authentication_required$/);
+  await assert.rejects((action==='renew'?f.client.renew(member):f.client.view()),/^Error: authentication_required$/);
   await assert.rejects(f.client.view(),/owner_session_closed/);
-  await assert.rejects(f.client.renew(),/owner_session_closed/);
+  await assert.rejects(f.client.renew(member),/owner_session_closed/);
   await assert.rejects(f.client.requestProof('SD'),/owner_session_closed/);
   assert.equal(f.calls.length,action==='renew'?2:1);
  }
@@ -167,7 +167,7 @@ test('owner rejects noncanonical, zero and non-string membership identities befo
  for(const number of ['AT-000000','AT-0000123','AT-0123456','AT-1234567890123456789','AT-000123\n',['AT-000123'],123,null]){
   const f=fixture([ok({member:{...member,number},nonces})]);
   await assert.rejects(f.client.view(),/invalid_member_response/);
-  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  await assert.rejects(f.client.renew(member),/renewal_not_available/);
   await assert.rejects(f.client.requestProof('SD'),/refresh_required/);
   assert.equal(f.calls.length,1);
  }
@@ -185,8 +185,8 @@ test('renewal rejects a shortened term or nonactive result and clears stale auth
  ]){
   const f=fixture([ok({member,nonces}),ok({...renewed,...patch})]);
   await f.client.view();
-  await assert.rejects(f.client.renew(),/invalid_member_response/);
-  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  await assert.rejects(f.client.renew(member),/invalid_member_response/);
+  await assert.rejects(f.client.renew(member),/renewal_not_available/);
   assert.equal(f.calls.length,2);
  }
 });
@@ -200,8 +200,21 @@ test('renewal accepts the server calendar anniversary including leap-day clamp a
   const renewed={...prior,expires_on:nextExpiry,status:'active',can_renew:false,revision:2};
   const f=fixture([ok({member:prior,nonces}),ok(renewed)]);
   await f.client.view();
-  assert.deepEqual(await f.client.renew(),renewed);
-  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  assert.deepEqual(await f.client.renew(member),renewed);
+  await assert.rejects(f.client.renew(member),/renewal_not_available/);
   assert.equal(f.calls.length,2);
  }
+});
+
+
+test('renewal is bound to the member identity and revision shown at explicit lookup',async()=>{
+ for(const replacement of [{...member,number:'AT-000124'},{...member,revision:2}]){
+  const f=fixture([ok({member,nonces}),ok({member:replacement,nonces})]);
+  const displayed=await f.client.view();await f.client.view();
+  await assert.rejects(f.client.renew(displayed),/refresh_required/);
+  await assert.rejects(f.client.renew(replacement),/renewal_not_available/);
+  assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.options.method==='GET'));
+ }
+ const f=fixture([ok({member,nonces})]);await f.client.view();
+ await assert.rejects(f.client.renew(undefined),/refresh_required/);assert.equal(f.calls.length,1);
 });

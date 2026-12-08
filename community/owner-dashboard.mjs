@@ -85,7 +85,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     if(!validCountry(region)||!Object.hasOwn(levels,level)||!Object.hasOwn(statuses,status))throw new Error('invalid_member_response');
     const fields={number,country:names.of(region),level:levels[level],status:statuses[status],joined_on,expires_on};
     for(const [key,value] of Object.entries(fields))values[key].textContent=value;
-    clearCard();currentMember=cardReady?member:null;
+    clearCard();currentMember=member;
     phase='member';canRenew=can_renew===true;message.textContent='تم استرجاع بيانات العضوية.';
   }
   async function run(action){
@@ -124,8 +124,9 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     });
   });
   renew.addEventListener('click',()=>{
-    if(phase!=='member'||!canRenew||busy)return;
-    return run(async()=>{phase='idle';canRenew=false;update();show(await client.renew());});
+    if(phase!=='member'||!canRenew||!currentMember||busy)return;
+    const expected={number:currentMember.number,revision:currentMember.revision};
+    return run(async()=>{phase='idle';canRenew=false;update();show(await client.renew(expected));});
   });
   function prepareCard(format){
     if(!cardReady||phase!=='member'||!currentMember||busy)return;

@@ -163,3 +163,26 @@ test('ordinary random article links and ambiguous parameter variants are not cla
  assert.equal(result.articles[0].randomPostDetailUrls,undefined);
  assert.deepEqual(result.reverseLinks,[]);
 });
+
+test('percent-encoded random-post aliases are reported without approving or rewriting detail links',()=>{
+ const topic=root+'/trend-archive/topic-'+'c'.repeat(24);
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const url of [focused(country),native,topic]){
+   const sep=url.includes('?')?'&':'?';
+   const contaminated=['%72andom-post=1','random%2Dpost=1','random-post=%31','%72andom%2dpost=%31'].map(param=>url+sep+param);
+   const bad=['random-post=1&random%2Dpost=1','random-post=%2531','random-post%3D1','random-post=%','random-post=1&extra=x','random-post=1#fragment'].map(param=>url+sep+param);
+   const hrefs=[...contaminated,...bad];
+   const evidence=[detail(url,{country}),...hrefs.map(v=>detail(v,{country}))];
+   const post=article(hrefs,{countries:[country],reviewedLinks:hrefs.map(detailUrl=>({detailUrl,country,topicMatch:true}))});
+   const result=auditEditorialLinks(evidence,[post]);
+   assert.equal(result.articles[0].state,'unverified_detail');
+   assert.deepEqual(result.articles[0].randomPostDetailUrls,contaminated);
+   assert.deepEqual(result.reverseLinks,[]);
+   assert.equal(renderReviewedEditorialCoverage(url,evidence,[post]),'');
+   const mixed=article([...hrefs,url],{countries:[country],reviewedLinks:[...post.reviewedLinks,{detailUrl:url,country,topicMatch:true}]});
+   const accepted=auditEditorialLinks(evidence,[mixed]);
+   assert.deepEqual(accepted.articles[0].detailUrls,[url]);
+   assert.deepEqual(accepted.reverseLinks.map(row=>row.detailUrl),[url]);
+  }
+ }
+});

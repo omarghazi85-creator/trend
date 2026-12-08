@@ -30,7 +30,16 @@ function randomPostDetailVariant(value:unknown):value is string {
  const i=value.indexOf('?');
  if(i<0)return false;
  const query=value.slice(i+1).split('&');
- const remaining=query.filter(part=>part!=='random-post=1');
+ // WordPress receives decoded query names and values. Diagnose encoded
+ // aliases too, but never decode or rewrite the remaining detail identity.
+ const remaining=query.filter(part=>{
+  const separator=part.indexOf('=');
+  if(separator<0)return true;
+  try{
+   return decodeURIComponent(part.slice(0,separator))!=='random-post'||
+     decodeURIComponent(part.slice(separator+1))!=='1';
+  }catch{return true;}
+ });
  if(remaining.length!==query.length-1)return false;
  const candidate=value.slice(0,i)+(remaining.length?'?'+remaining.join('&'):'');
  return detailKey(candidate)!==null;

@@ -38,7 +38,9 @@ export async function verifyCard(token, endpoint, origin, send = globalThis.fetc
     if (response.status === 429) return message('تجاوزت الحد المسموح للطلبات، حاول لاحقًا');
     if (!response.ok) return message('خدمة التحقق غير متاحة');
     const data = await response.json();
-    if (!data || !Object.hasOwn(levels,data.level) || !Object.hasOwn(statuses,data.status) ||
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        typeof data.level !== 'string' || typeof data.status !== 'string' ||
+        !Object.hasOwn(levels,data.level) || !Object.hasOwn(statuses,data.status) ||
         typeof data.expires_on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on)) {
       return message('خدمة التحقق غير متاحة');
     }

@@ -47,12 +47,17 @@ function makeView(root) {
 // No token is placed into the DOM, browser storage, or an outgoing URL.
 // One mount per root prevents duplicate quota-consuming requests.
 export function mountCardVerification(root, {location, history, endpoint, send}) {
-  if (mounted.has(root)) return mounted.get(root);
+  if (mounted.has(root)) return mounted.get(root).run;
+  const record = {run:null,view:null};
+  mounted.set(root,record);
   const run = (async () => {
     // Clear the fragment before creating content or initiating a request.
     const token = consumeCardFragment(location, history);
-    const {nodes,list} = makeView(root);
+    if (mounted.get(root) !== record) return;
+    const {nodes,list} = record.view = makeView(root);
     const display = result => {
+      // A response from a previous scan must not repopulate a discarded view.
+      if (mounted.get(root) !== record) return;
       renderVerification(nodes,result);
       list.hidden = !result.level;
       // The disclaimer is permanently displayed in a separate paragraph.
@@ -65,6 +70,21 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     nodes.message.textContent = 'جارٍ التحقق من العضوية';
     display(await verifyCard(token,endpoint,origin,send));
   })();
-  mounted.set(root,run);
+  record.run = run;
   return run;
+}
+
+// The page host calls this when leaving the view or before a new explicit
+// verification. Clear even detached nodes and ignore any in-flight result.
+// No request, timer, storage or automatic retry is introduced.
+export function unmountCardVerification(root) {
+  const record = mounted.get(root);
+  if (!record) return;
+  mounted.delete(root);
+  if (record.view) {
+    const {nodes,list} = record.view;
+    renderVerification(nodes,{message:'',level:'',status:'',expires_on:''});
+    list.hidden = true;
+  }
+  root.replaceChildren();
 }

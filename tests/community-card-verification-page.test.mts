@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cardVerificationUrl,mountCardVerification} from '../community/card-verification-page.mjs';
+import {cardVerificationUrl,mountCardVerification,unmountCardVerification} from '../community/card-verification-page.mjs';
 
 const token='b'.repeat(64);
 const origin='https://arabiatrend.com';
@@ -59,4 +59,28 @@ test('failed verification keeps personal data absent and hides result fields',as
   const [,message,list]=f.root.children[0].children;
   assert.match(message.textContent,/الحد المسموح/);assert.equal(list.hidden,true);
   assert.equal(JSON.stringify(f.root.children).includes(token),false);
+});
+
+test('unmount clears completed results and permits a new explicit verification',async()=>{
+ const f=fixture(); let sent=0;
+ const opts={...f,send:async()=>{sent++;return response(member)}};
+ const first=mountCardVerification(f.root,opts);
+ assert.equal(mountCardVerification(f.root,opts),first); await first;
+ const old=f.root.children[0]; assert.equal(old.children[2].hidden,false);
+ unmountCardVerification(f.root); unmountCardVerification(f.root);
+ assert.equal(f.root.children.length,0); assert.equal(old.children[2].hidden,true);
+ assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
+ assert.equal(sent,1);
+ await mountCardVerification(f.root,{...opts,location:{...f.location,hash:'#token='+'c'.repeat(64)}});
+ assert.equal(sent,2); assert.equal(f.root.children[0].children[2].hidden,false);
+});
+test('a late response from an unmounted verification cannot overwrite the new result',async()=>{
+ const f=fixture(); let finish; let sent=0;
+ const oldRun=mountCardVerification(f.root,{...f,send:()=>{sent++;return new Promise(resolve=>{finish=resolve})}});
+ const old=f.root.children[0]; unmountCardVerification(f.root);
+ await mountCardVerification(f.root,{...f,location:{...f.location,hash:'#token='+'c'.repeat(64)},send:async()=>{sent++;return response({...member,level:'honorary',status:'suspended'})}});
+ finish(response(member)); await oldRun;
+ assert.equal(sent,2); assert.equal(old.children[2].hidden,true);
+ assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
+ assert.deepEqual(f.root.children[0].children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['شرفي','معلقة','2027-12-05']);
 });

@@ -57,6 +57,8 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
    let response;
    try{response=await send(endpoint(path,params),options);}catch{open();throw new Error('community_unavailable');}
    open();
+   // An anonymous WordPress REST response invalidates the local admin session.
+   if(response.status===401){dispose();throw new Error('administrator_required');}
    if(!response.ok)throw new Error(({400:'invalid_payload',403:'administrator_required',404:'membership_not_found',409:'refresh_required',429:'rate_limited'})[response.status]??'community_unavailable');
    let data;try{data=await response.json();}catch{bad();}
    open();return data;

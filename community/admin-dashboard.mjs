@@ -4,7 +4,7 @@ const mounted=new WeakMap();
 const levels=Object.freeze({reader:'قارئ',participant:'مشارك',contributor:'مساهم',distinguished:'مساهم متميز',honorary:'شرفي'});
 const statuses=Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
 const validNumber=n=>typeof n==='string'&&/^AT-(?:[0-9]{6}|[1-9][0-9]{6,17})$/.test(n)&&n!=='AT-000000';
-const errors=Object.freeze({administrator_required:'لا توجد صلاحية إدارة. سجّل الدخول مجددًا.',membership_not_found:'لم توجد عضوية بهذا الرقم.',refresh_required:'تغيرت البيانات أو انتهت صلاحية الطلب. أعد الاستعلام.',rate_limited:'بلغت الحد المسموح. حاول لاحقًا.'});
+const errors=Object.freeze({administrator_required:'لا توجد صلاحية إدارة. سجّل الدخول مجددًا وأعد فتح الصفحة.',admin_session_closed:'سجّل الدخول مجددًا وأعد فتح صفحة الإدارة.',membership_not_found:'لم توجد عضوية بهذا الرقم.',refresh_required:'تغيرت البيانات أو انتهت صلاحية الطلب. أعد الاستعلام.',rate_limited:'بلغت الحد المسموح. حاول لاحقًا.'});
 export function mountAdminDashboard(root,{client}={}){
  const old=mounted.get(root);
  if(old&&old.client===client)return old.section;

@@ -148,3 +148,17 @@ test('disposing during response decoding prevents a delayed read or renewal rest
   assert.equal(calls,action==='view'?1:2);
  }
 });
+
+
+test('anonymous WordPress 401 closes owner session without retrying a read or renewal',async()=>{
+ for(const action of ['view','renew'] as const){
+  const denial={ok:false,status:401,json:async()=>{throw new Error('must_not_read_private_error');}};
+  const f=fixture(action==='renew'?[ok({member,nonces}),denial]:[denial]);
+  if(action==='renew')await f.client.view();
+  await assert.rejects(f.client[action](),/^Error: authentication_required$/);
+  await assert.rejects(f.client.view(),/owner_session_closed/);
+  await assert.rejects(f.client.renew(),/owner_session_closed/);
+  await assert.rejects(f.client.requestProof('SD'),/owner_session_closed/);
+  assert.equal(f.calls.length,action==='renew'?2:1);
+ }
+});

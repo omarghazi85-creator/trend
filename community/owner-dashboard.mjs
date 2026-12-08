@@ -6,7 +6,8 @@ const statuses = Object.freeze({active:'سارية',expiring:'قاربت على 
 import {countryCodes,validCountry} from './countries.mjs';
 import {buildMembershipCard} from './card-layout.mjs';
 const errors = Object.freeze({
-  authentication_required:'سجّل الدخول مجددًا ثم أعد الاستعلام.',
+  authentication_required:'سجّل الدخول مجددًا وأعد فتح صفحة العضوية.',
+  owner_session_closed:'سجّل الدخول مجددًا وأعد فتح صفحة العضوية.',
   rate_limited:'بلغت الحد المسموح للطلبات. حاول لاحقًا.',
   invalid_payload:'تعذر قبول البيانات. تحقق منها وأعد الاستعلام.',
   invalid_proof:'رمز التأكيد غير صالح أو منتهي الصلاحية. أعد الاستعلام ثم اطلب رمزًا جديدًا.',

@@ -69,3 +69,13 @@ test('public verification rejects a caller-supplied foreign origin even with a v
   assert.equal((await verifyCard(token,endpoint,origin,send)).level,'قارئ');
   assert.equal(sent,1);
 });
+
+test('public verification rejects non-string level or status instead of coercing arrays',async()=>{
+  const valid={level:'reader',status:'active',expires_on:'2027-12-05'};
+  for(const fields of [{level:['reader']},{status:['active']},{level:['reader'],status:['active']},{level:null},{status:1}]){
+    const result=await verifyCard(token,endpoint,origin,async()=>ok({...valid,...fields}));
+    assert.equal(result.level,'');assert.equal(result.status,'');assert.equal(result.expires_on,'');
+  }
+  const result=await verifyCard(token,endpoint,origin,async()=>ok(valid));
+  assert.equal(result.level,'قارئ');assert.equal(result.status,'سارية');
+});

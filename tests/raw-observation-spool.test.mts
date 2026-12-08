@@ -216,3 +216,27 @@ test('betting-brand exclusion protects raw persistence and historical replay wit
  }
  assert.equal((await readdir(directory)).length,12);
 }));
+
+test('Media RSS thumbnails require a destination before raw storage and historical replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/photo.jpg';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const keys=['media:thumbnail','media_thumbnail','media.thumbnail','mediaThumbnail','@_media:thumbnail','media%3athumbnail'];
+  const good=keys.map(key=>({...clean,extra:{[key]:{url:safe,width:640,height:360}}}));
+  const bad=keys.flatMap(key=>[{width:640,height:360},[safe,{width:640}],{$:{width:640}}, {url:safe,$:{url:'/relative.jpg'}}].map(value=>({...clean,extra:{[key]:value}})));
+  const input=batch(country,[...good,...bad]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,good.length,country);
+  assert.equal(result.rejected,bad.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.deepEqual(stored.rows.map((item:typeof clean & {extra:Record<string,unknown>})=>Object.keys(item.extra)[0]).sort(),keys.slice().sort());
+  const digest=createHash('sha256').update(input).digest('hex');
+  const name=country+'-'+day+'-'+digest+'.json';
+  await writeFile(join(directory,name),input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,good.length,country);
+  assert.equal(replay.rejected,bad.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(await readFile(join(directory,name),'utf8'),input);
+ }
+}));

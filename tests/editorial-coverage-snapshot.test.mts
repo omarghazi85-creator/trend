@@ -219,3 +219,36 @@ test('merge preserves the original reviewed slash alias and prior articles acros
   assert.equal(conflict.stdout,'');
  }
 });
+
+test('full offline snapshot reports random-post anomalies without importing or guessing clean links',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c),url=focus(c),p=s.coverage[0];
+  const variants=[url+'&random-post=1',url.replace('?','?random-post=1&')];
+  const ordinary=root+'/archives/123?random-post=1';
+  const hrefs=[...variants,variants[0],ordinary,'https://media.example.com/video'];
+  const reviewedLinks=hrefs.map(detailUrl=>({detailUrl,country:c,topicMatch:true}));
+  const input={...s,coverage:[{...p,hrefs,reviewedLinks}]};
+  const diagnostic=[{articleUrl:p.url,detailUrls:variants}];
+  const snapshot=buildEditorialCoverageSnapshot(input);
+  assert.deepEqual(snapshot.randomPostDiagnostics,diagnostic);
+  assert.deepEqual(snapshot.blocks,[]);
+  const mixed={...s,coverage:[{...p,hrefs:[...hrefs,url],reviewedLinks:[...reviewedLinks,...p.reviewedLinks]}]};
+  const out=buildEditorialCoverageSnapshot(mixed);
+  assert.deepEqual(out.randomPostDiagnostics,diagnostic);
+  assert.deepEqual(out.blocks,buildEditorialCoverageSnapshot(s).blocks);
+  assert.equal(buildEditorialCoverageSnapshot(s).randomPostDiagnostics,undefined);
+  const run=(value:unknown,...args:string[])=>spawnSync(process.execPath,['--experimental-strip-types',script,...args],{
+   input:JSON.stringify(value),encoding:'utf8',timeout:5000
+  });
+  const full=run(input);assert.equal(full.status,0,full.stderr);
+  assert.deepEqual(JSON.parse(full.stdout),snapshot);
+  const candidate=run(mixed,'--wordpress-pages');assert.equal(candidate.status,0,candidate.stderr);
+  const pages=JSON.parse(candidate.stdout);
+  assert.equal(pages.pages.length,1);
+  assert.ok(!candidate.stdout.includes('random-post'));
+  assert.deepEqual(JSON.parse(pages.pages[0].metaValue).blocks.map((b:{detailUrl:string})=>b.detailUrl),[url]);
+  const rejected=run(input,'--wordpress-pages');assert.equal(rejected.status,0,rejected.stderr);
+  assert.deepEqual(JSON.parse(rejected.stdout).pages,[]);
+ }
+});

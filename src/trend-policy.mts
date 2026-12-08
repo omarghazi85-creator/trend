@@ -419,6 +419,24 @@ function isEditorialEnclosuresAllowed(value:unknown):boolean {
  };
  return Array.isArray(value)?value.length<=24&&value.every(allowed):allowed(value);
 }
+// Media RSS content can use a direct media URL or a player subelement.
+ // Metadata alone is not a media destination. Screen a player even when a
+ // direct URL is present, including namespace-stripped XML representations.
+function isEditorialMediaContentObjectAllowed(value:object):boolean {
+ const record=value as Record<string,unknown>;
+ let hasPlayer=false;
+ for(const [key,entry] of Object.entries(record)){
+  const decoded=decodeEditorialText(key);
+  if(decoded===null)return false;
+  const alias=decoded.normalize('NFKC').replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'')
+   .replace(/^@_?/u,'').replace(/[_.-]/gu,'');
+  if(!/^(?:media:?)?player$/iu.test(alias))continue;
+  if(entry===undefined||entry===null||(Array.isArray(entry)&&entry.length===0)||
+     !isEditorialEnclosuresAllowed(entry))return false;
+  hasPlayer=true;
+ }
+ return isEditorialFeedDestinationObjectAllowed(value,true)||hasPlayer;
+}
 // Responsive-image fields in JSON/XML are lists of destinations, not prose.
 // Bound the candidate count and require a screened absolute HTTPS URL for
 // every candidate, including those following a legitimate first image.
@@ -562,13 +580,15 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // represented as arrays of bare destinations instead of URL objects.
   // Validate every scalar candidate before recursion; keep ordinary
   // article content as prose and structured media captions unchanged.
-  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||/^media:?content$/iu.test(compactDestinationKey)){
+  const mediaContent=/^media:?content$/iu.test(compactDestinationKey);
+  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||mediaContent){
    const candidates=Array.isArray(entry)?entry:[entry];
    if(candidates.length>24||candidates.some(candidate=>
     candidate!==undefined&&candidate!==null&&
     (typeof candidate==='string'
      ?candidate.trim()!==''&&!isEditorialSourceUrlAllowed(candidate)
-     :typeof candidate!=='object'||Array.isArray(candidate))))return false;
+     :typeof candidate!=='object'||Array.isArray(candidate)||
+       (mediaContent&&!isEditorialMediaContentObjectAllowed(candidate)))))return false;
    // Structured media objects still pass through the bounded recursive gate.
   }
   // Open Graph and Twitter Card adapters flatten media properties into

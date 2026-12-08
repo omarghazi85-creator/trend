@@ -267,3 +267,30 @@ test('flattened embedded documents and form destinations are screened before raw
  }
  assert.equal((await readdir(directory)).length,6);
 }));
+
+
+test('Media RSS content objects require a real media URL or screened player before raw storage and replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/video.mp4',player='https://news.example.com/player';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const keys=['media:content','media_content','media.content','mediaContent','@_media:content','media%3acontent'];
+  const good=keys.flatMap(key=>[{url:safe,width:640},{'media:player':{$:{url:player}}},{player:{url:player}}, {url:safe,player:{url:player}}].map(value=>({...base,extra:{[key]:value}})));
+  const bad=keys.flatMap(key=>[{width:640},{title:'Market report'},{player:{width:640}},{player:[]},{player:'/relative-player'},{url:safe,player:'/relative-player'},{url:'/relative-video',player:{url:player}}].map(value=>({...base,extra:{[key]:value}})));
+  const ordinary={...base,extra:{image:{title:'Market report'},content:'Market report'}};
+  const input=batch(country,[...good,...bad,ordinary]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,good.length+1,country);
+  assert.equal(result.rejected,bad.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,good.length+1);
+  assert.equal(JSON.stringify(stored).includes('/relative-'),false);
+  assert.deepEqual(stored.rows.find((item:typeof ordinary)=>item.extra.image),ordinary);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  await writeFile(join(directory,name),input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,good.length+1,country);
+  assert.equal(replay.rejected,bad.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(await readFile(join(directory,name),'utf8'),input);
+ }
+}));

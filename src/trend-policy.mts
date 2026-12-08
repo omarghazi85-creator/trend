@@ -579,10 +579,12 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // prose. Screen scalar, repeated and XML attribute representations before
   // raw persistence. Do not reinterpret ordinary fields such as player names.
   if(/^media:?player$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
-  // Media RSS thumbnails require a real destination as well as optional
-  // dimensions. Do not persist metadata-only or malformed thumbnail objects.
-  // Ordinary unqualified image descriptions remain compatible.
-  if(/^media:?thumbnail$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
+  // An absent optional thumbnail can be represented by blank scalar text.
+  // Nonempty thumbnail entries must have real destinations; metadata-only
+  // objects and malformed mixed arrays still fail closed before storage.
+  if(/^media:?thumbnail$/iu.test(compactDestinationKey)&&
+     !(typeof entry==='string'&&entry.trim()==='')&&
+     !isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;

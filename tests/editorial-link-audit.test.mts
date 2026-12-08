@@ -132,3 +132,34 @@ test('identical reviewed aliases and unchecked observations do not invalidate ch
  const evidence=[detail(url),detail(url.replace('/?','?')),detail(url,{checked:false,country:'eg'})];
  assert.deepEqual(auditEditorialLinks(evidence,[article([url])]).articles[0].detailUrls,[url]);
 });
+
+test('observed random-post variants are diagnosed but never treated as reviewed detail links',()=>{
+ const topic=root+'/trend-archive/topic-'+'c'.repeat(24);
+ const variants=[native+'&random-post=1',native.replace('?','?random-post=1&'),topic+'?random-post=1'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country);
+  const contaminated=[...variants,url+'&random-post=1',url.replace('?','?random-post=1&')];
+  const reviewed=contaminated.map(detailUrl=>({detailUrl,country,topicMatch:true}));
+  const post=article([...contaminated,contaminated[0]],{countries:[country],reviewedLinks:reviewed});
+  const evidence=[detail(url,{country}),detail(native,{country}),detail(topic,{country}),...contaminated.map(v=>detail(v,{country}))];
+  const result=auditEditorialLinks(evidence,[post]);
+  assert.equal(result.articles[0].state,'unverified_detail');
+  assert.deepEqual(result.articles[0].randomPostDetailUrls,contaminated);
+  assert.deepEqual(result.articles[0].detailUrls,[]);
+  assert.deepEqual(result.reverseLinks,[]);
+  assert.equal(renderReviewedEditorialCoverage(url,evidence,[post]),'');
+  const mixed=article([...contaminated,url],{countries:[country],reviewedLinks:[...reviewed,{detailUrl:url,country,topicMatch:true}]});
+  const accepted=auditEditorialLinks(evidence,[mixed]);
+  assert.equal(accepted.articles[0].state,'linked');
+  assert.deepEqual(accepted.articles[0].detailUrls,[url]);
+  assert.deepEqual(accepted.articles[0].randomPostDetailUrls,contaminated);
+  assert.deepEqual(accepted.reverseLinks.map(entry=>entry.detailUrl),[url]);
+ }
+});
+test('ordinary random article links and ambiguous parameter variants are not classified as trend details',()=>{
+ const bad=[root+'/archives/88093?random-post=1',native+'&random-post=1&random-post=1',native+'&random-post=1&extra=x',native+'&random-post=1#fragment',native.replace('arabiatrend.com','evil.example')+'&random-post=1'];
+ const result=auditEditorialLinks([detail(native)],[article(bad)]);
+ assert.equal(result.articles[0].state,'missing_verified_detail');
+ assert.equal(result.articles[0].randomPostDetailUrls,undefined);
+ assert.deepEqual(result.reverseLinks,[]);
+});

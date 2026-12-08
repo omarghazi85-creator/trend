@@ -8,7 +8,9 @@ const member={number:'AT-000123',country:'SD',level:'reader',status:'expiring',j
 const nonces={enrollment_request:'request-nonce',enrollment_confirm:'confirm-nonce',membership_renew:'renew-nonce'};
 const ok=data=>({ok:true,status:200,json:async()=>data});
 function fixture(responses,card=null){
- const doc={createElement(tag){
+ const page=new EventTarget();let reloads=0;
+ Object.defineProperty(page,'location',{value:{reload(){reloads++;}}});
+ const doc={defaultView:page,createElement(tag){
    return {tag,textContent:'',children:[],attrs:{},handlers:{},hidden:false,disabled:false,value:'',
      setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},append(...nodes){this.children.push(...nodes)},
      getContext(){return {fillStyle:'',font:'',direction:'',textAlign:'',fillRect(){},drawImage(){},measureText(s){return {width:s.length*10}},fillText(){},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}}},
@@ -23,7 +25,7 @@ function fixture(responses,card=null){
  const [countryLabel,request,proofLabel,confirm]=registration.children;
  const country=countryLabel.children[0],code=proofLabel.children[0];
  const panel=section.children[8];
- return {root,section,client,calls,message,refresh,registration,details,renew,country,request,code,confirm,panel};
+ return {root,section,client,calls,message,refresh,registration,details,renew,country,request,code,confirm,panel,page,reloads:()=>reloads};
 }
 test('owner view starts idle, registers through explicit actions and clears the proof without rendering private data',async()=>{
  const f=fixture([ok({member:null,nonces}),ok({status:'verification_requested'}),ok({...member,email:'private@example.com'})]);
@@ -157,4 +159,28 @@ test('a shared-client refresh cannot redirect an already displayed renewal',asyn
   assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.options.method==='GET'));
   assert.equal(f.details.hidden,true);assert.equal(f.renew.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام/);
  }
+});
+
+test('pagehide clears cached membership data and local card, and only an explicit reload can reopen the dashboard',async()=>{
+ const f=fixture([ok({member,nonces})],testCard);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ const url=link.attrs.href;
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ assert.equal(link.attrs.href,undefined);await assert.rejects(fetch(url));
+ assert.equal(f.root.children.length,2);assert.match(f.root.children[0].textContent,/أعد تحميل الصفحة/);
+ await assert.rejects(f.client.view(),/owner_session_closed/);
+ await f.refresh.click();assert.equal(f.calls.length,1);assert.equal(f.reloads(),0);
+ await f.root.children[1].click();assert.equal(f.reloads(),1);
+});
+test('pagehide clears unsubmitted email proof and ignores an outstanding read; detached mounts do not overwrite replacements',async()=>{
+ const f=fixture([ok({member:null,nonces})]);await f.refresh.click();f.code.value=proof;
+ f.page.dispatchEvent(new Event('pagehide'));assert.equal(f.code.value,'');assert.equal(f.calls.length,1);
+ let finish;const g=fixture([{ok:true,status:200,json:()=>new Promise(resolve=>{finish=resolve;})}]);
+ const pending=g.refresh.click();while(!finish)await Promise.resolve();
+ g.page.dispatchEvent(new Event('pagehide'));const restored=g.root.children[0];
+ finish({member,nonces});await pending;
+ assert.equal(g.root.children[0],restored);assert.ok(g.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ const h=fixture([]);unmountOwnerDashboard(h.root);h.page.dispatchEvent(new Event('pagehide'));
+ assert.equal(h.root.children.length,0);
 });

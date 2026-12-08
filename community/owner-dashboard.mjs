@@ -22,6 +22,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
   }
   if(previous)previous.dispose(previous.client!==client);
   const doc = root.ownerDocument;
+  const page = doc.defaultView;
   const node = (tag, text='') => { const n=doc.createElement(tag); n.textContent=text; return n; };
   const button = text => {const b=node('button',text); b.setAttribute('type','button'); return b;};
   const section=node('section'); section.setAttribute('dir','rtl'); section.setAttribute('lang','ar');
@@ -154,6 +155,7 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
   function dispose(closeClient=true){
     if(disposed)return;
     disposed=true;phase='idle';canRenew=false;proofRequested=false;
+    page?.removeEventListener('pagehide',onPageHide);
     // A replaced authentication context must not retain transport nonces or
     // accept a late response. A brand-only remount can reuse the same client.
     if(closeClient&&typeof client.dispose==='function')client.dispose();
@@ -161,7 +163,21 @@ export function mountOwnerDashboard(root, {client,card=null} = {}) {
     // Revokes local card URLs and clears all visible member fields via update.
     if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}
   }
-  update();root.replaceChildren(section);mounted.set(root,{section,client,card,dispose});return section;
+  // A browser back/forward cache can preserve the DOM and live JS heap even
+  // when the HTTP response is no-store. Discard credentials, proofs, member
+  // fields and local card URLs before the page is frozen. A restored page
+  // offers an explicit reload, never an automatic lookup or mutation.
+  function onPageHide(){
+    if(disposed||mounted.get(root)?.section!==section)return;
+    dispose();
+    const notice=node('p','أعد تحميل الصفحة للاستعلام عن عضويتك مجددًا.');
+    const reload=button('إعادة تحميل الصفحة');
+    reload.addEventListener('click',()=>page.location.reload());
+    root.replaceChildren(notice,reload);
+  }
+  update();root.replaceChildren(section);mounted.set(root,{section,client,card,dispose});
+  page?.addEventListener('pagehide',onPageHide);
+  return section;
 }
 
 // Called by the authenticated host when leaving the owner page or signing out.

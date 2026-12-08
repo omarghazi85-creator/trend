@@ -13,6 +13,17 @@ const validDate=value=>{
  const date=new Date(value+'T00:00:00Z');
  return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value;
 };
+// A renewal is at least one calendar year from the prior expiry. The
+// authoritative server may use a later date when the membership has expired.
+// Do not depend on the browser clock or timezone.
+function minimumRenewalExpiry(previous){
+ const [year,month,day]=previous.split('-').map(Number);
+ const nextYear=year+1;
+ if(nextYear>9999)return null;
+ const leap=nextYear%4===0&&(nextYear%100!==0||nextYear%400===0);
+ const nextDay=month===2&&day===29&&!leap?28:day;
+ return [String(nextYear).padStart(4,'0'),String(month).padStart(2,'0'),String(nextDay).padStart(2,'0')].join('-');
+}
 function projectMember(m){
  if(!m||typeof m!=='object'||!validMembershipNumber(m.number)||!country(m.country)||
     !levels.has(m.level)||!statuses.has(m.status)||!validDate(m.joined_on)||!validDate(m.expires_on)||
@@ -122,9 +133,10 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      const prior=member;
      return mutate('membership_renew',{revision:prior.revision},data=>{
        const next=projectMember(data);
+       const minimum=minimumRenewalExpiry(prior.expires_on);
        if(next.number!==prior.number||next.verification_token!==prior.verification_token||
           next.joined_on!==prior.joined_on||next.country!==prior.country||next.level!==prior.level||
-          next.revision!==prior.revision+1||next.expires_on<=prior.expires_on){
+          next.revision!==prior.revision+1||next.status!=='active'||!minimum||next.expires_on<minimum){
          throw new Error('invalid_member_response');
        }
        return member=next;

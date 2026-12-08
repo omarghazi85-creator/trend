@@ -176,3 +176,32 @@ test('owner rejects noncanonical, zero and non-string membership identities befo
   assert.equal((await f.client.view())?.number,number);
  }
 });
+
+test('renewal rejects a shortened term or nonactive result and clears stale authorization',async()=>{
+ const renewed={...member,expires_on:'2027-12-10',status:'active',can_renew:false,revision:2};
+ for(const patch of [
+  {expires_on:'2026-12-11'},{expires_on:'2027-12-09'},
+  {status:'suspended'},{status:'expired',can_renew:true},{status:'expiring',can_renew:true}
+ ]){
+  const f=fixture([ok({member,nonces}),ok({...renewed,...patch})]);
+  await f.client.view();
+  await assert.rejects(f.client.renew(),/invalid_member_response/);
+  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  assert.equal(f.calls.length,2);
+ }
+});
+test('renewal accepts the server calendar anniversary including leap-day clamp and later expired renewal',async()=>{
+ for(const [priorExpiry,nextExpiry,status] of [
+  ['2028-02-29','2029-02-28','expiring'],
+  ['2026-12-10','2028-01-15','expired'],
+  ['2026-12-10','2027-12-11','expiring']
+ ]){
+  const prior={...member,expires_on:priorExpiry,status};
+  const renewed={...prior,expires_on:nextExpiry,status:'active',can_renew:false,revision:2};
+  const f=fixture([ok({member:prior,nonces}),ok(renewed)]);
+  await f.client.view();
+  assert.deepEqual(await f.client.renew(),renewed);
+  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  assert.equal(f.calls.length,2);
+ }
+});

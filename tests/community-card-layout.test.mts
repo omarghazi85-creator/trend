@@ -91,3 +91,22 @@ test('card only renders canonical positive database-issued membership numbers',(
   assert.ok(calls.some(a=>a[0]==='text'&&a[1]==='رقم العضوية: '+number));
  }
 });
+
+test('card refuses coerced levels and statuses before drawing or exporting',async()=>{
+  for(const fields of [{level:['reader']},{status:['active']},{level:['reader'],status:['active']},
+    {level:null},{status:1},{level:'constructor'},{status:'__proto__'}]){
+    const {calls,canvas}=fake();
+    let exports=0;
+    canvas.toBlob=()=>{exports++};
+    const invalid={...member,...fields};
+    assert.throws(()=>renderMembershipCard(canvas,invalid,brand),/invalid_card_data/);
+    await assert.rejects(buildMembershipCard(canvas,invalid,brand,'png'),/invalid_card_data/);
+    assert.deepEqual([canvas.width,canvas.height,calls.length,exports],[0,0,0,0]);
+  }
+  for(const level of ['reader','participant','contributor','distinguished','honorary']){
+    for(const status of ['active','expiring','expired','suspended']){
+      const {canvas}=fake();
+      assert.equal(renderMembershipCard(canvas,{...member,level,status},brand),canvas);
+    }
+  }
+});

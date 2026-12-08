@@ -69,9 +69,9 @@ test('unexpected mutation result fails closed',async()=>{
 });
 
 
-test('anonymous WordPress 401 closes admin session and discards any decision authorization',async()=>{
+for(const status of [401,403]) test(`WordPress ${status} closes admin session and discards any decision authorization`,async()=>{
  for(const action of ['list','decide'] as const){
-  const denial={status:401,data:{error:'private server message'}};
+  const denial={status,data:{error:'private server message'}};
   const f=fixture(action==='decide'?[listing,{data:{member:m}},denial]:[denial]);
   if(action==='decide'){await f.client.list();await f.client.find(m.number);}
   if(action==='decide')await assert.rejects(f.client.decide('suspend'),/^Error: administrator_required$/);

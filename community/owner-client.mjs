@@ -47,9 +47,9 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
    try{response=await send(endpoint(path),options);}catch{requireOpen();throw new Error('community_unavailable');}
    requireOpen();
    if(!response.ok){
-     // WordPress returns 401 for anonymous REST permission failures. Discard
-     // the entire session context rather than reusing its nonce after logout.
-     if(response.status===401){dispose();throw new Error('authentication_required');}
+     // WordPress also returns 403 for expired REST nonces and denied
+     // permissions. Both invalidate this local authorization context.
+     if(response.status===401||response.status===403){dispose();throw new Error('authentication_required');}
      // Only accept the exact, documented error code; never relay a server
      // message, proof, or arbitrary response content to the UI.
      if(response.status===400 && path==='enrollment-confirm'){
@@ -58,7 +58,7 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
        requireOpen();
        if(error==='invalid_email_proof')throw new Error('invalid_proof');
      }
-     const code={400:'invalid_payload',403:'authentication_required',404:'membership_not_found',409:'refresh_required',429:'rate_limited'}[response.status];
+     const code={400:'invalid_payload',404:'membership_not_found',409:'refresh_required',429:'rate_limited'}[response.status];
      throw new Error(code??'community_unavailable');
    }
    try{return await response.json();}catch{throw new Error('invalid_member_response');}

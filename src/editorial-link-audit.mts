@@ -23,6 +23,18 @@ function detailKey(value:unknown):string|null {
  if(!native.test(value)&&!topic.test(value)&&!focused.test(value))return null;
  return value.replace(/\/(?=\?|$)/u,'');
 }
+// Report observed random-post variants separately. Removing the parameter is
+// only a shape check, never evidence of a valid destination or a redirect.
+function randomPostDetailVariant(value:unknown):value is string {
+ if(typeof value!=='string'||value.length>300||/[\s\p{Cc}\p{Default_Ignorable_Code_Point}#]/u.test(value))return false;
+ const i=value.indexOf('?');
+ if(i<0)return false;
+ const query=value.slice(i+1).split('&');
+ const remaining=query.filter(part=>part!=='random-post=1');
+ if(remaining.length!==query.length-1)return false;
+ const candidate=value.slice(0,i)+(remaining.length?'?'+remaining.join('&'):'');
+ return detailKey(candidate)!==null;
+}
 function label(value:unknown):value is string {
  return typeof value==='string'&&value.length<=240&&!/[<>]/u.test(value)&&isEditorialTitleAllowed(value);
 }
@@ -44,7 +56,7 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
   if(prev&&(prev.title!==detail.title||prev.country!==detail.country)){ambiguous.add(key);checked.delete(key);continue;}
   if(!ambiguous.has(key)&&!prev)checked.set(key,detail);
  }
- const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[]}>=[];
+ const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[];randomPostDetailUrls?:string[]}>=[];
  const reverse=new Map<string,Array<{url:string;title:string}>>();
  const seenArticles=new Set<string>();
  for(const post of coverage){
@@ -67,10 +79,13 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
    if(previous&&previous!==review.country)conflictingPairs.add(key);
    else reviewedPairs.set(key,review.country);
   }
-  const matched=new Set<string>();let unverified=false;
+  const matched=new Set<string>();const randomPostDetailUrls=new Set<string>();let unverified=false;
   for(const href of post.hrefs){
    const key=detailKey(href);
-   if(!key)continue;
+   if(!key){
+    if(randomPostDetailVariant(href)){unverified=true;randomPostDetailUrls.add(href);}
+    continue;
+   }
    const detail=checked.get(key);
    if(!detail||conflictingPairs.has(key)||!reviewedPairs.has(key)||reviewedPairs.get(key)!==detail.country){unverified=true;continue;}
    if(matched.has(detail.url))continue;
@@ -79,7 +94,7 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
    linked.push({url:post.url,title:post.title});
    reverse.set(detail.url,linked);
   }
-  results.push({articleUrl:post.url,articleTitle:post.title,state:matched.size?'linked':unverified?'unverified_detail':'missing_verified_detail',detailUrls:[...matched]});
+  results.push({articleUrl:post.url,articleTitle:post.title,state:matched.size?'linked':unverified?'unverified_detail':'missing_verified_detail',detailUrls:[...matched],...(randomPostDetailUrls.size?{randomPostDetailUrls:[...randomPostDetailUrls]}:{})});
  }
  return {articles:results,reverseLinks:[...reverse].map(([detailUrl,articles])=>({detailUrl,articles}))};
 }

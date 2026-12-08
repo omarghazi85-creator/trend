@@ -56,13 +56,20 @@ test('snapshot and WordPress handoff quarantine conflicting checked detail alias
    }
   }
   assert.equal(buildEditorialCoverageSnapshot({...s,details:[good,{...wrong,checked:false}]}).blocks[0].country,c);
-  const input={...s,details:[good,wrong],currentPages:[{pageUrl:good.url.split('?')[0],metaValue:null}]};
+  const input={...s,details:[good,wrong],currentPages:[]};
   for(const flag of ['--wordpress-pages','--wordpress-merge']){
    const result=spawnSync(process.execPath,['--experimental-strip-types',script,flag],{input:JSON.stringify(input),encoding:'utf8',timeout:5000});
    assert.equal(result.status,0,result.stderr);
    const output=JSON.parse(result.stdout);
    assert.deepEqual(flag==='--wordpress-pages'?output.pages:output.updates,[]);
   }
+  // A baseline for a quarantined page is no longer an exact match to the
+  // candidate set; the merge must reject it rather than touch old metadata.
+  const stale=spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{
+   input:JSON.stringify({...input,currentPages:[{pageUrl:good.url.split('?')[0],metaValue:null}]}),encoding:'utf8',timeout:5000
+  });
+  assert.equal(stale.status,1,stale.stderr);
+  assert.equal(stale.stdout,'');
  }
 });
 test('CLI accepts bounded JSON and emits no snapshot or private evidence on errors',()=>{

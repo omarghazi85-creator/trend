@@ -40,7 +40,30 @@ test('wrong country, draft, missing link or ambiguous identity never yields HTML
   assert.deepEqual(buildEditorialCoverageSnapshot({...s,coverage:[{...p,...extra}]}).blocks,[]);
  }
  assert.deepEqual(buildEditorialCoverageSnapshot({...s,details:[...s.details,{...s.details[0],title:'موضوع آخر'}]}).blocks,[]);
- assert.equal(buildEditorialCoverageSnapshot({...s,details:[{...s.details[0],country:'eg'},...s.details]}).blocks[0].country,'sd');
+ // Checked evidence that contradicts the country encoded in the URL now
+ // quarantines that detail; the snapshot must not resurrect the valid row.
+ assert.deepEqual(buildEditorialCoverageSnapshot({...s,details:[{...s.details[0],country:'eg'},...s.details]}).blocks,[]);
+});
+test('snapshot and WordPress handoff quarantine conflicting checked detail aliases across six countries',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c),good=s.details[0],alias=good.url.replace('/?','?');
+  const wrong={...good,url:alias,country:c==='eg'?'sa':'eg'};
+  const prohibited={...good,url:alias,title:'onlyfans'};
+  for(const bad of [wrong,prohibited]){
+   for(const details of [[good,bad],[bad,good],[good,bad,good]]){
+    assert.deepEqual(buildEditorialCoverageSnapshot({...s,details}).blocks,[]);
+   }
+  }
+  assert.equal(buildEditorialCoverageSnapshot({...s,details:[good,{...wrong,checked:false}]}).blocks[0].country,c);
+  const input={...s,details:[good,wrong],currentPages:[{pageUrl:good.url.split('?')[0],metaValue:null}]};
+  for(const flag of ['--wordpress-pages','--wordpress-merge']){
+   const result=spawnSync(process.execPath,['--experimental-strip-types',script,flag],{input:JSON.stringify(input),encoding:'utf8',timeout:5000});
+   assert.equal(result.status,0,result.stderr);
+   const output=JSON.parse(result.stdout);
+   assert.deepEqual(flag==='--wordpress-pages'?output.pages:output.updates,[]);
+  }
+ }
 });
 test('CLI accepts bounded JSON and emits no snapshot or private evidence on errors',()=>{
  const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));

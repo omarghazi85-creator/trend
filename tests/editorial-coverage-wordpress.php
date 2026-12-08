@@ -236,12 +236,41 @@ atn_ci_check($enroll->get_status()===200 && $enroll->get_data()===['status'=>'ve
     count($captured)===2 && $captured[1]['to']==='other@example.invalid' &&
     $store->findForOwner($other)===null,'community_rest_proof_only_by_intercepted_email');
 $otherProof=explode("\n\n",$captured[1]['message'])[1];
+// Exercise proof binding at the real REST + database boundary, before allocation.
+foreach ([['country'=>'DJ','proof'=>$proof], ['country'=>'SO','proof'=>$otherProof]] as $wrong) {
+    $invalid=atn_ci_rest('POST','/enrollment-confirm',
+        ['nonce'=>$nonces['enrollment_confirm']]+$wrong,[],$otherNonce);
+    atn_ci_check($invalid->get_status()===400 &&
+        $invalid->get_data()===['error'=>'invalid_email_proof'] &&
+        $store->findForOwner($other)===null,'community_rest_proof_binding_no_allocation');
+}
 $issued=atn_ci_rest('POST','/enrollment-confirm',
     ['nonce'=>$nonces['enrollment_confirm'],'country'=>'DJ','proof'=>$otherProof],[],$otherNonce);
 atn_ci_check($issued->get_status()===200 && $issued->get_data()['level']==='reader' &&
     $issued->get_data()['country']==='DJ' && $issued->get_data()['number']!==$renewed['number'] &&
     !current_user_can('edit_posts'),'community_rest_issue_reader');
 atn_ci_private_response($issued);
+$originalOther=$store->findForOwner($other);
+$replay=atn_ci_rest('POST','/enrollment-confirm',
+    ['nonce'=>$nonces['enrollment_confirm'],'country'=>'DJ','proof'=>$otherProof],[],$otherNonce);
+atn_ci_check($replay->get_status()===200 && $replay->get_data()===$issued->get_data() &&
+    $store->findForOwner($other)===$originalOther,'community_rest_idempotent_proof_replay');
+// The original proof request consumed one of three slots. Requests for an
+// existing member still consume quota but must never send another message.
+for ($i=0;$i<2;$i++) {
+    $already=atn_ci_rest('POST','/enrollment-request',
+        ['nonce'=>$nonces['enrollment_request'],'country'=>'DJ'],[],$otherNonce);
+    atn_ci_check($already->get_status()===200 &&
+        $already->get_data()===['status'=>'already_member'],'community_rest_existing_member_no_mail');
+}
+$limited=atn_ci_rest('POST','/enrollment-request',
+    ['nonce'=>$nonces['enrollment_request'],'country'=>'DJ'],[],$otherNonce);
+atn_ci_check($limited->get_status()===429 && $limited->get_data()===['error'=>'rate_limited'] &&
+    $store->findForOwner($other)===$originalOther && count($captured)===2,
+    'community_rest_persistent_quota_no_mutation_or_mail');
+atn_ci_private_response($limited);
+echo "PASS: real REST proof binding, replay idempotence and persistent enrollment quota\n";
+
 
 atn_ci_login($admin);
 $adminNonce=wp_create_nonce('wp_rest');

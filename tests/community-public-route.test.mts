@@ -46,8 +46,8 @@ test('public route registration is explicit and POST only',()=>{
  assert.deepEqual(run('$before=count($routes);$route->register();echo json_encode([$before,$routes,$db->reads,$db->writes,$calls]);'),[0,[['atn-community/v1','/verify','POST','__return_true']],0,0,0]);
 });
 test('public route rejects URL tokens, method overrides and invalid JSON before any quota or lookup',()=>{
- const [out,reads,writes,calls]=run("$out=[];foreach([new WP_REST_Request('GET'),new WP_REST_Request('POST',null,['token'=>'a']),new WP_REST_Request('POST',null,['_method'=>'POST']),new WP_REST_Request('POST',null,[],true,'POST'),new WP_REST_Request('POST',null,[],false),new WP_REST_Request('POST',['token'=>str_repeat('a',300)]),new WP_REST_Request('POST',['token'=>[]]),new WP_REST_Request('POST',['token'=>'bad'])] as $r){$out[]=$route->handle($r);}$_SERVER['REQUEST_METHOD']='GET';$out[]=$route->handle(new WP_REST_Request());echo json_encode([$out,$db->reads,$db->writes,$calls]);");
- assert.deepEqual(out.map((r:any)=>r.status),[405,400,400,400,400,400,400,404,405]);
+ const [out,reads,writes,calls]=run("$out=[];foreach([new WP_REST_Request('GET'),new WP_REST_Request('POST',null,['token'=>'a']),new WP_REST_Request('POST',null,['_method'=>'POST']),new WP_REST_Request('POST',null,[],true,'POST'),new WP_REST_Request('POST',null,[],true,'0'),new WP_REST_Request('POST',null,[],true,'GET'),new WP_REST_Request('POST',null,[],false),new WP_REST_Request('POST',['token'=>str_repeat('a',300)]),new WP_REST_Request('POST',['token'=>[]]),new WP_REST_Request('POST',['token'=>'bad'])] as $r){$out[]=$route->handle($r);}$_SERVER['REQUEST_METHOD']='GET';$out[]=$route->handle(new WP_REST_Request());echo json_encode([$out,$db->reads,$db->writes,$calls]);");
+ assert.deepEqual(out.map((r:any)=>r.status),[405,400,400,400,400,400,400,400,400,404,405]);
  assert.equal(out[0].headers.Allow,'POST');out.forEach(privacy);assert.deepEqual([reads,writes,calls],[0,0,0]);
 });
 test('public route returns only the safe projection through a trusted resolver and supports plain permalinks',()=>{

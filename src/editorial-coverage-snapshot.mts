@@ -37,5 +37,11 @@ export function buildEditorialCoverageSnapshot(input:unknown){
   const html=renderReviewedEditorialCoverage(group.detailUrl,details,coverage);
   return html?[{detailUrl:group.detailUrl,detailTitle:d.title,country:d.country!,articles:group.articles,html}]:[];
  });
- return {version:1,scope:'offline_reviewed_coverage_only',blocks};
+ // Preserve observed routing anomalies for editorial diagnosis in the full
+ // offline report. They are never candidates, HTML links, or merge metadata.
+ // Keep clean reports backward-compatible; do not expose unrelated hrefs.
+ const randomPostDiagnostics=audited.articles.flatMap(article=>article.randomPostDetailUrls?.length
+  ?[{articleUrl:article.articleUrl,detailUrls:article.randomPostDetailUrls}]:[]);
+ return {version:1,scope:'offline_reviewed_coverage_only',blocks,
+  ...(randomPostDiagnostics.length?{randomPostDiagnostics}:{})};
 }

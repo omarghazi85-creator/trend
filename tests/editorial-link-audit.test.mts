@@ -104,3 +104,31 @@ test('coverage renders separate reviewed articles at most once, retaining their 
  assert.equal(renderReviewedEditorialCoverage(url,[detail(url)],[]),'');
  assert.throws(()=>renderReviewedEditorialCoverage(url,[detail(url)],Array(6).fill(posts[0])),/editorial_audit_limit/);
 });
+
+test('conflicting checked country or prohibited title quarantines exact detail regardless of row order',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country),alias=url.replace('/?','?');
+  const good=detail(url,{country});
+  const post=article([url],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  for(const bad of [detail(alias,{country:country==='eg'?'sa':'eg'}),detail(alias,{country,title:'onlyfans'}),detail(alias,{country:undefined})]){
+   for(const evidence of [[good,bad],[bad,good],[good,bad,good]]){
+    const result=auditEditorialLinks(evidence,[post]);
+    assert.equal(result.articles[0].state,'unverified_detail');
+    assert.deepEqual(result.reverseLinks,[]);
+    assert.equal(renderReviewedEditorialCoverage(url,evidence,[post]),'');
+   }
+  }
+ }
+});
+test('contradictory checked native details are quarantined without affecting unrelated approved details',()=>{
+ const url=focused('sd');
+ const evidence=[detail(native),detail(native,{country:undefined}),detail(url)];
+ const result=auditEditorialLinks(evidence,[article([native,url])]);
+ assert.deepEqual(result.articles[0].detailUrls,[url]);
+ assert.deepEqual(result.reverseLinks.map(row=>row.detailUrl),[url]);
+});
+test('identical reviewed aliases and unchecked observations do not invalidate checked evidence',()=>{
+ const url=focused('sd');
+ const evidence=[detail(url),detail(url.replace('/?','?')),detail(url,{checked:false,country:'eg'})];
+ assert.deepEqual(auditEditorialLinks(evidence,[article([url])]).articles[0].detailUrls,[url]);
+});

@@ -32,9 +32,14 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  const ambiguous=new Set<string>();
  for(const detail of details){
   const key=detailKey(detail.url);
-  if(!key||detail.checked!==true||!label(detail.title)||!validCountry(detail.country))continue;
+  if(!key||detail.checked!==true)continue;
   const inPath=focusedCountry.exec(detail.url)?.[1];
-  if(inPath&&inPath!==detail.country)continue;
+  // Contradictory checked evidence must not be silently discarded in favor
+  // of another row for the same canonical detail. Quarantine the identity
+  // for this audit only, including the permitted trailing-slash alias.
+  if(!label(detail.title)||!validCountry(detail.country)||(inPath&&inPath!==detail.country)){
+   ambiguous.add(key);checked.delete(key);continue;
+  }
   const prev=checked.get(key);
   if(prev&&(prev.title!==detail.title||prev.country!==detail.country)){ambiguous.add(key);checked.delete(key);continue;}
   if(!ambiguous.has(key)&&!prev)checked.set(key,detail);

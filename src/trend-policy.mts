@@ -531,6 +531,16 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // Flattened HTML adapters may preserve embedded documents and per-button
+  // submission destinations outside markup. The markup guard cannot see those
+  // attributes once parsed into JSON. Never admit an embedded document;
+  // require a screened absolute URL for an explicit formaction destination.
+  if(/^srcdoc$/iu.test(pluralDestinationKey)){
+   return entry===undefined||entry===null||entry==='';
+  }
+  if(/^formaction$/iu.test(pluralDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // HTML-derived feed adapters may preserve video poster or image longdesc
   // attributes as plain metadata instead of href/src. These are destinations,
   // never prose: require an individually screened absolute HTTPS URL.

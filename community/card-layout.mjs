@@ -48,6 +48,7 @@ export function renderMembershipCard(canvas,member,{logo,accent,photo=null}={}){
      (member.name_en!=null&&member.name_en!==''&&!validName(member.name_en))||
      !validMembershipNumber(member.number)||
      !validCountry(member.country)||
+     typeof member.level!=='string'||typeof member.status!=='string'||
      !Object.hasOwn(levels,member.level)||!Object.hasOwn(statuses,member.status)||
      !validDate(member.joined_on)||!validDate(member.expires_on)||
      member.joined_on>=member.expires_on||

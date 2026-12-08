@@ -1,10 +1,10 @@
 // Development-only, explicit administrator requests. No automatic mounting,
 // polling, persistent storage, automatic retries, or capability changes.
 import {validCountry} from './countries.mjs';
+import {validMembershipNumber as number} from './membership-number.mjs';
 const origin='https://arabiatrend.com', ns='/atn-community/v1/admin/';
 const levels=new Set(['reader','participant','contributor','distinguished','honorary']);
 const statuses=new Set(['active','expiring','expired','suspended']);
-const number=n=>typeof n==='string'&&/^AT-(?:[0-9]{6}|[1-9][0-9]{6,17})$/.test(n)&&n!=='AT-000000';
 const id=n=>BigInt(n.slice(3));
 const integer=(n,min=1)=>Number.isSafeInteger(n)&&n>=min;
 const nonce=n=>typeof n==='string'&&n.length>0&&n.length<=256&&!/[\x00-\x20\x7f]/.test(n);

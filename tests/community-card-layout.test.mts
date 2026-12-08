@@ -79,3 +79,15 @@ test('card rejects unassigned regions before touching the canvas; six priority c
   assert.ok(calls.some(a=>a[0]==='text'&&a[1].startsWith('الدولة: ')));
  }
 });
+
+test('card only renders canonical positive database-issued membership numbers',()=>{
+ for(const number of ['AT-000000','AT-0000123','AT-0123456','AT-1234567890123456789','AT-000123\n',['AT-000123'],123,null]){
+  const {calls,canvas}=fake();
+  assert.throws(()=>renderMembershipCard(canvas,{...member,number},brand),/invalid_card_data/);
+  assert.equal(calls.length,0);
+ }
+ for(const number of ['AT-000001','AT-999999','AT-1000000','AT-999999999999999999']){
+  const {calls,canvas}=fake();renderMembershipCard(canvas,{...member,number},brand);
+  assert.ok(calls.some(a=>a[0]==='text'&&a[1]==='رقم العضوية: '+number));
+ }
+});

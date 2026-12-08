@@ -7,13 +7,14 @@ const levels=new Set(['reader','participant','contributor','distinguished','hono
 const statuses=new Set(['active','expiring','expired','suspended']);
 const nonce=value=>typeof value==='string'&&value.length>0&&value.length<=256&&!/[\x00-\x20\x7f]/.test(value);
 import {validCountry as country} from './countries.mjs';
+import {validMembershipNumber} from './membership-number.mjs';
 const validDate=value=>{
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
  const date=new Date(value+'T00:00:00Z');
  return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value;
 };
 function projectMember(m){
- if(!m||typeof m!=='object'||!/^AT-\d{6,18}$/.test(m.number??'')||!country(m.country)||
+ if(!m||typeof m!=='object'||!validMembershipNumber(m.number)||!country(m.country)||
     !levels.has(m.level)||!statuses.has(m.status)||!validDate(m.joined_on)||!validDate(m.expires_on)||
     m.joined_on>=m.expires_on||typeof m.verification_token!=='string'||!/^[a-f0-9]{64}$/.test(m.verification_token)||
     !Number.isSafeInteger(m.revision)||m.revision<1||m.can_renew!==['expired','expiring'].includes(m.status)){

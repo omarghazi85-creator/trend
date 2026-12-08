@@ -162,3 +162,17 @@ for(const status of [401,403]) test(`WordPress ${status} closes owner session wi
   assert.equal(f.calls.length,action==='renew'?2:1);
  }
 });
+
+test('owner rejects noncanonical, zero and non-string membership identities before storing any authorization',async()=>{
+ for(const number of ['AT-000000','AT-0000123','AT-0123456','AT-1234567890123456789','AT-000123\n',['AT-000123'],123,null]){
+  const f=fixture([ok({member:{...member,number},nonces})]);
+  await assert.rejects(f.client.view(),/invalid_member_response/);
+  await assert.rejects(f.client.renew(),/renewal_not_available/);
+  await assert.rejects(f.client.requestProof('SD'),/refresh_required/);
+  assert.equal(f.calls.length,1);
+ }
+ for(const number of ['AT-000001','AT-999999','AT-1000000','AT-999999999999999999']){
+  const f=fixture([ok({member:{...member,number},nonces})]);
+  assert.equal((await f.client.view())?.number,number);
+ }
+});

@@ -90,7 +90,7 @@ export function mountAdminDashboard(root,{client}={}){
  apply.addEventListener('click',()=>{
   if(busy||disposed||!pending||!member||query.value.trim()!==member.number||pending.number!==member.number||pending.revision!==member.revision||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
   const p=pending;clearDecision();
-  return run(async()=>{authorized=false;await client.decide(p.action,p.level);if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
+  return run(async()=>{authorized=false;await client.decide(p.action,p.level,{number:p.number,revision:p.revision});if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
  });
  async function loadHistory(after){
   clearDecision();historyCursor=null;audit.replaceChildren();

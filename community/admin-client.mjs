@@ -89,11 +89,15 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
      return exclusive(async()=>page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after));
    },
-   async decide(action,level){
+   async decide(action,level,expected){
      open();
      if(!['level','suspend','reactivate'].includes(action)||(action==='level'?!levels.has(level):level!==undefined))throw new TypeError('invalid_admin_decision');
      return exclusive(async()=>{
-       if(!selected||!decisionNonce)throw new Error('refresh_required');
+       // Bind the mutation to the membership and revision shown in the explicit
+       // confirmation, not merely to the transport's latest selection. A shared
+       // client can be queried by another view between preparation and apply.
+       if(!selected||!decisionNonce||!expected||!number(expected.number)||!integer(expected.revision)||
+          selected.number!==expected.number||selected.revision!==expected.revision)throw new Error('refresh_required');
        const prior=selected, token=decisionNonce;
        selected=null;decisionNonce=null;
        const expectedLevel=action==='level'?level:prior.level;

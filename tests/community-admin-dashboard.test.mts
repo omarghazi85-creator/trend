@@ -106,3 +106,13 @@ test('silent lookup changes also discard in-flight history and clear the selecte
  assert.equal(f.more.hidden,true);
  assert.match(f.message.textContent,/أعد الاستعلام/);
 });
+
+ test('a separate lookup on the same client cannot redirect an already prepared dashboard decision',async()=>{
+ for(const replacement of [{...m,number:'AT-000002'},{...m,revision:2}]){
+  const f=fixture([listing,found,{member:replacement}]);f.query.value=m.number;await f.find.click();
+  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+  await f.client.find(replacement.number);await f.apply.click();
+  assert.equal(f.calls.length,3);assert.ok(f.calls.every(x=>x.opts.method==='GET'));
+  assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام/);
+ }
+});

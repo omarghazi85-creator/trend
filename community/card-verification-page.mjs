@@ -48,8 +48,22 @@ function makeView(root) {
 // One mount per root prevents duplicate quota-consuming requests.
 export function mountCardVerification(root, {location, history, endpoint, send}) {
   if (mounted.has(root)) return mounted.get(root).run;
-  const record = {run:null,view:null};
+  const page = root.ownerDocument.defaultView;
+  const record = {run:null,view:null,page,onPageHide:null};
+  // A restored back/forward-cache page must not show a stale verification
+  // result or resend a QR token. A new scan is an explicit user action.
+  record.onPageHide = () => {
+    if (mounted.get(root) !== record) return;
+    unmountCardVerification(root);
+    const notice = root.ownerDocument.createElement('p');
+    notice.setAttribute('lang','ar');
+    notice.setAttribute('dir','rtl');
+    notice.setAttribute('role','status');
+    notice.textContent = 'امسح رمز البطاقة مجددًا للتحقق من حالتها الحالية.';
+    root.replaceChildren(notice);
+  };
   mounted.set(root,record);
+  page?.addEventListener('pagehide',record.onPageHide);
   const run = (async () => {
     // Clear the fragment before creating content or initiating a request.
     const token = consumeCardFragment(location, history);
@@ -81,6 +95,7 @@ export function unmountCardVerification(root) {
   const record = mounted.get(root);
   if (!record) return;
   mounted.delete(root);
+  record.page?.removeEventListener('pagehide',record.onPageHide);
   if (record.view) {
     const {nodes,list} = record.view;
     renderVerification(nodes,{message:'',level:'',status:'',expires_on:''});

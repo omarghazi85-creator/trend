@@ -8,14 +8,21 @@ const path='/community/verify/';
 const endpoint='/wp-json/atn-community/v1/verify';
 function fixture(hash='#token='+token, extra={}) {
   const events=[];
-  const doc={createElement(tag){
+  const listeners=new Map();
+  const page={
+    addEventListener(name,listener){listeners.set(name,listener)},
+    removeEventListener(name,listener){if(listeners.get(name)===listener)listeners.delete(name)},
+    leave(){listeners.get('pagehide')?.()},
+    hasListener(){return listeners.has('pagehide')}
+  };
+  const doc={defaultView:page,createElement(tag){
     return {tag,textContent:'',children:[],attrs:{},hidden:false,
       setAttribute(k,v){this.attrs[k]=v},append(...nodes){this.children.push(...nodes)}};
   }};
   const root={ownerDocument:doc,children:[],replaceChildren(...nodes){events.push('render');this.children=nodes}};
   const location={origin,pathname:path,search:'',hash,...extra};
   const history={replaceState(...args){events.push('clear');assert.equal(args[2],location.pathname+location.search)}};
-  return {root,location,history,endpoint,events};
+  return {root,location,history,endpoint,events,page};
 }
 const response=(data)=>({ok:true,status:200,json:async()=>data});
 const member={level:'reader',status:'active',expires_on:'2027-12-05'};
@@ -83,4 +90,37 @@ test('a late response from an unmounted verification cannot overwrite the new re
  assert.equal(sent,2); assert.equal(old.children[2].hidden,true);
  assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
  assert.deepEqual(f.root.children[0].children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['شرفي','معلقة','2027-12-05']);
+});
+
+test('pagehide clears cached verification fields, removes listener and requires a fresh scan',async()=>{
+ const f=fixture(); let sent=0;
+ await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response(member)}});
+ const old=f.root.children[0];
+ assert.equal(f.page.hasListener(),true);
+ f.page.leave();
+ assert.equal(f.page.hasListener(),false);
+ assert.equal(old.children[2].hidden,true);
+ assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
+ assert.match(f.root.children[0].textContent,/امسح رمز البطاقة مجددًا/);
+ f.page.leave();
+ assert.equal(sent,1);
+ assert.equal(JSON.stringify(f.root.children).includes(token),false);
+ await mountCardVerification(f.root,{...f,location:{...f.location,hash:'#token='+'c'.repeat(64)},send:async()=>{sent++;return response({...member,status:'expired'})}});
+ assert.equal(sent,2);
+ assert.equal(f.page.hasListener(),true);
+ assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'منتهية');
+ unmountCardVerification(f.root);
+ assert.equal(f.page.hasListener(),false);
+});
+test('pagehide during verification prevents a late response restoring the abandoned result',async()=>{
+ const f=fixture(); let finish; let sent=0;
+ const pending=mountCardVerification(f.root,{...f,send:()=>{sent++;return new Promise(resolve=>{finish=resolve})}});
+ const old=f.root.children[0]; f.page.leave();
+ const notice=f.root.children[0];
+ finish(response(member)); await pending;
+ assert.equal(sent,1);
+ assert.equal(f.root.children[0],notice);
+ assert.equal(old.children[2].hidden,true);
+ assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
+ assert.equal(f.page.hasListener(),false);
 });

@@ -6,7 +6,9 @@ const m={number:'AT-000001',country:'SA',level:'reader',status:'active',joined_o
 const listing={items:[m],next:null,decision_nonce:'private-nonce'};
 const found={member:m};
 function fixture(responses:any[]){
- const doc={createElement(tag:string){return {tag,textContent:'',children:[] as any[],attrs:{} as any,handlers:{} as any,hidden:false,disabled:false,value:'',
+ const page=new EventTarget();let reloads=0;
+ Object.defineProperty(page,'location',{value:{reload(){reloads++;}}});
+ const doc={defaultView:page,createElement(tag:string){return {tag,textContent:'',children:[] as any[],attrs:{} as any,handlers:{} as any,hidden:false,disabled:false,value:'',
  setAttribute(k:string,v:string){this.attrs[k]=v;},append(...nodes:any[]){this.children.push(...nodes);},replaceChildren(...nodes:any[]){this.children=nodes;},addEventListener(k:string,fn:any){this.handlers[k]=fn;},click(){return this.handlers.click?.();}};}};
  const root={ownerDocument:doc,children:[] as any[],replaceChildren(...nodes:any[]){this.children=nodes;}};
  const calls:any[]=[];
@@ -14,7 +16,7 @@ function fixture(responses:any[]){
  const section=mountAdminDashboard(root,{client});
  const [,message,first,next,list,label,find,details,decision,history,more,audit]=section.children;
  const [actionLabel,levelLabel,prepare,confirmation,apply]=decision.children;
- return {root,client,section,calls,message,first,next,list,query:label.children[0],find,details,decision,action:actionLabel.children[0],level:levelLabel.children[0],prepare,confirmation,apply,history,more,audit};
+ return {root,client,section,calls,message,first,next,list,query:label.children[0],find,details,decision,action:actionLabel.children[0],level:levelLabel.children[0],prepare,confirmation,apply,history,more,audit,page,reloads:()=>reloads};
 }
 test('admin view mounts without requests, lists and selects explicitly and never renders secrets',async()=>{
  const f=fixture([listing,found]);
@@ -115,4 +117,30 @@ test('silent lookup changes also discard in-flight history and clear the selecte
   assert.equal(f.calls.length,3);assert.ok(f.calls.every(x=>x.opts.method==='GET'));
   assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام/);
  }
+});
+
+test('pagehide clears admin records, audit and prepared decisions without a network request',async()=>{
+ const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const f=fixture([listing,found,{items:[row],next:null}]);
+ await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
+ f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.equal(f.query.value,'');assert.equal(f.list.children.length,0);assert.equal(f.audit.children.length,0);
+ assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+ assert.ok(f.details.children.filter((x:any)=>x.tag==='dd').every((x:any)=>x.textContent===''));
+ assert.equal(f.root.children.length,2);assert.match(f.root.children[0].textContent,/أعد تحميل الصفحة/);
+ await f.apply.click();await f.first.click();assert.equal(f.calls.length,3);
+ await assert.rejects(f.client.list(),/admin_session_closed/);
+ assert.equal(f.reloads(),0);await f.root.children[1].click();assert.equal(f.reloads(),1);
+});
+test('pagehide ignores late history responses and detached dashboards cannot replace the active view',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const f=fixture([listing,found,waiting]);f.query.value=m.number;await f.find.click();
+ const request=f.history.click();assert.equal(f.calls.length,3);
+ f.page.dispatchEvent(new Event('pagehide'));const notice=f.root.children[0];
+ release({items:[],next:null});await request;
+ assert.equal(f.root.children[0],notice);assert.equal(f.audit.children.length,0);assert.equal(f.details.hidden,true);
+ const g=fixture([]);unmountAdminDashboard(g.root);g.page.dispatchEvent(new Event('pagehide'));
+ assert.equal(g.root.children.length,0);assert.equal(g.calls.length,0);
 });

@@ -11,6 +11,7 @@ export function mountAdminDashboard(root,{client}={}){
  if(!client||!['list','find','history','decide','dispose'].every(k=>typeof client[k]==='function'))throw new TypeError('invalid_admin_dashboard');
  old?.dispose();
  const doc=root.ownerDocument;
+ const page=doc.defaultView;
  const n=(tag,text='')=>{const el=doc.createElement(tag);el.textContent=text;return el;};
  const button=text=>{const el=n('button',text);el.setAttribute('type','button');return el;};
  const section=n('section');section.setAttribute('dir','rtl');section.setAttribute('lang','ar');
@@ -106,7 +107,25 @@ export function mountAdminDashboard(root,{client}={}){
  }
  history.addEventListener('click',()=>{if(member)return run(()=>loadHistory(0));});
  more.addEventListener('click',()=>{if(member&&historyCursor!==null)return run(()=>loadHistory(historyCursor));});
- function dispose(){if(disposed)return;disposed=true;client.dispose();clearMember();authorized=false;cursor=null;query.value='';list.replaceChildren();message.textContent='';update();if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}}
- update();root.replaceChildren(section);mounted.set(root,{client,section,dispose});return section;
+ function dispose(){
+  if(disposed)return;
+  disposed=true;page?.removeEventListener('pagehide',onPageHide);
+  client.dispose();clearMember();authorized=false;cursor=null;query.value='';list.replaceChildren();message.textContent='';update();
+  if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}
+ }
+ // A restored back/forward-cache entry must not retain administrator
+ // credentials, membership records, audit data or a prepared decision.
+ // Never perform a lookup or repeat a mutation automatically on restoration.
+ function onPageHide(){
+  if(disposed||mounted.get(root)?.section!==section)return;
+  dispose();
+  const notice=n('p','أعد تحميل الصفحة لاستئناف إدارة العضويات.');
+  const reload=button('إعادة تحميل الصفحة');
+  reload.addEventListener('click',()=>page.location.reload());
+  root.replaceChildren(notice,reload);
+ }
+ update();root.replaceChildren(section);mounted.set(root,{client,section,dispose});
+ page?.addEventListener('pagehide',onPageHide);
+ return section;
 }
 export function unmountAdminDashboard(root){mounted.get(root)?.dispose();}

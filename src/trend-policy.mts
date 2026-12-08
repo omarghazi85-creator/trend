@@ -362,7 +362,7 @@ export type EditorialObservation={
 // Some XML parsers put attributes in a single $ or _attributes dictionary.
 // Check both direct and wrapped destinations, including mixed representations;
 // a valid direct link must never mask an invalid wrapped one.
-function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false):boolean {
+function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false,allowMissingDestination=false):boolean {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const record=value as Record<string,unknown>;
  const fields=allowSrc?/^(?:@_?)?(?:href|url|src)$/iu:/^(?:@_?)?(?:href|url)$/iu;
@@ -392,7 +392,7 @@ function isEditorialFeedDestinationObjectAllowed(value:unknown,allowSrc=false):b
    if(!isEditorialSourceUrlAllowed(group[key]))return false;
   }
  }
- return destinations>0;
+ return destinations>0||allowMissingDestination;
 }
 function isEditorialFeedLinkObjectAllowed(value:unknown):boolean {
  return isEditorialFeedDestinationObjectAllowed(value);
@@ -435,7 +435,9 @@ function isEditorialMediaContentObjectAllowed(value:object):boolean {
      !isEditorialEnclosuresAllowed(entry))return false;
   hasPlayer=true;
  }
- return isEditorialFeedDestinationObjectAllowed(value,true)||hasPlayer;
+ // A valid player can replace a missing direct URL, but must never mask
+ // malformed direct attributes or invalid XML attribute dictionaries.
+ return isEditorialFeedDestinationObjectAllowed(value,true,hasPlayer);
 }
 // Responsive-image fields in JSON/XML are lists of destinations, not prose.
 // Bound the candidate count and require a screened absolute HTTPS URL for

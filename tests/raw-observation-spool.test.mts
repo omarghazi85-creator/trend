@@ -294,3 +294,31 @@ test('Media RSS content objects require a real media URL or screened player befo
   assert.equal(await readFile(join(directory,name),'utf8'),input);
  }
 }));
+
+test('a valid Media RSS player cannot mask malformed XML attribute groups before storage or replay',()=>withDirectory(async directory=>{
+ const player={url:'https://news.example.com/player'},url='https://news.example.com/video.mp4';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const good=[{player},{player,$:{width:640}},{player,_attributes:{url}},{url,player}];
+  const bad=[{player,$:'metadata'},{player,$:null},{player,$:[]},
+   {player,_attributes:'metadata'},{player,_attributes:null},{player,_attributes:[]},
+   {url,player,$:'metadata'},{url,player,_attributes:null},
+   {player,$:{url:'/relative-video'}},{player,_attributes:{url:'/relative-video'}}];
+  const wrap=(value:unknown)=>({...base,extra:{'media:content':value}});
+  const input=batch(country,[...good.map(wrap),...bad.map(wrap)]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,good.length,country);
+  assert.equal(result.rejected,bad.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,good.length,country);
+  for(const value of good)assert.ok(stored.rows.some((r:ReturnType<typeof wrap>)=>{
+   try{assert.deepEqual(r,wrap(value));return true;}catch{return false;}
+  }),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  await writeFile(join(directory,name),input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,good.length,country);
+  assert.equal(replay.rejected,bad.length,country);
+  assert.equal(await readFile(join(directory,name),'utf8'),input);
+ }
+}));

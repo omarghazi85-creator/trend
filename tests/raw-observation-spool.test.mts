@@ -240,3 +240,30 @@ test('Media RSS thumbnails require a destination before raw storage and historic
   assert.equal(await readFile(join(directory,name),'utf8'),input);
  }
 }));
+
+
+test('flattened embedded documents and form destinations are screened before raw storage in six countries',()=>withDirectory(async directory=>{
+ const safeUrl='https://news.example.com/search';
+ const forbidden=['/submit','//news.example.com/submit','http://news.example.com/submit','https://127.0.0.1/submit','https://onlyfans.com/submit','javascript:void(0)',{url:safeUrl}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=[clean,{...clean,extra:{formAction:safeUrl,srcdoc:null,action:'market update'}},{...clean,extra:{formaction:null,srcdoc:''}}];
+  const rejected=[];
+  for(const key of ['srcdoc','srcDoc','@_srcdoc','s%72cdoc','media:srcdoc']){
+   for(const value of ['<p>Market report</p>','https://news.example.com/embedded','document text',true,{text:'market report'}]){
+    rejected.push({...clean,score:999,extra:{[key]:value}});
+   }
+  }
+  for(const key of ['formaction','formAction','form-action','@_formaction','form%61ction','media:formaction']){
+   for(const value of forbidden)rejected.push({...clean,score:999,extra:{[key]:value}});
+  }
+  const result=await persistRawObservationBatch(directory,batch(country,[...valid,...rejected]));
+  assert.equal(result.status,'stored',country);
+  assert.equal(result.accepted,valid.length,country);
+  assert.equal(result.rejected,rejected.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,valid.length,country);
+  for(const item of valid)assert.ok(stored.rows.some((actual:unknown)=>{try{assert.deepEqual(actual,item);return true;}catch{return false;}}),country);
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));

@@ -51,7 +51,10 @@ final class ATN_Community_Public_Route {
         if ($query !== [] && $query !== ['rest_route'=> '/' . self::NS . self::PATH]) {
             return $this->response(400, ['error'=>'invalid_payload']);
         }
-        if ($request->get_header('X-HTTP-Method-Override') ||
+        // PHP treats the nonempty string '0' as false. Reject every nonempty
+        // override header explicitly, as the authenticated routes already do.
+        $override = $request->get_header('X-HTTP-Method-Override');
+        if ((is_string($override) && $override !== '') ||
             !$request->is_json_content_type() || strlen($request->get_body()) > 256) {
             return $this->response(400, ['error'=>'invalid_payload']);
         }

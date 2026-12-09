@@ -478,7 +478,38 @@ function isEditorialRssGuidObjectAllowed(value:unknown):boolean {
   if(entries.length>8)return false;
   for(const [key,entry] of entries){
    if(key.length>100)return false;
-   if(!attributes&&(key==='{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
+   if(!attributes&&(key==='$'||key==='_attributes')){
+    if(!entry||typeof entry!=='object'||Array.isArray(entry)||
+       !read(entry as Record<string,unknown>,true))return false;
+    continue;
+   }
+   const decoded=decodeEditorialText(key);
+   if(decoded===null)return false;
+   const name=decoded.normalize('NFKC').replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
+   if(/^(?:@_?)?isPermaLink$/iu.test(name)){
+    const flag=entry===true||entry==='true'?true:entry===false||entry==='false'?false:undefined;
+    if(flag===undefined||(permalink!==undefined&&permalink!==flag))return false;
+    permalink=flag;
+   }else if(!attributes&&/^(?:#text|_text|_|text)$/u.test(name)){
+    if(typeof entry!=='string'||identifier!==undefined)return false;
+    identifier=entry;
+   }else return false;
+  }
+  return true;
+ };
+ if(!read(record,false)||identifier===undefined||identifier.length>4096)return false;
+ if(permalink!==false)return isEditorialSourceUrlAllowed(identifier);
+ // An opaque ID is not a link, but still screen excluded labels and any
+ // explicit URL/scheme. Permit the standard tag and URN identifier forms.
+ if(!isEditorialTrendAllowed(identifier))return false;
+ const decoded=decodeEditorialText(identifier);
+ if(decoded===null||/\p{Cc}|\p{Bidi_Control}/u.test(decoded))return false;
+ const probe=decoded.normalize('NFKC').replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'');
+ if(/^(?:tag:|urn:)/iu.test(probe))return /^(?:tag:|urn:)[^\s\p{Cc}]+$/iu.test(identifier);
+ if(/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(probe))return isEditorialSourceUrlAllowed(identifier);
+ return true;
+}
+function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
  if(typeof value==='string'){
@@ -571,292 +602,6 @@ function isEditorialRssGuidObjectAllowed(value:unknown):boolean {
    if(/^rss:?guid$/iu.test(compactDestinationKey))return isEditorialSourceUrlAllowed(entry);
    // Bare unqualified GUIDs may have lost isPermaLink during parsing.
   }
-  // RSS 1.0/RDF adapters expose item identity and linked resources through
-  // rdf:about and rdf:resource rather than href. Never retain a relative,
-  // excluded or non-HTTPS destination as ordinary feed prose. Keep generic
-  // about/resource labels and rdf:ID (an identifier, not a URL) unchanged.
-  if(/^rdf:?(?:about|resource)$/iu.test(compactDestinationKey)){
-   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
-  }
-  // Flattened HTML adapters may preserve embedded documents and per-button
-  // submission destinations outside markup. The markup guard cannot see those
-  // attributes once parsed into JSON. Never admit an embedded document;
-  // require a screened absolute URL for an explicit formaction destination.
-  if(/^srcdoc$/iu.test(pluralDestinationKey)){
-   return entry===undefined||entry===null||entry==='';
-  }
-  if(/^formaction$/iu.test(pluralDestinationKey)){
-   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
-  }
-  // HTML-derived feed adapters may preserve video poster or image longdesc
-  // attributes as plain metadata instead of href/src. These are destinations,
-  // never prose: require an individually screened absolute HTTPS URL.
-  // Do not apply the rule to ambiguous generic fields such as background.
-  if(/^(?:poster|dataposter|videoposter|longdesc|imagelongdesc)$/iu.test(pluralDestinationKey)){
-   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
-  }
-  // HTML adapters also flatten lazy image destinations into data-* keys.
-  // Match the existing HTML attribute policy without treating generic
-  // background or original editorial labels as URLs.
-  if(/^(?:dataoriginal|databg|databackground|databackgroundimage|datalazybackground)$/iu.test(pluralDestinationKey)){
-   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
-  }
-  // RSS/Media RSS and JSON adapters also expose images or thumbnails as
-  // bare URL strings. A relative path or plain hostname in these fields
-  // must not be retained as prose; structured objects still undergo the
-  // existing recursive checks (including RSS image captions and titles).
-  // Repeated image/thumbnail elements and Media RSS content may be
-  // represented as arrays of bare destinations instead of URL objects.
-  // Validate every scalar candidate before recursion; keep ordinary
-  // article content as prose and structured media captions unchanged.
-  const mediaContent=/^media:?content$/iu.test(compactDestinationKey);
-  if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||mediaContent){
-   const candidates=Array.isArray(entry)?entry:[entry];
-   if(candidates.length>24||candidates.some(candidate=>
-    candidate!==undefined&&candidate!==null&&
-    (typeof candidate==='string'
-     ?candidate.trim()!==''&&!isEditorialSourceUrlAllowed(candidate)
-     :typeof candidate!=='object'||Array.isArray(candidate)||
-       (mediaContent&&!isEditorialMediaContentObjectAllowed(candidate)))))return false;
-   // Structured media objects still pass through the bounded recursive gate.
-  }
-  // Open Graph and Twitter Card adapters flatten media properties into
-  // namespaced keys. Screen exact destination aliases without treating
-  // descriptive properties (e.g. og:image:alt or twitter:card) as URLs.
-  if(/^(?:(?:og|opengraph):?(?:image|video|audio)|twitter:?(?:image|player)(?::?stream)?)$/iu.test(compactDestinationKey)){
-   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
-  }
-  // Responsive-image aliases can contain multiple external URLs. Do not
-  // let a relative or unsafe later candidate pass as generic text.
-  if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){
-   return isEditorialFeedSrcsetAllowed(entry);
-  }
-  if(/^(?:ping|attributionsrc)$/iu.test(pluralDestinationKey)){
-   return isEditorialFeedUrlListAllowed(entry);
-  }
-  // Media RSS player elements point to an external player, not descriptive
-  // prose. Screen scalar, repeated and XML attribute representations before
-  // raw persistence. Do not reinterpret ordinary fields such as player names.
-  if(/^media:?player$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
-  // An absent optional thumbnail can be represented by blank scalar text.
-  // Nonempty thumbnail entries must have real destinations; metadata-only
-  // objects and malformed mixed arrays still fail closed before storage.
-  if(/^media:?thumbnail$/iu.test(compactDestinationKey)&&
-     !(typeof entry==='string'&&entry.trim()==='')&&
-     !isEditorialEnclosuresAllowed(entry))return false;
-  if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
-  if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
-     !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;
-  // Repeated Atom/RSS link elements can be represented by the singular XML key.
-  // Validate every destination, including structured attributes, before recursion.
-  const namespacedLink=/^(?:atom|rss):?link$/iu.test(compactDestinationKey);
-  if(namespacedLink&&((Array.isArray(entry)&&entry.length===0)||!isEditorialFeedLinksAllowed(entry)))return false;
-  if(!namespacedLink&&/(?:url|href|src|link|uri|permalink)$/iu.test(destinationKey)){
-   if(typeof entry==='string')return isEditorialSourceUrlAllowed(entry);
-   // Optional destinations can be absent, but a scalar URL field must not
-   // bypass HTTPS validation by wrapping a relative path in an array or object.
-   // Atom/RSS link objects are legitimate containers; their own href is screened.
-   if(entry!==undefined&&entry!==null&&
-      (!/^link$/iu.test(destinationKey)||!isEditorialSingularFeedLinkAllowed(entry)))return false;
-  }
-  const isRootLabel=depth===0&&/^(?:title|name|term|description|excerpt|summary|caption|content|subtitle|body|text)$/u.test(key);
-  // XML attribute dictionaries can add one scalar metadata leaf at depth five.
-  // Do not extend object/array nesting or bypass the existing node budget.
-  const nextDepth=xmlAttributeGroup&&depth===4&&(entry===null||typeof entry!=='object')?depth:depth+1;
-  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,key==='$'||key==='_attributes');
- });
-}
-/** Titles are labels, not documents. Fail closed on hidden or unfinished
- * markup before admitting an observation to any downstream raw-store adapter.
- * Keep ordinary comparisons such as "5 < 10" and complete inline formatting. */
-function hasUnusableTitleMarkup(value:string):boolean {
- const decoded=decodeEditorialText(value);
- if(decoded===null)return true;
- if(/<\s*\/?\s*(?:style|template|noscript|head|title|textarea|iframe)\b/iu.test(decoded))return true;
- // A hidden element is not a visible headline. Reject it rather than
- // flattening its contents into a different label in the public archive.
- // Consume complete quoted values before examining attribute names.
- for(const match of decoded.replace(/<!--[\s\S]*?-->/gu,'').matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu)){
-  const attributes=match[0].replace(/^<[a-z][^\s/>]*/iu,'');
-  for(const attr of attributes.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gu)){
-   const name=attr[1].toLowerCase();
-   if(name==='hidden')return true;
-   if(name==='style'){
-    const style=decodeCssEscapes(attr[2]??attr[3]??attr[4]??'').replace(/\/\*[\s\S]*?\*\//gu,'');
-    if(/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden)\s*(?:!\s*important\s*)?(?=;|$)/iu.test(style))return true;
-   }
-  }
- }
- const stripped=decoded.replace(/<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu,'');
- return /<\s*(?:[a-z]|\/\s*[a-z]|!|\?)/iu.test(stripped);
-}
-/** Apply the same visible-title and markup admission rule to archive and draft inputs. */
-export function isEditorialTitleAllowed(title:unknown):title is string {
- return isEditorialTrendAllowed(title)&&!hasUnusableTitleMarkup(title);
-}
-export function isEditorialObservationAllowed(item:EditorialObservation):boolean {
- if(!item||typeof item!=='object')return false;
- const title=item.title??item.name??item.term;
- if(!isEditorialTitleAllowed(title))return false;
- for(const field of ['title','name','term'] as const){
-  const value=item[field];
-  if(typeof value==='string'&&hasUnusableTitleMarkup(value))return false;
- }
- for(const field of ['title','name','term','source','artist','publisher','provider','channel','author','platform','byline'] as const){
-  if(item[field]!==undefined&&!isEditorialTrendAllowed(item[field]))return false;
- }
- // Raw feeds often hide excluded source terms in captions, excerpts or bodies
- // while displaying a harmless title. Check them before any aggregation or
- // future raw persistence. Blank optional fields mean no supplied text.
- for(const field of ['description','excerpt','summary','caption','content','subtitle','body','text'] as const){
-  const value=item[field];
-  if(value!==undefined&&value!==null&&value!==''&&!isEditorialTrendAllowed(value))return false;
- }
- // Keep external media/source destinations distinct from the local detail URL,
- // but never admit an unsafe one simply because the headline was legitimate.
- // Common RSS/JSON feed aliases are screened as well: a clean title must not
- // allow an excluded source to pass through `permalink` or `thumbnail_url`.
- for(const field of ['url','sourceUrl','mediaUrl','imageUrl','originalUrl','link',
-   'permalink','canonicalUrl','thumbnailUrl','videoUrl','postUrl',
-   'source_url','media_url','image_url','original_url','video_url','thumbnail_url'] as const){
-  const value=item[field];
-  if(value!==undefined&&!isEditorialSourceUrlAllowed(value)&&
-     !(field==='link'&&isEditorialSingularFeedLinkAllowed(value)))return false;
- }
- // Feed libraries expose media links as arrays/objects, not just flat URLs.
- // Unknown nested markup or source destinations must fail closed as well.
- const budget={nodes:0};
- for(const field of ['enclosure','enclosures','links','attachments','media',
-   'media_content','media_thumbnail','image','thumbnail','media:content','media:thumbnail'] as const){
-  if(!isEditorialStructuredFeedFieldAllowed(item[field],budget))return false;
- }
- // Fail closed for *every* extra provider field, not only known RSS aliases.
- // Shadow input may contain arbitrary nested JSON metadata. Validate the full
- // bounded envelope before a caller can persist an original observation;
- // this does not itself connect the live WordPress collector.
- if(!isEditorialStructuredFeedFieldAllowed(item,{nodes:0}))return false;
- return true;
-}
-export function filterTrendObservations<T extends EditorialObservation>(items:readonly T[]):T[] {
- return items.filter(isEditorialObservationAllowed);
-}
-||key==='_attributes')){
-    if(!entry||typeof entry!=='object'||Array.isArray(entry)||
-       !read(entry as Record<string,unknown>,true))return false;
-    continue;
-   }
-   const decoded=decodeEditorialText(key);
-   if(decoded===null)return false;
-   const name=decoded.normalize('NFKC').replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
-   if(/^@_?isPermaLink$/iu.test(name)||/^isPermaLink$/iu.test(name)){
-    const flag=entry===true||entry==='true'?true:entry===false||entry==='false'?false:undefined;
-    if(flag===undefined||(permalink!==undefined&&permalink!==flag))return false;
-    permalink=flag;
-   }else if(!attributes&&/^(?:#text|_text|_|text)$/u.test(name)){
-    if(typeof entry!=='string'||identifier!==undefined)return false;
-    identifier=entry;
-   }else return false;
-  }
-  return true;
- };
- if(!read(record,false)||identifier===undefined||identifier.length>4096)return false;
- if(permalink!==false)return isEditorialSourceUrlAllowed(identifier);
- // An opaque ID is not a link, but still screen excluded labels and any
- // explicit URL/scheme. Permit the standard tag and URN identifier forms.
- if(!isEditorialTrendAllowed(identifier))return false;
- const decoded=decodeEditorialText(identifier);
- if(decoded===null)return false;
- const probe=decoded.normalize('NFKC').replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'');
- if(/^(?:tag:|urn:)/iu.test(probe))return /^(?:tag:|urn:)[^\s\p{Cc}]+$/iu.test(identifier);
- if(/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(probe))return isEditorialSourceUrlAllowed(identifier);
- return true;
-}
-function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
- if(++budget.nodes>128||depth>4)return false;
- if(value===undefined||value===null)return true;
- if(typeof value==='string'){
-  if(value.length>4096)return false;
-  // Optional RSS captions and display labels are commonly empty.
-  if(value.trim()==='')return true;
-  // An unknown provider field can carry a destination with leading spaces,
-  // invisible controls, or an encoded scheme. Detect it after decoding, but
-  // validate the original value so disguised destinations cannot be retained.
-  const decoded=decodeEditorialText(value);
-  if(decoded===null)return false;
-  const schemeProbe=decoded.normalize('NFKC')
-   .replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'');
-  // A root editorial label such as "Weather: today" is prose, not an URI.
-  // Keep explicit destinations and unknown nested fields fail-closed, and
-  // always screen known schemes even in a label with spaces after the colon.
-  const prosePrefix=allowLabelPrefix&&/^[a-z][a-z0-9+.-]*:\s+\S/iu.test(value);
-  const looksLikeDestination=(!prosePrefix&&/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(value))||
-   /^(?:(?:https?|javascript|vbscript|data|file|blob|ftp|mailto):|\/\/)/iu.test(schemeProbe);
-  return looksLikeDestination
-   ? isEditorialSourceUrlAllowed(value) : isEditorialTrendAllowed(value);
- }
- if(typeof value==='number')return Number.isFinite(value);
- if(typeof value==='boolean')return true;
- if(typeof value!=='object')return false;
- if(Array.isArray(value)){
-  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1));
- }
- const entries=Object.entries(value);
- return entries.length<=32&&entries.every(([key,entry])=>{
-  // Feed labels may put an excluded brand or disguised URL in a JSON key,
-  // while giving that key an innocuous value. Scan property names as well as
-  // values before the observation can enter a snapshot or future raw store.
-  // Scan camelCase and punctuation-separated aliases; fused adjacent tokens
-  // also catch "x_videos_channel" without stripping the trailing boundary.
-  // Limit the window to four tokens and the key to 100 characters.
-  // xml2js uses "_" as its default character-data key, not a label.
-  // Only accept a scalar text node; recognized link objects additionally
-  // validate its value as a destination before reaching this recursion.
-  if(key==='_')return typeof entry==='string'&&
-   isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1);
-  if(key.length>100)return false;
-  const decodedKey=decodeEditorialText(key);
-  if(decodedKey===null)return false;
-  // Split camelCase after decoding too: an encoded capital or invisible
-  // joiner can otherwise prevent the word boundary from being recognized.
-  const normalizedKey=decodedKey.normalize('NFKC')
-   .replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
-  // Separate acronym prefixes as well as ordinary camelCase: RSSNews and
-  // APIPublisher must not hide a distinctive excluded source after decoding.
-  for(const candidateKey of new Set([key,normalizedKey])){
-   const spacedKey=candidateKey.replace(/([A-Z])([A-Z][a-z])/g,'$1 $2').replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[_.-]+/g,' ');
-   const compactKey=spacedKey.replace(/\s+/gu,'');
-   if(!isEditorialTrendAllowed(spacedKey)||
-      (compactKey!==spacedKey&&!isEditorialTrendAllowed(compactKey)))return false;
-   const pieces=spacedKey.trim().split(/\s+/u);
-   for(let i=0;i<pieces.length;i++){
-    let joined=pieces[i];
-    for(let j=i+1;j<Math.min(i+4,pieces.length);j++){
-     joined+=pieces[j];
-     if(!isEditorialTrendAllowed(joined))return false;
-    }
-   }
-  }
-  // Recognize common snake-case and camelCase destination keys.
-  // Unknown feed metadata must not smuggle source URLs into observations.
-  // Apply the same destination rule to encoded, invisible or compatibility
-  // variants of metadata keys; otherwise a relative URL can look like prose.
-  const destinationKey=decodedKey.normalize('NFKC')
-   .replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'');
-  // XML Base controls how a downstream parser resolves relative destinations.
-  // Treat it as an explicit source URL, not a free-text metadata label.
-  // Require a screened absolute HTTPS base even inside XML attribute groups.
-  // Some XML-to-JSON adapters flatten namespace separators or use camelCase.
-  if(/^xml(?::|_|-|\.)?base$/iu.test(destinationKey.replace(/^@_?/u,''))){
-   return isEditorialSourceUrlAllowed(entry);
-  }
-  // Plural URL aliases are destinations, not free-text metadata.
-  // Restrict prefixes to common feed fields; do not treat unrelated metrics as links.
-  // XML parsers may prefix plural attributes with @ or @_. Apply the
-  // same destination validation instead of treating their values as prose.
-  // Recognize the standard Atom, RSS and Media RSS namespace prefixes as well.
-  // Flattened XML/JSON adapters also use dot-separated namespace paths.
-  const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
-  const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
   // RSS 1.0/RDF adapters expose item identity and linked resources through
   // rdf:about and rdf:resource rather than href. Never retain a relative,
   // excluded or non-HTTPS destination as ordinary feed prose. Keep generic

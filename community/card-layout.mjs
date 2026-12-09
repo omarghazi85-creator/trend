@@ -16,7 +16,11 @@ const validDate=s=>{
   return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===s;
 };
 const validName=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=100&&
-  !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(s);
+  !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(s)&&
+  // A name must contain a visible Unicode letter; zero-width characters,
+  // punctuation, isolated marks and numeric IDs cannot stand in for a name.
+  // Preserve legitimate Arabic/Persian joining and combining characters.
+  /(?!\p{Default_Ignorable_Code_Point})\p{L}/u.test(s);
 
 function imageSize(image){
   let url;

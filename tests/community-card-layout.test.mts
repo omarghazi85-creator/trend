@@ -122,3 +122,21 @@ test('card never draws or exports dates below the database calendar range',async
   const {canvas}=fake();assert.equal(renderMembershipCard(canvas,{...member,...dates},brand),canvas);
  }
 });
+
+
+test('card requires a visible name rather than invisible text, punctuation or a numeric identifier',async()=>{
+ for(const name of ['\u200b\u200d','\u3164','\u115f\u1160','\u064e\u0651','---','123456','محمد\u2028أحمد','محمد\u2029أحمد']){
+  for(const field of ['name_ar','name_en']){
+   const {calls,canvas}=fake();let exports=0;canvas.toBlob=()=>{exports++};
+   const invalid={...member,[field]:name};
+   assert.throws(()=>renderMembershipCard(canvas,invalid,brand),/invalid_card_data/);
+   await assert.rejects(buildMembershipCard(canvas,invalid,brand,'png'),/invalid_card_data/);
+   assert.deepEqual([canvas.width,canvas.height,calls.length,exports],[0,0,0,0]);
+  }
+ }
+ for(const names of [{name_ar:'مُحَمَّد أحمد',name_en:'Jean-Luc'},{name_ar:'علی\u200cرضا',name_en:'José'},{name_ar:'محمد',name_en:''},{name_ar:'李明',name_en:'Li Ming'}]){
+  const {canvas,calls}=fake();
+  assert.equal(renderMembershipCard(canvas,{...member,...names},brand),canvas);
+  assert.ok(calls.some(a=>a[0]==='text'&&a[1]===names.name_ar));
+ }
+});

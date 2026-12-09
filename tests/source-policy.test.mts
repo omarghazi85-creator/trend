@@ -1073,3 +1073,55 @@ test('RDF resource and about destinations cannot bypass six-country observation 
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('structured RSS GUIDs distinguish screened permalinks from opaque IDs across six markets',async()=>{
+ const day='2026-12-04',safe='https://news.example.com/market';
+ const keys=['guid','rss:guid','rss_guid','rssGuid','rss%3aguid'];
+ const accepted=[
+  {'#text':safe}, {_text:safe,'@_isPermaLink':true},
+  {_:safe,$:{isPermaLink:'true'}}, {text:safe,_attributes:{isPermaLink:'true'}},
+  {_:'market-123',$:{isPermaLink:'false'}},
+  {'#text':'tag:news.example.com,2026:market-123','@isPermaLink':'false'},
+  {_text:'urn:uuid:12345678-1234-1234-1234-123456789012',isPermaLink:false}
+ ];
+ const blocked=[
+  {_:'/relative'}, {'#text':'news.example.com/market','@_isPermaLink':'true'},
+  {text:'http://news.example.com/market'}, {_: 'https://127.0.0.1/market'},
+  {_: 'https://onlyfans.com/market'}, {_:safe,$:{isPermaLink:'maybe'}},
+  {_:safe,isPermaLink:false,$:{isPermaLink:true}},
+  {_:safe,'#text':'/relative'}, {$:{isPermaLink:'true'}},
+  {_:safe,_attributes:[]}, {_:safe,extra:'not a GUID attribute'},
+  {_: 'javascript:void(0)',isPermaLink:false},
+  {_: 'tag:onlyfans.com,2026:market',isPermaLink:false},
+  {_: 'https://onlyfans.com/market',isPermaLink:false},
+  {_: '/relative','@_isPermaL%69nk':'true'}, [safe], {_:null}
+ ];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const key of keys){
+   for(const value of accepted){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key+' '+JSON.stringify(value));
+    assert.deepEqual(makeTrendSnapshot(country,day,[row]),expected);
+   }
+   for(const value of blocked){
+    const row={...base,extra:{[key]:value},score:999};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  for(const value of ['market-123',safe]){
+   const row={...base,extra:{guid:value}};
+   assert.deepEqual(filterTrendObservations([row]),[row],country);
+  }
+  const namespaced={...base,extra:{'rss:guid':safe}};
+  assert.deepEqual(filterTrendObservations([namespaced]),[namespaced]);
+  assert.deepEqual(filterTrendObservations([{...base,extra:{'rss:guid':'/relative'}}]),[]);
+ }
+});

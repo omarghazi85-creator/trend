@@ -551,6 +551,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // RSS 1.0/RDF adapters expose item identity and linked resources through
+  // rdf:about and rdf:resource rather than href. Never retain a relative,
+  // excluded or non-HTTPS destination as ordinary feed prose. Keep generic
+  // about/resource labels and rdf:ID (an identifier, not a URL) unchanged.
+  if(/^rdf:?(?:about|resource)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Flattened HTML adapters may preserve embedded documents and per-button
   // submission destinations outside markup. The markup guard cannot see those
   // attributes once parsed into JSON. Never admit an embedded document;

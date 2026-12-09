@@ -613,6 +613,16 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^rdf:?(?:about|resource)$/iu.test(compactDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
+  // Parsed HTML can lose its tag wrapper while retaining executable event
+  // attributes. Match explicit HTML namespace fields and common event
+  // attributes in XML attribute representations, not ordinary feed labels
+  // such as online, onboarding or a caption mentioning an event.
+  const htmlEvent=/^(?:@_?)?html[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
+  const eventName=destinationKey.replace(/^@_?/u,'');
+  const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);
+  if(htmlEvent||((xmlAttributeGroup||/^@/u.test(destinationKey))&&knownEvent)){
+   return entry===undefined||entry===null;
+  }
   // Flattened HTML adapters may preserve embedded documents and per-button
   // submission destinations outside markup. The markup guard cannot see those
   // attributes once parsed into JSON. Never admit an embedded document;

@@ -1191,3 +1191,32 @@ test('structured inline CSS uses the same unsafe destination policy as markup in
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('explicit flattened HTML event attributes cannot enter the raw admission path in six countries',async()=>{
+ const day='2026-12-04';
+ const events=['html:onload','html.onclick','HTML_onerror','html-onpointerdown','@_html:onsubmit','@onclick','@_onerror','@_on%6coad'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1);
+  const digest=await snapshotDigest(expected);
+  const invalid=[...events.flatMap(key=>['run()','',false,{text:'run()'}].map(value=>({[key]:value}))),
+   {$:{onload:'run()'}},{_attributes:{onerror:'run()'}},
+   {$:{onClick:'run()'}},{_attributes:{'on%63lick':'run()'}}];
+  for(const extra of invalid){
+   const row={...base,extra,score:999};
+   assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(extra));
+   const actual=makeTrendSnapshot(country,day,[base,row]);
+   assert.deepEqual(actual,expected);
+   assert.equal(await snapshotDigest(actual),digest);
+  }
+  for(const extra of [{caption:'onload=ready',online:true,onboarding:'Market report'},
+   {$:{online:'yes',onboarding:'Market report'}},{'@_online':'yes'},
+   {'html:onload':null},{_attributes:{onerror:null}}]){
+   const row={...base,extra};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+JSON.stringify(extra));
+   assert.deepEqual(makeTrendSnapshot(country,day,[row]),expected);
+  }
+ }
+});

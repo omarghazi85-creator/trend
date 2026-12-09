@@ -1258,3 +1258,22 @@ test('HTML namespaced destination attributes use the same admission rules in six
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('explicit zero-opacity title markup is rejected before raw admission in six countries',()=>{
+ const blocked=['opacity:0','opacity: .0','opacity:0.00 !important','color:red; opacity:0%;','opacity:-0','opacity:+0.0%','opac/**/ity:0'];
+ const visible=['opacity:0.5','opacity:50%','opacity:1','font-weight:400','--opacity:0','opacity:0.01'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const day='2026-12-04';
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  for(const style of blocked){
+   const row={...base,term:'<span style="'+style+'">مؤشرات الأسواق</span>',score:999};
+   assert.deepEqual(filterTrendObservations([row]),[],country+' '+style);
+   assert.deepEqual(makeTrendSnapshot(country,day,[base,row]),makeTrendSnapshot(country,day,[base]));
+  }
+  for(const style of visible){
+   const row={...base,term:'<span style="'+style+'">مؤشرات الأسواق</span>'};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+style);
+  }
+ }
+});

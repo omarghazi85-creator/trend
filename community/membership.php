@@ -20,6 +20,10 @@ final class ATN_Community_Membership {
     }
 
     private static function day(string $value): DateTimeImmutable {
+        // Match the persisted MySQL DATE range and reject malformed input before PHP parsing.
+        if (!preg_match('/^([0-9]{4})-[0-9]{2}-[0-9]{2}$/D', $value, $parts) || (int) $parts[1] < 1000) {
+            throw new InvalidArgumentException('invalid_date');
+        }
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value, new DateTimeZone('Asia/Riyadh'));
         if (!$date || $date->format('Y-m-d') !== $value) {
             throw new InvalidArgumentException('invalid_date');
@@ -31,6 +35,7 @@ final class ATN_Community_Membership {
     public static function anniversary(string $value): string {
         $date = self::day($value);
         $year = (int) $date->format('Y') + 1;
+        if ($year > 9999) { throw new DomainException('membership_date_out_of_range'); }
         $month = (int) $date->format('m');
         $first = $date->setDate($year, $month, 1);
         return $first->setDate($year, $month, min((int) $date->format('d'), (int) $first->format('t')))->format('Y-m-d');
@@ -64,6 +69,14 @@ final class ATN_Community_Membership {
         return 'active';
     }
 
+    // Keep revisions within the safe integer range of the browser and persistence adapter.
+    private static function nextRevision(int $revision): int {
+        if ($revision < 1 || $revision >= 9007199254740991) {
+            throw new DomainException('membership_revision_out_of_range');
+        }
+        return $revision + 1;
+    }
+
     // The persistence adapter must compare-and-swap the revision atomically.
     // No expiry updates, jobs, or DB requests are performed by these rules.
     public static function renew(array $member, string $today, int $expectedRevision): array {
@@ -74,7 +87,7 @@ final class ATN_Community_Membership {
         }
         $base = $status === 'expired' ? $today : $member['expires_on'];
         $member['expires_on'] = self::anniversary($base);
-        $member['revision']++;
+        $member['revision'] = self::nextRevision($member['revision']);
         return $member;
     }
 
@@ -84,7 +97,7 @@ final class ATN_Community_Membership {
         if (!in_array($level, self::LEVELS, true)) { throw new InvalidArgumentException('invalid_level'); }
         if ($member['level'] !== $level) {
             $member['level'] = $level;
-            $member['revision']++;
+            $member['revision'] = self::nextRevision($member['revision']);
         }
         return $member;
     }

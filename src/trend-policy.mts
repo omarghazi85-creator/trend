@@ -619,6 +619,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^formaction$/iu.test(pluralDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
+  // These HTML attributes are destinations in markup, but their bare names
+  // can also be ordinary editorial metadata. Require a screened absolute URL
+  // only when the adapter explicitly identifies an attribute or HTML field.
+  const explicitHtmlDestination=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)(?:action|cite|background)$/iu.test(destinationKey);
+  if(explicitHtmlDestination||(xmlAttributeGroup&&/^(?:action|cite|background)$/iu.test(destinationKey))){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // HTML-derived feed adapters may preserve video poster or image longdesc
   // attributes as plain metadata instead of href/src. These are destinations,
   // never prose: require an individually screened absolute HTTPS URL.

@@ -39,9 +39,14 @@ function page(data,limit,project,key,after){
 }
 export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,send=globalThis.fetch}={}){
  if(siteOrigin!==origin||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function')throw new TypeError('invalid_admin_client');
- let selected=null,decisionNonce=null,busy=false,closed=false;
+ let selected=null,decisionNonce=null,busy=false,closed=false,readController=null;
  const open=()=>{if(closed)throw new Error('admin_session_closed');};
- function dispose(){closed=true;selected=null;decisionNonce=null;restNonce='';}
+ function dispose(){
+   closed=true;selected=null;decisionNonce=null;restNonce='';
+   // Abandon only private read requests. A decision may already be committed;
+   // never cancel or automatically retry it.
+   const controller=readController;readController=null;controller?.abort();
+ }
  function endpoint(path,params={}){
    const q=new URLSearchParams(params).toString();
    return origin+(plainPermalinks?'/?rest_route='+ns+path+(q?'&'+q:''):'/wp-json'+ns+path+(q?'?'+q:''));
@@ -54,15 +59,19 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
    const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
      referrerPolicy:'no-referrer',headers:{Accept:'application/json','X-WP-Nonce':restNonce}};
    if(body!==undefined){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
-   let response;
-   try{response=await send(endpoint(path,params),options);}catch{open();throw new Error('community_unavailable');}
-   open();
-   // Anonymous requests, expired REST nonces and revoked permissions must
-   // discard the administrator session rather than reuse its authorization.
-   if(response.status===401||response.status===403){dispose();throw new Error('administrator_required');}
-   if(!response.ok)throw new Error(({400:'invalid_payload',404:'membership_not_found',409:'refresh_required',429:'rate_limited'})[response.status]??'community_unavailable');
-   let data;try{data=await response.json();}catch{bad();}
-   open();return data;
+   const controller=body===undefined?new AbortController():null;
+   if(controller){readController=controller;options.signal=controller.signal;}
+   try{
+     let response;
+     try{response=await send(endpoint(path,params),options);}catch{open();throw new Error('community_unavailable');}
+     open();
+     // Anonymous requests, expired REST nonces and revoked permissions must
+     // discard the administrator session rather than reuse its authorization.
+     if(response.status===401||response.status===403){dispose();throw new Error('administrator_required');}
+     if(!response.ok)throw new Error(({400:'invalid_payload',404:'membership_not_found',409:'refresh_required',429:'rate_limited'})[response.status]??'community_unavailable');
+     let data;try{data=await response.json();}catch{open();bad();}
+     open();return data;
+   }finally{if(controller&&readController===controller)readController=null;}
  }
  function limitValue(limit){if(!integer(limit)||limit>20)throw new TypeError('invalid_page_size');}
  return Object.freeze({

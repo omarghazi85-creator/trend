@@ -117,3 +117,45 @@ test('admin member list, lookup and audit reject dates outside the database cale
   assert.equal((await f.client.list()).items[0].joined_on,dates.joined_on);
  }
 });
+
+test('closing admin session aborts abandoned list, lookup and history reads in either response phase',async()=>{
+ for(const action of ['list','find','history'] as const){
+  for(const phase of ['headers','body']){
+   let signal:AbortSignal|undefined,calls=0;
+   const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(_url,options)=>{
+    calls++;signal=options.signal;
+    assert.ok(signal instanceof AbortSignal);
+    const pending=()=>new Promise((_resolve,reject)=>signal!.addEventListener('abort',()=>reject(new Error('aborted')),{once:true}));
+    return phase==='headers'?pending():{ok:true,status:200,json:pending};
+   }});
+   const read=action==='list'?client.list():action==='find'?client.find(m.number):client.history(m.number);
+   await Promise.resolve();
+   assert.equal(signal?.aborted,false);
+   client.dispose();client.dispose();
+   assert.equal(signal?.aborted,true);
+   await assert.rejects(read,/admin_session_closed/);
+   await assert.rejects(client.list(),/admin_session_closed/);
+   assert.equal(calls,1);
+  }
+ }
+});
+test('closing admin session does not abort completed reads or an in-flight decision',async()=>{
+ let finish:any,calls=0;
+ const reads:AbortSignal[]=[];
+ const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(_url,options)=>{
+  calls++;
+  if(calls<=2){
+   assert.ok(options.signal instanceof AbortSignal);reads.push(options.signal);
+   return {ok:true,status:200,json:async()=>calls===1?listing.data:{member:m}};
+  }
+  assert.equal(options.method,'POST');assert.equal(options.signal,undefined);
+  return new Promise(resolve=>{finish=resolve;});
+ }});
+ await client.list();await client.find(m.number);
+ const pending=client.decide('suspend',undefined,{number:m.number,revision:m.revision});
+ client.dispose();assert.ok(reads.every(signal=>!signal.aborted));
+ finish({ok:true,status:200,json:async()=>({number:m.number,level:m.level,suspended:true,revision:2,changed:true})});
+ await assert.rejects(pending,/admin_session_closed/);
+ await assert.rejects(client.list(),/admin_session_closed/);
+ assert.equal(calls,3);
+});

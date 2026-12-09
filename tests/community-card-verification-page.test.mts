@@ -184,3 +184,36 @@ test('cached completed verification clears fields and supports explicit teardown
  assert.equal(f.page.hasListener(),false);
  f.page.changeHash();assert.equal(sent,1);
 });
+
+test('abandoned scans cancel client response work without automatic requests or cancelling a completed scan',async()=>{
+ for(const exit of ['new scan','cache','unmount']){
+  const f=fixture(),signals=[];
+  const opts={...f,send:(_url,options)=>{
+   const signal=options.signal;
+   assert.ok(signal instanceof AbortSignal);
+   signals.push(signal);
+   if(signals.length>1)return Promise.resolve(response({...member,status:'expired'}));
+   return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true}));
+  }};
+  const pending=mountCardVerification(f.root,opts);
+  assert.equal(signals[0].aborted,false);
+  if(exit==='new scan'){
+   f.location.hash='#token='+'c'.repeat(64);f.page.changeHash();
+   await mountCardVerification(f.root,opts);
+  }else if(exit==='cache')f.page.leave(true);
+  else unmountCardVerification(f.root);
+  assert.equal(signals[0].aborted,true);
+  await pending;
+  assert.equal(signals.length,exit==='new scan'?2:1);
+  if(exit==='new scan'){
+   assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'منتهية');
+   unmountCardVerification(f.root);
+   assert.equal(signals[1].aborted,false);
+  }else if(exit==='cache'){
+   await mountCardVerification(f.root,opts);
+   assert.equal(signals.length,1);
+   assert.match(f.root.children[0].textContent,/امسح رمز البطاقة مجددًا/);
+   unmountCardVerification(f.root);
+  }
+ }
+});

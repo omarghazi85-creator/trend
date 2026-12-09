@@ -49,7 +49,7 @@ function makeView(root) {
 export function mountCardVerification(root, {location, history, endpoint, send}) {
   if (mounted.has(root)) return mounted.get(root).run;
   const page = root.ownerDocument.defaultView;
-  const record = {run:null,view:null,page,onPageHide:null,onHashChange:null};
+  const record = {run:null,view:null,controller:null,page,onPageHide:null,onHashChange:null};
   // A restored back/forward-cache page must not show a stale verification
   // result or resend a QR token. A new scan is an explicit user action.
   record.onPageHide = event => {
@@ -99,7 +99,16 @@ export function mountCardVerification(root, {location, history, endpoint, send})
       return;
     }
     nodes.message.textContent = 'جارٍ التحقق من العضوية';
-    display(await verifyCard(token,endpoint,origin,send));
+    // Cancel response handling for an abandoned scan; this cannot undo a
+    // request already processed by the server and never initiates a retry.
+    const controller = new AbortController();
+    record.controller = controller;
+    try {
+      display(await verifyCard(token,endpoint,origin,(url,options) =>
+        (send ?? globalThis.fetch)(url,{...options,signal:controller.signal})));
+    } finally {
+      if (record.controller === controller) record.controller = null;
+    }
   })();
   record.run = run;
   return run;
@@ -121,6 +130,9 @@ export function unmountCardVerification(root) {
 function clearView(record) {
   const view = record.view;
   record.view = null;
+  const controller = record.controller;
+  record.controller = null;
+  controller?.abort();
   if (view) {
     const {nodes,list} = view;
     renderVerification(nodes,{message:'',level:'',status:'',expires_on:''});

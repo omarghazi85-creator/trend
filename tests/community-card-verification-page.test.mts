@@ -12,7 +12,7 @@ function fixture(hash='#token='+token, extra={}) {
   const page={
     addEventListener(name,listener){listeners.set(name,listener)},
     removeEventListener(name,listener){if(listeners.get(name)===listener)listeners.delete(name)},
-    leave(){listeners.get('pagehide')?.()},
+    leave(persisted=false){listeners.get('pagehide')?.({persisted})},
     hasListener(){return listeners.has('pagehide')},
     changeHash(){listeners.get('hashchange')?.()},
     hasHashListener(){return listeners.has('hashchange')}
@@ -145,4 +145,42 @@ test('a second scan in the same document replaces the first verification and rej
  f.location.hash='#invalid';f.page.changeHash();await mountCardVerification(f.root,opts);
  assert.equal(f.root.children[0].children[2].hidden,true);assert.equal(sent.length,2);
  f.page.leave();assert.equal(f.page.hasHashListener(),false);
+});
+
+test('cached verification clears pending results but allows a fresh scan without resending on restore',async()=>{
+ const f=fixture(); let finish; const sent=[];
+ const opts={...f,send:(_url,options)=>{
+   const value=JSON.parse(options.body).token; sent.push(value);
+   return value===token?new Promise(resolve=>{finish=resolve}):Promise.resolve(response({...member,status:'expired'}));
+ }};
+ const pending=mountCardVerification(f.root,opts);
+ const old=f.root.children[0];
+ f.page.leave(true);
+ const notice=f.root.children[0];
+ assert.match(notice.textContent,/امسح رمز البطاقة مجددًا/);
+ assert.equal(f.page.hasHashListener(),true);
+ assert.equal(old.children[2].hidden,true);
+ finish(response(member));await pending;
+ await mountCardVerification(f.root,opts);
+ assert.equal(f.root.children[0],notice);
+ assert.deepEqual(sent,[token]);
+ f.location.hash='#token='+'c'.repeat(64);f.page.changeHash();
+ await mountCardVerification(f.root,opts);
+ assert.deepEqual(sent,[token,'c'.repeat(64)]);
+ assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'منتهية');
+ unmountCardVerification(f.root);
+ assert.equal(f.page.hasHashListener(),false);
+});
+
+test('cached completed verification clears fields and supports explicit teardown',async()=>{
+ const f=fixture();let sent=0;
+ await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response(member)}});
+ const old=f.root.children[0];
+ f.page.leave(true);
+ assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
+ assert.equal(old.children[2].hidden,true);
+ unmountCardVerification(f.root);
+ assert.equal(f.page.hasHashListener(),false);
+ assert.equal(f.page.hasListener(),false);
+ f.page.changeHash();assert.equal(sent,1);
 });

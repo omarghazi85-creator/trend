@@ -52,9 +52,16 @@ export function mountCardVerification(root, {location, history, endpoint, send})
   const record = {run:null,view:null,page,onPageHide:null,onHashChange:null};
   // A restored back/forward-cache page must not show a stale verification
   // result or resend a QR token. A new scan is an explicit user action.
-  record.onPageHide = () => {
+  record.onPageHide = event => {
     if (mounted.get(root) !== record) return;
-    unmountCardVerification(root);
+    if (event?.persisted) {
+      // Keep the scan listener on a cached document, but discard all results.
+      // Restoring the document itself must not resend a verification request.
+      clearView(record);
+      record.run = Promise.resolve();
+    } else {
+      unmountCardVerification(root);
+    }
     const notice = root.ownerDocument.createElement('p');
     notice.setAttribute('lang','ar');
     notice.setAttribute('dir','rtl');
@@ -77,10 +84,11 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     // Clear the fragment before creating content or initiating a request.
     const token = consumeCardFragment(location, history);
     if (mounted.get(root) !== record) return;
-    const {nodes,list} = record.view = makeView(root);
+    const view = record.view = makeView(root);
+    const {nodes,list} = view;
     const display = result => {
       // A response from a previous scan must not repopulate a discarded view.
-      if (mounted.get(root) !== record) return;
+      if (mounted.get(root) !== record || record.view !== view) return;
       renderVerification(nodes,result);
       list.hidden = !result.level;
       // The disclaimer is permanently displayed in a separate paragraph.
@@ -106,10 +114,16 @@ export function unmountCardVerification(root) {
   mounted.delete(root);
   record.page?.removeEventListener('pagehide',record.onPageHide);
   record.page?.removeEventListener('hashchange',record.onHashChange);
-  if (record.view) {
-    const {nodes,list} = record.view;
+  clearView(record);
+  root.replaceChildren();
+}
+
+function clearView(record) {
+  const view = record.view;
+  record.view = null;
+  if (view) {
+    const {nodes,list} = view;
     renderVerification(nodes,{message:'',level:'',status:'',expires_on:''});
     list.hidden = true;
   }
-  root.replaceChildren();
 }

@@ -186,3 +186,29 @@ test('percent-encoded random-post aliases are reported without approving or rewr
   }
  }
 });
+
+test('withdrawn or conflicting article evidence cannot revive a reverse editorial link',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country);
+  const d=detail(url,{country});
+  const approved=article([url],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const unrelated={...approved,url:root+'/archives/88094',title:'تغطية مستقلة للأسواق'};
+  for(const conflict of [
+   {...approved,status:'draft'},
+   {...approved,status:'trash'},
+   {...approved,reviewed:false},
+   {...approved,title:'onlyfans'}
+  ]){
+   const alias={...conflict,url:approved.url+'/'};
+   for(const posts of [[approved,alias,unrelated],[alias,approved,unrelated],[unrelated,approved,alias]]){
+    const audited=auditEditorialLinks([d],posts);
+    assert.deepEqual(audited.articles.map(row=>row.articleUrl),[unrelated.url]);
+    assert.deepEqual(audited.reverseLinks,[{detailUrl:url,articles:[{url:unrelated.url,title:unrelated.title}]}]);
+    const html=renderReviewedEditorialCoverage(url,[d],posts);
+    assert.ok(!html.includes(approved.url));
+    assert.ok(html.includes(unrelated.url));
+   }
+  }
+  assert.deepEqual(auditEditorialLinks([d],[approved]).reverseLinks,[{detailUrl:url,articles:[{url:approved.url,title:approved.title}]}]);
+ }
+});

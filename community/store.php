@@ -55,8 +55,16 @@ final class ATN_Community_Store {
         if ($userId < 1) { throw new InvalidArgumentException('invalid_owner'); }
     }
 
+    private static function validStoredDay($value): bool {
+        return is_string($value) &&
+            preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $value, $parts) === 1 &&
+            (int) $parts[1] >= 1000 &&
+            checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+    }
+
     private function hydrate(array $row): array {
-        $id = (string) $row['id'];
+        $rawId = $row['id'] ?? null;
+        $id = is_int($rawId) || is_string($rawId) ? (string) $rawId : '';
         if (!preg_match('/^[1-9][0-9]{0,17}$/D', $id)) {
             throw new RuntimeException('membership_number_out_of_range');
         }
@@ -68,6 +76,17 @@ final class ATN_Community_Store {
             !in_array($row['level'] ?? null, ATN_Community_Membership::LEVELS, true) ||
             (!is_int($revision) && (!is_string($revision) || !preg_match('/^[1-9][0-9]{0,15}$/D', $revision))) ||
             filter_var($revision, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false) {
+            throw new RuntimeException('invalid_membership_record');
+        }
+        // A valid owner and revision do not make a corrupt card identity safe.
+        // Validate the complete persisted identity before any owner projection or write.
+        if (!is_string($row['country'] ?? null) ||
+            !ATN_Community_Membership::validCountry($row['country']) ||
+            !is_string($row['verification_token'] ?? null) ||
+            !preg_match('/^[a-f0-9]{64}$/D', $row['verification_token']) ||
+            !self::validStoredDay($row['joined_on'] ?? null) ||
+            !self::validStoredDay($row['expires_on'] ?? null) ||
+            strcmp($row['expires_on'], $row['joined_on']) <= 0) {
             throw new RuntimeException('invalid_membership_record');
         }
         return [

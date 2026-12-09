@@ -101,3 +101,30 @@ test('owner lookup preserves normal database flags, levels and numeric revisions
  const levels=['reader','participant','contributor','distinguished','honorary'];
  out.forEach((row:any,i:number)=>assert.deepEqual(row,[levels[Math.floor(i/12)],i%12>=6,1]));
 });
+
+test('owner card identity rejects malformed IDs, dates, countries and verification tokens before writes',()=>{
+ const [errors,updates]=run(`$s->issueForVerifiedOwner(7,'SA','2026-12-04');$base=$db->rows[7];$out=[];
+ foreach([['id'=>true],['id'=>1.0],['id'=>null],['id'=>'01'],
+ ['country'=>'ZZ'],['country'=>'sa'],['country'=>null],
+ ['verification_token'=>'short'],['verification_token'=>str_repeat('A',64)],['verification_token'=>null],
+ ['joined_on'=>'2026-02-30'],['joined_on'=>'0000-00-00'],['joined_on'=>null],
+ ['expires_on'=>'2027-02-29'],['expires_on'=>'2026-12-04'],['expires_on'=>'2026-12-03'],['expires_on'=>null]] as $bad){
+ $db->rows[7]=array_replace($base,$bad);
+ foreach([fn()=>$s->findForOwner(7),fn()=>$s->renewForOwner(7,'2027-11-15',1)] as $f){
+ try{$f();$out[]='unexpected';}catch(RuntimeException $e){$out[]=$e->getMessage();}}
+ }
+ foreach(['id','country','verification_token','joined_on','expires_on'] as $key){
+ $db->rows[7]=$base;unset($db->rows[7][$key]);
+ try{$s->findForOwner(7);$out[]='unexpected';}catch(RuntimeException $e){$out[]=$e->getMessage();}}
+ echo json_encode([$out,count(array_filter($db->calls,fn($c)=>$c[0]==='update'))]);`);
+ assert.deepEqual(errors,[...Array(8).fill('membership_number_out_of_range'),...Array(26).fill('invalid_membership_record'),'membership_number_out_of_range',...Array(4).fill('invalid_membership_record')]);
+ assert.equal(updates,0);
+});
+test('valid stored identities retain exact token and first join date across priority countries',()=>{
+ const out=run(`$out=[];foreach(['SA','EG','SD','SO','DJ','KM','PS'] as $i=>$country){
+ $u=$i+7;$m=$s->issueForVerifiedOwner($u,$country,'2024-02-29');
+ $db->rows[$u]['id']=$i+1;$before=$s->findForOwner($u);$after=$s->renewForOwner($u,'2025-02-28',$before['revision']);
+ $out[]=[$before['country'],$before['joined_on'],$after['joined_on'],$before['verification_token']===$after['verification_token'],$after['number']];}
+ echo json_encode($out);`);
+ assert.deepEqual(out,['SA','EG','SD','SO','DJ','KM','PS'].map((c,i)=>[c,'2024-02-29','2024-02-29',true,'AT-'+String(i+1).padStart(6,'0')]));
+});

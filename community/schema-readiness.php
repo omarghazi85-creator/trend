@@ -116,6 +116,28 @@ final class ATN_Community_Schema_Readiness {
                 if ($column === 'id' && strtolower((string) ($matches[0]['extra'] ?? '')) !== 'auto_increment') {
                     $issues[] = 'missing_auto_increment:' . $column;
                 }
+                // Every non-ID contract field is an ordinary writable column.
+                // Generated or automatically updated fields can defeat explicit
+                // inserts, optimistic revisions and audit timestamps.
+                if ($column !== 'id' && ($matches[0]['extra'] ?? null) !== '') {
+                    $issues[] = 'unexpected_column_extra:' . $column;
+                }
+            }
+            // Additional UNIQUE constraints can change ON DUPLICATE KEY
+            // behavior (owner allocation or quota initialization) or reject
+            // legitimate audit entries. Ordinary nonunique indexes are fine.
+            $unexpected = [];
+            foreach ($indexes as $row) {
+                if (($row['table_name'] ?? null) !== $name) { continue; }
+                $indexName = $row['index_name'] ?? null;
+                if (is_string($indexName) && !array_key_exists($indexName, $contract['unique']) &&
+                    (string) ($row['non_unique'] ?? '') !== '1') {
+                    $unexpected[$indexName] = true;
+                }
+            }
+            ksort($unexpected, SORT_STRING);
+            foreach (array_keys($unexpected) as $indexName) {
+                $issues[] = 'unexpected_unique_index:' . $indexName;
             }
             foreach ($contract['unique'] as $index => $expected) {
                 $parts = [];

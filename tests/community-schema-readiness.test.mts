@@ -89,3 +89,20 @@ test('schema readiness rejects case-insensitive token and action fields independ
  assert.deepEqual(result.issues.quota,['invalid_column_type_or_collation:action']);
  assert.deepEqual(result.issues.audit,[]);
 });
+
+test('schema readiness rejects generated or automatically updated writable columns',()=>{
+ const result=run("$db->columns[1]['extra']='VIRTUAL GENERATED';foreach($db->columns as &$r){if($r['column_name']==='hits')$r['extra']='STORED GENERATED';if($r['column_name']==='changed_at')$r['extra']='on update CURRENT_TIMESTAMP';}unset($r);echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues.members,['unexpected_column_extra:user_id']);
+ assert.deepEqual(result.issues.quota,['unexpected_column_extra:hits']);
+ assert.deepEqual(result.issues.audit,['unexpected_column_extra:changed_at']);
+});
+test('schema readiness rejects extra unique constraints but allows nonunique lookup indexes',()=>{
+ const result=run("foreach(['members'=>'country','quota'=>'bucket','audit'=>'member_id'] as $table=>$col){$db->indexes[]=['table_name'=>'wp_atn_community_'.$table,'index_name'=>'extra_unique','seq_in_index'=>'1','non_unique'=>'0','column_name'=>$col,'sub_part'=>null];$db->indexes[]=['table_name'=>'wp_atn_community_'.$table,'index_name'=>'lookup','seq_in_index'=>'1','non_unique'=>'1','column_name'=>$col,'sub_part'=>null];}echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ for(const key of ['members','quota','audit']) assert.deepEqual(result.issues[key],['unexpected_unique_index:extra_unique']);
+});
+test('ordinary additional nonunique indexes do not block readiness',()=>{
+ const result=run("$db->indexes[]=['table_name'=>'wp_atn_community_members','index_name'=>'country_lookup','seq_in_index'=>'1','non_unique'=>'1','column_name'=>'country','sub_part'=>null];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
+});

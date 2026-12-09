@@ -50,6 +50,75 @@ atn_ci_check($page==='https://arabiatrend.com/trend-archive/sd-search-2026-12-06
     rtrim($url,'/')==='https://arabiatrend.com/archives/'.$article,'real_permalink_contract');
 $key=substr(hash('sha256','الأسواق'),0,16);
 $detail=$page.'?atn_item='.$key;
+
+// Exercise the previously reproduced random-post conflict through the actual
+// WP_Query and template_redirect dispatcher, not a stubbed archive resolver.
+// Intercept the actual WP redirect before headers/exit; the late callback is
+// a fixture for a theme's random-post action, not the live theme itself.
+final class ATN_CI_Redirect extends RuntimeException {
+    public string $destination;
+    public int $status;
+    public function __construct(string $destination,int $status) {
+        parent::__construct('fixture_redirect');
+        $this->destination=$destination;
+        $this->status=$status;
+    }
+}
+$originalQuery=$GLOBALS['wp_query'];
+$originalMainQuery=$GLOBALS['wp_the_query'];
+$originalGet=$_GET;
+$originalMethod=$_SERVER['REQUEST_METHOD']??null;
+$intercept=static function($location,$status) {
+    throw new ATN_CI_Redirect($location,(int)$status);
+};
+$lateRandomCalls=0;
+$lateRandom=static function()use(&$lateRandomCalls) {
+    if (($_GET['random-post']??null)==='1') { ++$lateRandomCalls; }
+};
+add_filter('wp_redirect',$intercept,PHP_INT_MAX,2);
+add_action('template_redirect',$lateRandom,10);
+try {
+    $archiveQuery=new WP_Query(['page_id'=>$archive]);
+    $GLOBALS['wp_query']=$GLOBALS['wp_the_query']=$archiveQuery;
+    atn_ci_check(is_singular('page') && get_queried_object_id()===$archive,'random_post_real_archive_query');
+    $_GET=['atn_item'=>$key,'random-post'=>'1'];
+    $_SERVER['REQUEST_METHOD']='GET';
+    atn_ci_check(atn_lightview_focused_random_post_destination()===$detail,'random_post_real_resolver');
+    atn_ci_check(has_action('template_redirect','atn_lightview_protect_focused_random_post')===-100,'random_post_early_hook');
+    foreach (['GET','HEAD'] as $method) {
+        $_SERVER['REQUEST_METHOD']=$method;
+        try {
+            do_action('template_redirect');
+            throw new RuntimeException('random_post_redirect_missing');
+        } catch(ATN_CI_Redirect $redirect) {
+            atn_ci_check($redirect->destination===$detail && $redirect->status===302,'random_post_real_redirect');
+        }
+        atn_ci_check($lateRandomCalls===0,'random_post_late_handler_not_reached');
+    }
+    $_SERVER['REQUEST_METHOD']='GET';
+    foreach ([['atn_item'=>$key],['random-post'=>'1'],
+        ['atn_item'=>str_repeat('0',16),'random-post'=>'1'],
+        ['atn_item'=>$key,'random-post'=>'1','preview'=>'true']] as $params) {
+        $_GET=$params;
+        atn_ci_check(atn_lightview_focused_random_post_destination()==='','random_post_nonconflict_untouched');
+    }
+    $_GET=['atn_item'=>$key,'random-post'=>'1'];
+    $_SERVER['REQUEST_METHOD']='POST';
+    atn_ci_check(atn_lightview_focused_random_post_destination()==='','random_post_nonread_untouched');
+    $_SERVER['REQUEST_METHOD']='GET';
+    $articleQuery=new WP_Query(['p'=>$article]);
+    $GLOBALS['wp_query']=$GLOBALS['wp_the_query']=$articleQuery;
+    atn_ci_check(is_singular('post') && get_queried_object_id()===$article,'random_post_real_article_query');
+    atn_ci_check(atn_lightview_focused_random_post_destination()==='','random_post_ordinary_article_untouched');
+} finally {
+    remove_filter('wp_redirect',$intercept,PHP_INT_MAX);
+    remove_action('template_redirect',$lateRandom,10);
+    $GLOBALS['wp_query']=$originalQuery;
+    $GLOBALS['wp_the_query']=$originalMainQuery;
+    $_GET=$originalGet;
+    if ($originalMethod===null) { unset($_SERVER['REQUEST_METHOD']); }
+    else { $_SERVER['REQUEST_METHOD']=$originalMethod; }
+}
 $next=wp_json_encode(['version'=>1,'scope'=>'offline_reviewed_coverage_only','blocks'=>[[
     'detailUrl'=>$detail,'detailTitle'=>'الأسواق','country'=>'sd',
     'articles'=>[['url'=>$url,'title'=>'تقرير الأسواق']]

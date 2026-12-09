@@ -99,9 +99,14 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
   }
   const matched=new Set<string>();const randomPostDetailUrls=new Set<string>();let unverified=false;
   for(const href of post.hrefs){
-   const key=detailKey(href);
+   // Visitor HTML can legitimately contain root-relative internal hrefs.
+   // Expand only a single leading slash against the fixed article origin;
+   // do not normalize dot segments, encoded paths or network-path references.
+   // Checked detail URLs and editorial reviews still require absolute evidence.
+   const observed=typeof href==='string'&&href.startsWith('/')&&!href.startsWith('//')?ORIGIN+href:href;
+   const key=detailKey(observed);
    if(!key){
-    if(randomPostDetailVariant(href)){unverified=true;randomPostDetailUrls.add(href);}
+    if(randomPostDetailVariant(observed)){unverified=true;randomPostDetailUrls.add(href);}
     continue;
    }
    const detail=checked.get(key);

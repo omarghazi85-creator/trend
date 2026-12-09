@@ -212,3 +212,34 @@ test('withdrawn or conflicting article evidence cannot revive a reverse editoria
   assert.deepEqual(auditEditorialLinks([d],[approved]).reverseLinks,[{detailUrl:url,articles:[{url:approved.url,title:approved.title}]}]);
  }
 });
+
+
+test('root-relative observed hrefs resolve only to explicitly reviewed internal details in six countries',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country),relative=url.slice(root.length);
+  const topic=root+'/trend-archive/topic-'+'c'.repeat(24);
+  for(const absolute of [url,native,topic]){
+   const path=absolute.slice(root.length);
+   const d=detail(absolute,{country});
+   const reviewedLinks=[{detailUrl:absolute,country,topicMatch:true}];
+   const post=article([path],{countries:[country],reviewedLinks});
+   const accepted=auditEditorialLinks([d],[post]);
+   assert.deepEqual(accepted.articles[0].detailUrls,[absolute]);
+   assert.deepEqual(accepted.reverseLinks,[{detailUrl:absolute,articles:[{url:post.url,title:post.title}]}]);
+   assert.deepEqual(auditEditorialLinks([d],[{...post,hrefs:[path,absolute]}]).reverseLinks,accepted.reverseLinks);
+   assert.ok(renderReviewedEditorialCoverage(absolute,[d],[post]).includes(post.url));
+   assert.deepEqual(auditEditorialLinks([d],[{...post,reviewedLinks:[]}]).reverseLinks,[]);
+   assert.deepEqual(auditEditorialLinks([d],[{...post,reviewedLinks:[{detailUrl:path,country,topicMatch:true}]}]).reverseLinks,[]);
+   assert.deepEqual(auditEditorialLinks([detail(path,{country})],[post]).reverseLinks,[]);
+   for(const unsafe of ['//arabiatrend.com'+path,'//evil.example'+path,'/x/..'+path,path.slice(1),'/'+path,path+'#fragment',path.replace('/','/%2f')]){
+    assert.deepEqual(auditEditorialLinks([d],[{...post,hrefs:[unsafe]}]).reverseLinks,[],unsafe);
+   }
+  }
+  const contaminated=relative+'&random-post=1';
+  const post=article([contaminated],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const result=auditEditorialLinks([detail(url,{country})],[post]);
+  assert.equal(result.articles[0].state,'unverified_detail');
+  assert.deepEqual(result.articles[0].randomPostDetailUrls,[contaminated]);
+  assert.deepEqual(result.reverseLinks,[]);
+ }
+});

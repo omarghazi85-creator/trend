@@ -9,7 +9,7 @@ const nonce=value=>typeof value==='string'&&value.length>0&&value.length<=256&&!
 import {validCountry as country} from './countries.mjs';
 import {validMembershipNumber} from './membership-number.mjs';
 const validDate=value=>{
- if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ if(typeof value!=='string'||!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value))return false;
  const date=new Date(value+'T00:00:00Z');
  return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value;
 };

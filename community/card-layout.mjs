@@ -11,7 +11,7 @@ const statuses=Object.freeze({active:'سارية',expiring:'قاربت على ا
 const origin='https://arabiatrend.com';
 const width=1200, height=756;
 const validDate=s=>{
-  if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  if(typeof s!=='string'||!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(s)) return false;
   const d=new Date(s+'T00:00:00Z');
   return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===s;
 };

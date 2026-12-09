@@ -8,7 +8,7 @@ const statuses=new Set(['active','expiring','expired','suspended']);
 const id=n=>BigInt(n.slice(3));
 const integer=(n,min=1)=>Number.isSafeInteger(n)&&n>=min;
 const nonce=n=>typeof n==='string'&&n.length>0&&n.length<=256&&!/[\x00-\x20\x7f]/.test(n);
-const date=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+const date=d=>typeof d==='string'&&/^[1-9]\d{3}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 const bad=()=>{throw new Error('invalid_admin_response');};
 function member(m){
  if(!m||!number(m.number)||!validCountry(m.country)||!levels.has(m.level)||!statuses.has(m.status)||

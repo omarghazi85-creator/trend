@@ -41,7 +41,7 @@ export async function verifyCard(token, endpoint, origin, send = globalThis.fetc
     if (!data || typeof data !== 'object' || Array.isArray(data) ||
         typeof data.level !== 'string' || typeof data.status !== 'string' ||
         !Object.hasOwn(levels,data.level) || !Object.hasOwn(statuses,data.status) ||
-        typeof data.expires_on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data.expires_on)) {
+        typeof data.expires_on !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(data.expires_on)) {
       return message('خدمة التحقق غير متاحة');
     }
     const date = new Date(data.expires_on+'T00:00:00Z');

@@ -79,3 +79,14 @@ test('public verification rejects non-string level or status instead of coercing
   const result=await verifyCard(token,endpoint,origin,async()=>ok(valid));
   assert.equal(result.level,'قارئ');assert.equal(result.status,'سارية');
 });
+
+test('public verification only displays expiry dates representable by the membership database',async()=>{
+ for(const expires_on of ['0000-01-01','0001-01-01','0999-12-31','1000-02-29']){
+  const result=await verifyCard(token,endpoint,origin,async()=>ok({level:'reader',status:'active',expires_on}));
+  assert.equal(result.expires_on,'');assert.equal(result.level,'');assert.equal(result.status,'');
+ }
+ for(const expires_on of ['1000-01-01','2000-02-29','9999-12-31']){
+  const result=await verifyCard(token,endpoint,origin,async()=>ok({level:'reader',status:'active',expires_on}));
+  assert.equal(result.expires_on,expires_on);assert.equal(result.level,'قارئ');
+ }
+});

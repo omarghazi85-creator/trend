@@ -98,3 +98,22 @@ for(const status of [401,403]) test(`WordPress ${status} closes admin session an
   assert.equal(f.calls.length,2);
  }
 });
+
+test('admin member list, lookup and audit reject dates outside the database calendar range',async()=>{
+ for(const patch of [{joined_on:'0000-01-01'},{joined_on:'0999-12-31'},{joined_on:'0001-01-01',expires_on:'0999-12-31'}]){
+  const invalid={...m,...patch};
+  const f=fixture([{data:{items:[invalid],next:null,decision_nonce:'d'}},{data:{member:invalid}}]);
+  await assert.rejects(f.client.list(),/invalid_admin_response/);
+  await assert.rejects(f.client.find(m.number),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);
+  assert.equal(f.calls.length,2);
+ }
+ for(const changed_at_utc of ['0000-01-01 00:00:00','0999-12-31 23:59:59']){
+  const f=fixture([{data:{items:[{...row,changed_at_utc}],next:null}}]);
+  await assert.rejects(f.client.history(m.number),/invalid_admin_response/);
+ }
+ for(const dates of [{joined_on:'1000-01-01',expires_on:'1001-01-01'},{joined_on:'9998-12-31',expires_on:'9999-12-31'}]){
+  const f=fixture([{data:{items:[{...m,...dates}],next:null,decision_nonce:'d'}}]);
+  assert.equal((await f.client.list()).items[0].joined_on,dates.joined_on);
+ }
+});

@@ -218,3 +218,17 @@ test('renewal is bound to the member identity and revision shown at explicit loo
  const f=fixture([ok({member,nonces})]);await f.client.view();
  await assert.rejects(f.client.renew(undefined),/refresh_required/);assert.equal(f.calls.length,1);
 });
+
+test('owner rejects database-incompatible dates before retaining membership or action authorization',async()=>{
+ for(const patch of [{joined_on:'0000-01-01'},{joined_on:'0999-12-31'},{joined_on:'0001-01-01',expires_on:'0999-12-31'},{expires_on:'0000-12-31'}]){
+  const f=fixture([ok({member:{...member,...patch},nonces})]);
+  await assert.rejects(f.client.view(),/invalid_member_response/);
+  await assert.rejects(f.client.renew(member),/renewal_not_available/);
+  await assert.rejects(f.client.requestProof('SD'),/refresh_required/);
+  assert.equal(f.calls.length,1);
+ }
+ for(const dates of [{joined_on:'1000-01-01',expires_on:'1001-01-01'},{joined_on:'9998-12-31',expires_on:'9999-12-31'}]){
+  const valid={...member,...dates};const f=fixture([ok({member:valid,nonces})]);
+  assert.deepEqual(await f.client.view(),valid);
+ }
+});

@@ -110,3 +110,15 @@ test('card refuses coerced levels and statuses before drawing or exporting',asyn
     }
   }
 });
+
+test('card never draws or exports dates below the database calendar range',async()=>{
+ for(const patch of [{joined_on:'0000-01-01'},{joined_on:'0999-12-31'},{joined_on:'0001-01-01',expires_on:'0999-12-31'}]){
+  const {calls,canvas}=fake();let exports=0;canvas.toBlob=()=>{exports++};
+  assert.throws(()=>renderMembershipCard(canvas,{...member,...patch},brand),/invalid_card_data/);
+  await assert.rejects(buildMembershipCard(canvas,{...member,...patch},brand,'png'),/invalid_card_data/);
+  assert.deepEqual([canvas.width,canvas.height,calls.length,exports],[0,0,0,0]);
+ }
+ for(const dates of [{joined_on:'1000-01-01',expires_on:'1001-01-01'},{joined_on:'9998-12-31',expires_on:'9999-12-31'}]){
+  const {canvas}=fake();assert.equal(renderMembershipCard(canvas,{...member,...dates},brand),canvas);
+ }
+});

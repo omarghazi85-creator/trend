@@ -598,7 +598,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Recognize the standard Atom, RSS and Media RSS namespace prefixes as well.
   // Flattened XML/JSON adapters also use dot-separated namespace paths.
   const compactDestinationKey=destinationKey.replace(/^@_?/u,'').replace(/[_.-]/gu,'');
-  const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media):?/iu,'');
+  // HTML-to-JSON adapters may preserve the namespace on the same attributes.
+  // Apply the existing exact attribute rules after stripping that prefix too;
+  // e.g. html:srcset, html:ping, html:poster and html:srcdoc are not prose.
+  const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media|html):?/iu,'');
   // A structured GUID carries RSS permalink semantics, not generic prose.
   if(/^(?:rss:?)?guid$/iu.test(compactDestinationKey)){
    if(entry===undefined||entry===null)return true;

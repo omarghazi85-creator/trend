@@ -1220,3 +1220,41 @@ test('explicit flattened HTML event attributes cannot enter the raw admission pa
   }
  }
 });
+
+
+test('HTML namespaced destination attributes use the same admission rules in six countries',async()=>{
+ const day='2026-12-04',safe='https://news.example.com/photo.jpg';
+ const attributes=[
+  {keys:['html:srcset','html_srcset','htmlSrcset','@_html:srcset','html%3asrcset'],
+   accepted:[safe+' 1x, '+safe+' 2x',null],blocked:['/relative.jpg 1x',safe+' 1x, /relative.jpg 2x',safe+' 1x, https://onlyfans.com/photo 2x']},
+  {keys:['html:ping','htmlAttributionSrc','@_html:attributionsrc'],
+   accepted:[safe+' '+safe,null],blocked:['/relative',safe+' /relative',safe+' https://onlyfans.com/track']},
+  {keys:['html:poster','htmlPoster','html:data-original','@_html:longdesc'],
+   accepted:[safe,null],blocked:['/relative.jpg','news.example.com/photo.jpg','https://onlyfans.com/photo']},
+  {keys:['html:srcdoc','htmlSrcdoc','@_html:srcdoc'],
+   accepted:['',null],blocked:['<p>Market report</p>','Market report',true]}
+ ];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1);
+  const digest=await snapshotDigest(expected);
+  for(const {keys,accepted,blocked} of attributes){
+   for(const key of keys){
+    for(const value of accepted){
+     const row={...base,extra:{[key]:value}};
+     assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key+' '+JSON.stringify(value));
+    }
+    for(const value of blocked){
+     const row={...base,score:999,extra:{[key]:value}};
+     assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+     const actual=makeTrendSnapshot(country,day,[base,row]);
+     assert.deepEqual(actual,expected);
+     assert.equal(await snapshotDigest(actual),digest);
+    }
+   }
+  }
+  const prose={...base,extra:{'html:caption':'Market report',htmlVersion:'HTML 5',background:'Market context'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

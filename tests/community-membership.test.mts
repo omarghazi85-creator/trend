@@ -60,3 +60,24 @@ test('assigned country codes include all six priority markets and Palestine; pla
  const x=run("$valid=[];foreach(['SA','EG','SD','SO','DJ','KM','PS','GB'] as $c){$valid[]=ATN_Community_Membership::issue('AT-000001',$c,'2026-12-04')['country'];}$invalid=[];foreach(['ZZ','AA','UK','XX','sa',''] as $c){try{ATN_Community_Membership::issue('AT-000001',$c,'2026-12-04');$invalid[]='unexpected';}catch(InvalidArgumentException $e){$invalid[]=$e->getMessage();}}echo json_encode([$valid,$invalid]);");
  assert.deepEqual(x,[['SA','EG','SD','SO','DJ','KM','PS','GB'],Array(6).fill('invalid_membership_identity')]);
 });
+
+test('membership date bounds agree with storage and never produce a five-digit expiry',()=>{
+ const out=run(initial+`
+ $errors=[];foreach(['0000-01-01','0999-12-31','10000-01-01','2026-12-04 '.chr(0),'2027-02-29'] as $date){
+ try{ATN_Community_Membership::anniversary($date);$errors[]='unexpected';}catch(InvalidArgumentException $e){$errors[]=$e->getMessage();}}
+ foreach([fn()=>ATN_Community_Membership::issue('AT-000001','SA','9999-01-01'),fn()=>ATN_Community_Membership::renew($m,'9999-12-31',1)] as $f){
+ try{$f();$errors[]='unexpected';}catch(DomainException $e){$errors[]=$e->getMessage();}}
+ echo json_encode([$errors,ATN_Community_Membership::anniversary('1000-01-01'),ATN_Community_Membership::anniversary('9998-12-31')]);`);
+ assert.deepEqual(out,[[...Array(5).fill('invalid_date'),...Array(2).fill('membership_date_out_of_range')],'1001-01-01','9999-12-31']);
+});
+test('renewal and level changes cannot exceed the browser-safe revision limit',()=>{
+ const out=run(initial+`
+ $max=9007199254740991;$m['revision']=$max-1;
+ $a=ATN_Community_Membership::renew($m,'2027-11-04',$max-1);
+ $b=ATN_Community_Membership::administrativeLevel($m,'contributor',$max-1);
+ $m['revision']=$max;$errors=[];
+ foreach([fn()=>ATN_Community_Membership::renew($m,'2027-11-04',$max),fn()=>ATN_Community_Membership::administrativeLevel($m,'contributor',$max)] as $f){
+ try{$f();$errors[]='unexpected';}catch(DomainException $e){$errors[]=$e->getMessage();}}
+ echo json_encode([$a['revision'],$b['revision'],$errors,ATN_Community_Membership::administrativeLevel($m,'reader',$max)['revision']]);`);
+ assert.deepEqual(out,[Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,Array(2).fill('membership_revision_out_of_range'),Number.MAX_SAFE_INTEGER]);
+});

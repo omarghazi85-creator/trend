@@ -8,7 +8,7 @@ const mounted = new WeakMap();
 // The future local QR encoder receives this exact URL, not a remote QR service.
 // The token is in the fragment, so it is not sent with the initial page request.
 export function cardVerificationUrl(token) {
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
+  if (typeof token !== 'string' || token.length !== 64 || !/^[a-f0-9]{64}$/.test(token)) {
     throw new TypeError('invalid_verification_token');
   }
   return origin + path + '#token=' + token;
@@ -49,7 +49,7 @@ function makeView(root) {
 export function mountCardVerification(root, {location, history, endpoint, send}) {
   if (mounted.has(root)) return mounted.get(root).run;
   const page = root.ownerDocument.defaultView;
-  const record = {run:null,view:null,page,onPageHide:null};
+  const record = {run:null,view:null,page,onPageHide:null,onHashChange:null};
   // A restored back/forward-cache page must not show a stale verification
   // result or resend a QR token. A new scan is an explicit user action.
   record.onPageHide = () => {
@@ -62,8 +62,17 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     notice.textContent = 'امسح رمز البطاقة مجددًا للتحقق من حالتها الحالية.';
     root.replaceChildren(notice);
   };
+  // A new QR scan can navigate within the same document (fragment only).
+  // Invalidate the previous view and pending result before consuming the new
+  // fragment. replaceState does not emit hashchange; no polling or retries.
+  record.onHashChange = () => {
+    if (mounted.get(root) !== record) return;
+    unmountCardVerification(root);
+    void mountCardVerification(root, {location, history, endpoint, send});
+  };
   mounted.set(root,record);
   page?.addEventListener('pagehide',record.onPageHide);
+  page?.addEventListener('hashchange',record.onHashChange);
   const run = (async () => {
     // Clear the fragment before creating content or initiating a request.
     const token = consumeCardFragment(location, history);
@@ -96,6 +105,7 @@ export function unmountCardVerification(root) {
   if (!record) return;
   mounted.delete(root);
   record.page?.removeEventListener('pagehide',record.onPageHide);
+  record.page?.removeEventListener('hashchange',record.onHashChange);
   if (record.view) {
     const {nodes,list} = record.view;
     renderVerification(nodes,{message:'',level:'',status:'',expires_on:''});

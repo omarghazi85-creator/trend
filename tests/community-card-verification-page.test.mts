@@ -13,7 +13,9 @@ function fixture(hash='#token='+token, extra={}) {
     addEventListener(name,listener){listeners.set(name,listener)},
     removeEventListener(name,listener){if(listeners.get(name)===listener)listeners.delete(name)},
     leave(){listeners.get('pagehide')?.()},
-    hasListener(){return listeners.has('pagehide')}
+    hasListener(){return listeners.has('pagehide')},
+    changeHash(){listeners.get('hashchange')?.()},
+    hasHashListener(){return listeners.has('hashchange')}
   };
   const doc={defaultView:page,createElement(tag){
     return {tag,textContent:'',children:[],attrs:{},hidden:false,
@@ -30,7 +32,7 @@ test('card QR destination uses only the approved HTTPS origin and fragment',()=>
   const url=new URL(cardVerificationUrl(token));
   assert.equal(url.origin,origin);assert.equal(url.pathname,path);
   assert.equal(url.search,'');assert.equal(url.hash,'#token='+token);
-  for(const bad of ['','A'.repeat(64),token+'?x=1',null]) assert.throws(()=>cardVerificationUrl(bad),TypeError);
+  for(const bad of ['','A'.repeat(64),token+'?x=1',token+'\n',null]) assert.throws(()=>cardVerificationUrl(bad),TypeError);
 });
 test('page clears fragment first and renders accessible Arabic status without the token',async()=>{
   const f=fixture();
@@ -123,4 +125,24 @@ test('pagehide during verification prevents a late response restoring the abando
  assert.equal(old.children[2].hidden,true);
  assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
  assert.equal(f.page.hasListener(),false);
+});
+
+
+test('a second scan in the same document replaces the first verification and rejects its late response',async()=>{
+ const f=fixture(); let finish; const sent=[];
+ const opts={...f,send:(_url,options)=>{
+  const value=JSON.parse(options.body).token; sent.push(value);
+  return value===token?new Promise(resolve=>{finish=resolve}):Promise.resolve(response({...member,status:'suspended'}));
+ }};
+ const first=mountCardVerification(f.root,opts);
+ const old=f.root.children[0];
+ f.location.hash='#token='+'c'.repeat(64);f.page.changeHash();
+ await mountCardVerification(f.root,opts);
+ assert.deepEqual(sent,[token,'c'.repeat(64)]);
+ assert.equal(old.children[2].hidden,true);
+ finish(response(member));await first;
+ assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'معلقة');
+ f.location.hash='#invalid';f.page.changeHash();await mountCardVerification(f.root,opts);
+ assert.equal(f.root.children[0].children[2].hidden,true);assert.equal(sent.length,2);
+ f.page.leave();assert.equal(f.page.hasHashListener(),false);
 });

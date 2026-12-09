@@ -1155,3 +1155,39 @@ test('explicit HTML action cite and background attributes retain the markup dest
   assert.deepEqual(filterTrendObservations([prose]),[prose]);
  }
 });
+
+
+test('structured inline CSS uses the same unsafe destination policy as markup in six markets',async()=>{
+ const day='2026-12-04';
+ const keys=['@style','@_style','html:style','htmlStyle','@_st%79le'];
+ const fields=[...keys.map(key=>(value:unknown)=>({[key]:value})),
+  ...['$','_attributes'].map(group=>(value:unknown)=>({[group]:{style:value}}))];
+ const safe=['color: red','background-image: url("https://news.example.com/photo.jpg")',
+  'background-image: image-set("https://news.example.com/photo.jpg" 1x)','',null];
+ const bad=['background-image:url(javascript:alert(1))',
+  'background-image:url("data:image/svg+xml,example")',
+  'background-image:image-set("https://news.example.com/photo.jpg" 1x, "file:///secret" 2x)',
+  'background-image:url(jav/**/ascript:alert(1))',
+  'background-image:url(\\6a avascript:alert(1))',
+  'background-image:url(https://onlyfans.com/photo.jpg)',true,{color:'red'}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  const digest=await snapshotDigest(expected);
+  for(const field of fields){
+   for(const value of safe){
+    const row={...base,extra:field(value)};
+    assert.deepEqual(filterTrendObservations([row]),[row],JSON.stringify(row.extra));
+   }
+   for(const value of bad){
+    const row={...base,score:999,extra:field(value)};
+    assert.deepEqual(filterTrendObservations([row]),[],JSON.stringify(row.extra));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  const prose={...base,extra:{style:'Market analysis'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

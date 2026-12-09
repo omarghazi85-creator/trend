@@ -198,6 +198,27 @@ function hasExcludedIdnLabel(value:string):boolean {
  }
  return false;
 }
+const normalizeDestination=(value:string):string=>value.normalize('NFKC')
+   .replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'')
+   .toLowerCase();
+ const unsafe=(value:string):boolean=>/^(?:javascript|vbscript|data|file|blob):/u.test(normalizeDestination(value));
+function hasUnsafeCssDestination(value:string):boolean {
+   // Lazy background values can be either bare URLs or CSS url() expressions.
+   if(unsafe(value))return true;
+   // CSS url() can carry an executable scheme hidden behind safe headlines.
+   const css=normalizeDestination(value.replace(/\/\*[\s\S]*?\*\//gu,''));
+   if(/url\((?:"|')?(?:javascript|vbscript|data|file|blob):/u.test(css))return true;
+   // CSS image-set() also accepts quoted URLs without url(). Track function
+   // nesting so unrelated content strings and nested type() labels stay inert.
+   const imageSets:boolean[]=[];
+   for(const token of css.matchAll(/"[^"]*"|'[^']*'|(?:[a-z_-][a-z0-9_-]*)?\(|\)/gu)){
+    const part=token[0];
+    if(part.endsWith('('))imageSets.push(/^(?:-webkit-)?image-set\($/u.test(part));
+    else if(part===')')imageSets.pop();
+    else if(imageSets.at(-1)&&unsafe(part.slice(1,-1)))return true;
+   }
+ return false;
+}
 function hasUnsafeEmbeddedScheme(raw:string):boolean {
  const decoded=decodeEditorialText(raw);
  if(decoded===null)return true;
@@ -230,10 +251,6 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // A source can be embedded in responsive-image candidates, lazy-loading
  // attributes, a poster, or inline CSS without appearing in href/src.
  const attributes=/(?:^|[\s</])(href|src|srcset|data-srcset|imagesrcset|data-lazy-srcset|data-original-srcset|poster|data-poster|data-src|data-lazy-src|data-original|data-original-src|data-href|data-lazy-href|data-url|data-link|data-bg|data-background|data-background-image|data-lazy-background|ping|attributionsrc|xlink:href|action|formaction|background|cite|longdesc|style)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
- const normalizeDestination=(value:string):string=>value.normalize('NFKC')
-   .replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'')
-   .toLowerCase();
- const unsafe=(value:string):boolean=>/^(?:javascript|vbscript|data|file|blob):/u.test(normalizeDestination(value));
  for(const match of inspected.matchAll(attributes)){
   const name=match[1].toLowerCase();
   const value=match[2]??match[3]??match[4]??'';
@@ -245,20 +262,7 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
    // HTML URL lists can contain a second destination after a safe first one.
    if(value.split(/[\t\n\f\r ]+/u).some(unsafe))return true;
   }else if(name==='style'||name==='data-bg'||name==='data-background'||name==='data-background-image'||name==='data-lazy-background'){
-   // Lazy background values can be either bare URLs or CSS url() expressions.
-   if(unsafe(value))return true;
-   // CSS url() can carry an executable scheme hidden behind safe headlines.
-   const css=normalizeDestination(value.replace(/\/\*[\s\S]*?\*\//gu,''));
-   if(/url\((?:"|')?(?:javascript|vbscript|data|file|blob):/u.test(css))return true;
-   // CSS image-set() also accepts quoted URLs without url(). Track function
-   // nesting so unrelated content strings and nested type() labels stay inert.
-   const imageSets:boolean[]=[];
-   for(const token of css.matchAll(/"[^"]*"|'[^']*'|(?:[a-z_-][a-z0-9_-]*)?\(|\)/gu)){
-    const part=token[0];
-    if(part.endsWith('('))imageSets.push(/^(?:-webkit-)?image-set\($/u.test(part));
-    else if(part===')')imageSets.pop();
-    else if(imageSets.at(-1)&&unsafe(part.slice(1,-1)))return true;
-   }
+   if(hasUnsafeCssDestination(value))return true;
   }else if(unsafe(value))return true;
  }
  return false;
@@ -618,6 +622,17 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   }
   if(/^formaction$/iu.test(pluralDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
+  // XML-to-JSON can preserve inline CSS without its original style= wrapper.
+  // Use the same executable-destination scanner as HTML markup. Do not
+  // reinterpret an ordinary editorial field named style as CSS.
+  const explicitStyle=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)style$/iu.test(destinationKey);
+  if(explicitStyle||(xmlAttributeGroup&&/^style$/iu.test(destinationKey))){
+   if(entry===undefined||entry===null||entry==='')return true;
+   if(typeof entry!=='string'||entry.length>4096)return false;
+   const decodedStyle=decodeEditorialText(entry);
+   return decodedStyle!==null&&!hasUnsafeCssDestination(decodeCssEscapes(decodedStyle))&&
+     isEditorialTrendAllowed(entry);
   }
   // These HTML attributes are destinations in markup, but their bare names
   // can also be ordinary editorial metadata. Require a screened absolute URL

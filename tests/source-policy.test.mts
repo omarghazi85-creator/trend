@@ -1040,3 +1040,36 @@ test('known betting operator is excluded before six-country snapshot admission w
  for(const url of urls)assert.equal(isEditorialSourceUrlAllowed(url),false,url);
  assert.equal(isEditorialSourceUrlAllowed('https://news.example.com/sports/365-days'),true);
 });
+
+
+test('RDF resource and about destinations cannot bypass six-country observation admission',async()=>{
+ const day='2026-12-04',safe='https://news.example.com/market';
+ const keys=['rdf:about','rdf:resource','rdf_about','rdf-resource','rdfAbout','rdfResource','@_rdf:resource','rdf%3aabout'];
+ const invalid=['/relative','../market','news.example.com/market','//news.example.com/market','#item',
+  'http://news.example.com/market','https://127.0.0.1/market','https://onlyfans.com/market','',true,[safe],{url:safe}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  for(const key of keys){
+   for(const value of [safe,null]){
+    const row={...base,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+key);
+    assert.deepEqual(makeTrendSnapshot(country,day,[row]),expected);
+   }
+   for(const value of invalid){
+    const row={...base,score:999,extra:{[key]:value}};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+key+' '+JSON.stringify(value));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  const xml={...base,extra:{$:{'rdf:resource':safe},_attributes:{'rdf:about':safe}}};
+  assert.deepEqual(filterTrendObservations([xml]),[xml]);
+  assert.deepEqual(filterTrendObservations([{...base,extra:{$:{'rdf:resource':'/relative'}}}]),[]);
+  const prose={...base,extra:{about:'Market report',resource:'Research notes','rdf:ID':'market-1'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

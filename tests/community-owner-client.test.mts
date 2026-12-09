@@ -232,3 +232,41 @@ test('owner rejects database-incompatible dates before retaining membership or a
   assert.deepEqual(await f.client.view(),valid);
  }
 });
+
+test('disposing an owner lookup aborts only the abandoned GET and never retries it',async()=>{
+ for(const phase of ['headers','body']){
+  let signal:AbortSignal|undefined,calls=0;
+  const client=createOwnerClient({origin,restNonce,send:async(_url,options)=>{
+   calls++;signal=options.signal;
+   assert.ok(signal instanceof AbortSignal);
+   const pending=()=>new Promise((_resolve,reject)=>signal!.addEventListener('abort',()=>reject(new Error('aborted')),{once:true}));
+   if(phase==='headers')return pending();
+   return {ok:true,status:200,json:pending};
+  }});
+  const lookup=client.view();
+  await Promise.resolve();
+  assert.equal(signal?.aborted,false);
+  client.dispose();client.dispose();
+  assert.equal(signal?.aborted,true);
+  await assert.rejects(lookup,/owner_session_closed/);
+  await assert.rejects(client.view(),/owner_session_closed/);
+  assert.equal(calls,1);
+ }
+});
+test('disposing after a completed lookup does not abort it or an in-flight renewal',async()=>{
+ let readSignal:AbortSignal|undefined,finish:any,calls=0;
+ const client=createOwnerClient({origin,restNonce,send:async(_url,options)=>{
+  calls++;
+  if(calls===1){readSignal=options.signal;return ok({member,nonces});}
+  assert.equal(options.method,'POST');assert.equal(options.signal,undefined);
+  return new Promise(resolve=>{finish=resolve;});
+ }});
+ await client.view();
+ const pending=client.renew(member);
+ client.dispose();
+ assert.equal(readSignal?.aborted,false);
+ finish(ok({...member,revision:2,status:'active',can_renew:false,expires_on:'2027-12-10'}));
+ await assert.rejects(pending,/owner_session_closed/);
+ await assert.rejects(client.view(),/owner_session_closed/);
+ assert.equal(calls,2);
+});

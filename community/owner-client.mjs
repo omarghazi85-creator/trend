@@ -38,9 +38,14 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
  if(origin!==ORIGIN||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function'){
    throw new TypeError('invalid_owner_client');
  }
- let member=null,nonces=null,busy=false,disposed=false;
+ let member=null,nonces=null,busy=false,disposed=false,readController=null;
  const requireOpen=()=>{if(disposed)throw new Error('owner_session_closed');};
- function dispose(){disposed=true;member=null;nonces=null;restNonce='';}
+ function dispose(){
+   disposed=true;member=null;nonces=null;restNonce='';
+   // Abort abandoned read-only lookups. Never cancel or retry a mutation:
+   // a renewal or email request may already have been committed by the server.
+   const controller=readController;readController=null;controller?.abort();
+ }
  const endpoint=path=>ORIGIN+(plainPermalinks?'/?rest_route='+NS+path:'/wp-json'+NS+path);
  async function exclusive(fn){
    requireOpen();
@@ -48,9 +53,10 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
    busy=true;
    try{return await fn();}finally{busy=false;}
  }
- async function request(path,body){
+ async function request(path,body,signal){
    const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
       redirect:'error',referrerPolicy:'no-referrer',headers:{Accept:'application/json','X-WP-Nonce':restNonce}};
+   if(signal!==undefined)options.signal=signal;
    if(body!==undefined){
      options.headers['Content-Type']='application/json';
      options.body=JSON.stringify(body);
@@ -73,18 +79,21 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
      const code={400:'invalid_payload',404:'membership_not_found',409:'refresh_required',429:'rate_limited'}[response.status];
      throw new Error(code??'community_unavailable');
    }
-   try{return await response.json();}catch{throw new Error('invalid_member_response');}
+   try{return await response.json();}catch{requireOpen();throw new Error('invalid_member_response');}
  }
  async function view(){
    return exclusive(async()=>{
      member=null;nonces=null;
-     const data=await request('membership');
-     requireOpen();
-     if(!data||!data.nonces||!Object.keys(actions).every(key=>nonce(data.nonces[key])))throw new Error('invalid_member_response');
-     const next=data.member===null?null:projectMember(data.member);
-     nonces=Object.fromEntries(Object.keys(actions).map(key=>[key,data.nonces[key]]));
-     member=next;
-     return member;
+     const controller=new AbortController();readController=controller;
+     try{
+       const data=await request('membership',undefined,controller.signal);
+       requireOpen();
+       if(!data||!data.nonces||!Object.keys(actions).every(key=>nonce(data.nonces[key])))throw new Error('invalid_member_response');
+       const next=data.member===null?null:projectMember(data.member);
+       nonces=Object.fromEntries(Object.keys(actions).map(key=>[key,data.nonces[key]]));
+       member=next;
+       return member;
+     }finally{if(readController===controller)readController=null;}
    });
  }
  async function mutate(action,payload,project){

@@ -68,10 +68,19 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[];randomPostDetailUrls?:string[]}>=[];
  const reverse=new Map<string,Array<{url:string;title:string}>>();
  const seenArticles=new Set<string>();
+ // A withdrawn, unreviewed or invalid observation for the same article is
+ // conflicting evidence, not something to silently discard. Quarantine that
+ // identity for this audit; unrelated reviewed articles remain eligible.
+ const articleIdentity=(value:unknown):string|null=>typeof value==='string'&&article.test(value)&&!/[\s\p{Cc}]/u.test(value)?value.replace(/\/$/u,''):null;
+ const withheld=new Set<string>();
  for(const post of coverage){
-  if(post.status!=='publish'||post.reviewed!==true||!label(post.title)||typeof post.url!=='string'||!article.test(post.url)||/[\s\p{Cc}]/u.test(post.url))continue;
+  const key=articleIdentity(post.url);
+  if(key&&(post.status!=='publish'||post.reviewed!==true||!label(post.title)))withheld.add(key);
+ }
+ for(const post of coverage){
+  const articleKey=articleIdentity(post.url);
+  if(!articleKey||withheld.has(articleKey))continue;
   if(!Array.isArray(post.hrefs)||post.hrefs.length>100)throw new Error('editorial_href_limit');
-  const articleKey=post.url.replace(/\/$/u,'');
   if(seenArticles.has(articleKey))throw new Error('duplicate_editorial_article');
   seenArticles.add(articleKey);
   // A published hyperlink is not proof of topical or geographic relevance.

@@ -106,3 +106,18 @@ test('ordinary additional nonunique indexes do not block readiness',()=>{
  const result=run("$db->indexes[]=['table_name'=>'wp_atn_community_members','index_name'=>'country_lookup','seq_in_index'=>'1','non_unique'=>'1','column_name'=>'country','sub_part'=>null];echo json_encode($check->inspect());");
  assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
 });
+
+test('schema readiness rejects extra mandatory columns omitted by existing inserts',()=>{
+ const result=run("$db->columns[]=['table_name'=>'wp_atn_community_members','column_name'=>'legacy_required','is_nullable'=>'NO','extra'=>'','column_default'=>null];$db->columns[]=['table_name'=>'wp_atn_community_quota','column_name'=>'legacy_required','is_nullable'=>'NO','extra'=>'','column_default'=>null];$db->columns[]=['table_name'=>'wp_atn_community_audit','column_name'=>'legacy_required','is_nullable'=>'NO','extra'=>'','column_default'=>null];echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ for(const key of ['members','quota','audit']) assert.deepEqual(result.issues[key],['incompatible_extra_column:legacy_required']);
+});
+test('schema readiness accepts extra nullable, defaulted and generated columns',()=>{
+ const result=run("foreach(['members','quota','audit'] as $table){foreach([['optional','YES','',null],['defaulted','NO','','0'],['computed','NO','STORED GENERATED',null],['virtual','NO','VIRTUAL GENERATED',null]] as [$col,$nullable,$extra,$default]){$db->columns[]=['table_name'=>'wp_atn_community_'.$table,'column_name'=>$col,'is_nullable'=>$nullable,'extra'=>$extra,'column_default'=>$default];}}echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
+});
+test('schema readiness fails closed for ambiguous extra-column metadata',()=>{
+ const result=run("$r=['table_name'=>'wp_atn_community_members','column_name'=>'duplicated','is_nullable'=>'YES','extra'=>'','column_default'=>null];$db->columns[]=$r;$db->columns[]=$r;$db->columns[]=['table_name'=>'wp_atn_community_quota','column_name'=>'unknown_default','is_nullable'=>'NO','extra'=>''];$db->columns[]=['table_name'=>'wp_atn_community_audit','column_name'=>'unknown_nullable','extra'=>'','column_default'=>null];echo json_encode($check->inspect());");
+ assert.equal(result.ready,false);
+ assert.deepEqual(result.issues,{members:['incompatible_extra_column:duplicated'],quota:['incompatible_extra_column:unknown_default'],audit:['incompatible_extra_column:unknown_nullable']});
+});

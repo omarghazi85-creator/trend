@@ -77,7 +77,7 @@ final class ATN_Community_Schema_Readiness {
         $tables = $this->metadata("SELECT TABLE_NAME AS table_name, ENGINE AS engine, TABLE_TYPE AS table_type
             FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
         $columns = $this->metadata("SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, EXTRA AS extra,
-            COLUMN_TYPE AS column_type, COLLATION_NAME AS collation_name
+            COLUMN_TYPE AS column_type, COLLATION_NAME AS collation_name, COLUMN_DEFAULT AS column_default
             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
         $indexes = $this->metadata("SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name,
             NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS seq_in_index, COLUMN_NAME AS column_name, SUB_PART AS sub_part
@@ -121,6 +121,22 @@ final class ATN_Community_Schema_Readiness {
                 // inserts, optimistic revisions and audit timestamps.
                 if ($column !== 'id' && ($matches[0]['extra'] ?? null) !== '') {
                     $issues[] = 'unexpected_column_extra:' . $column;
+                }
+            }
+            // The existing INSERT statements enumerate contract columns only.
+            // In strict SQL mode an extra NOT NULL field without a default
+            // makes those inserts fail, even if every required column is valid.
+            // Permit nullable/defaulted fields and explicitly generated fields.
+            $extraColumns = array_diff_key($found, array_fill_keys($contract['columns'], true));
+            ksort($extraColumns, SORT_STRING);
+            foreach ($extraColumns as $column => $rows) {
+                $row = $rows[0];
+                $generated = in_array($row['extra'] ?? null, ['VIRTUAL GENERATED','STORED GENERATED'], true);
+                if (count($rows) !== 1 ||
+                    !in_array($row['is_nullable'] ?? null, ['YES','NO'], true) ||
+                    !array_key_exists('column_default', $row) ||
+                    (!$generated && $row['is_nullable'] === 'NO' && $row['column_default'] === null)) {
+                    $issues[] = 'incompatible_extra_column:' . $column;
                 }
             }
             // Additional UNIQUE constraints can change ON DUPLICATE KEY

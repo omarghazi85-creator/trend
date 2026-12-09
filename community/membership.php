@@ -92,6 +92,14 @@ final class ATN_Community_Membership {
     // Only call after a token lookup. Explicit allowlist, never serialize a row.
     // Name and photo are intentionally omitted until a consent adapter exists.
     public static function publicProjection(array $member, string $today): array {
+        // A column allowlist alone is not a value allowlist. Reject corrupt or
+        // unexpected persisted values instead of certifying an unknown level
+        // or interpreting an invalid suspension flag as an active membership.
+        if (!in_array($member['level'] ?? null, self::LEVELS, true) ||
+            !is_string($member['expires_on'] ?? null) ||
+            !in_array($member['suspended'] ?? null, [0, 1, '0', '1', false, true], true)) {
+            throw new RuntimeException('invalid_membership_record');
+        }
         return [
             'level' => $member['level'],
             'status' => self::status($member, $today),

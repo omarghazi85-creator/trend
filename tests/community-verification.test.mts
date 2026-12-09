@@ -46,3 +46,25 @@ test('public verification suppresses storage and clock failure details',()=>{
  const [db,clock,reads]=run("$db->last_error='private sql';$a=$v->verify('GET',str_repeat('a',64));$now=0;$b=$v->verify('GET',str_repeat('a',64));echo json_encode([$a,$b,$db->reads]);");
  assert.deepEqual(db,clock);assert.equal(db.status,503);assert.deepEqual(db.body,{error:'verification_unavailable'});assert.equal(reads,1);privacy(db);
 });
+
+test('public verification fails closed on corrupt stored membership values without leaking them',()=>{
+ const [out,reads,quota]=run(`$base=$db->row;$out=[];
+ foreach([['level'=>'private@example.com'],['level'=>'administrator'],['level'=>null],['level'=>['reader']],
+ ['suspended'=>null],['suspended'=>2],['suspended'=>'false'],['suspended'=>''],['expires_on'=>null],
+ ['expires_on'=>'2027-02-30']] as $bad){
+ $db->row=array_replace($base,$bad);$out[]=$v->verify('GET',str_repeat('a',64));}
+ foreach(['level','expires_on','suspended'] as $key){$db->row=$base;unset($db->row[$key]);$out[]=$v->verify('GET',str_repeat('a',64));}
+ echo json_encode([$out,$db->reads,$quotaCalls]);`);
+ assert.equal(out.length,13);assert.equal(reads,13);assert.equal(quota,13);
+ for(const r of out){assert.equal(r.status,503);assert.deepEqual(r.body,{error:'verification_unavailable'});privacy(r);}
+});
+test('public verification retains all five approved levels and native WordPress database flag representations',()=>{
+ const out=run(`$out=[];foreach(ATN_Community_Membership::LEVELS as $level){
+ foreach([0,'0',false,1,'1',true] as $flag){
+ $db->row['level']=$level;$db->row['suspended']=$flag;
+ $out[]=$v->verify('GET',str_repeat('a',64));}}
+ echo json_encode($out);`);
+ assert.equal(out.length,30);
+ const levels=['reader','participant','contributor','distinguished','honorary'];
+ out.forEach((r:any,i:number)=>{assert.equal(r.status,200);assert.deepEqual(r.body,{level:levels[Math.floor(i/6)],status:i%6<3?'expired':'suspended',expires_on:'2027-12-04'});privacy(r);});
+});

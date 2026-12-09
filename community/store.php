@@ -60,6 +60,16 @@ final class ATN_Community_Store {
         if (!preg_match('/^[1-9][0-9]{0,17}$/D', $id)) {
             throw new RuntimeException('membership_number_out_of_range');
         }
+        // Do not coerce corrupt persistence values into an actionable membership.
+        // In particular, null suspension flags and partial numeric revisions
+        // must not become false/valid integers before an owner renewal.
+        $revision = $row['revision'] ?? null;
+        if (!in_array($row['suspended'] ?? null, [0, 1, '0', '1', false, true], true) ||
+            !in_array($row['level'] ?? null, ATN_Community_Membership::LEVELS, true) ||
+            (!is_int($revision) && (!is_string($revision) || !preg_match('/^[1-9][0-9]{0,15}$/D', $revision))) ||
+            filter_var($revision, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false) {
+            throw new RuntimeException('invalid_membership_record');
+        }
         return [
             'number' => 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT),
             'country' => $row['country'],

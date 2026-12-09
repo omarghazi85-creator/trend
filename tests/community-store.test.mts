@@ -74,3 +74,30 @@ test('allocation collision and database errors never return another membership',
  const errors=run("$db->collision=true;$errors=[];try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->collision=false;$db->fail=true;try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->last_error='db error';try{$s->findForOwner(7);}catch(RuntimeException $e){$errors[]=$e->getMessage();}echo json_encode($errors);");
  assert.deepEqual(errors,['membership_allocation_failed','membership_storage_error','membership_storage_error']);
 });
+
+test('owner lookup and renewal reject corrupt storage values before any update',()=>{
+ const [errors,updates]=run(`$s->issueForVerifiedOwner(7,'SA','2026-12-04');$base=$db->rows[7];$out=[];
+ foreach([['suspended'=>null],['suspended'=>'false'],['suspended'=>2],['suspended'=>''],
+ ['revision'=>null],['revision'=>'1oops'],['revision'=>'01'],['revision'=>0],
+ ['revision'=>1.5],['revision'=>true],['revision'=>'9007199254740992'],
+ ['level'=>'administrator'],['level'=>null]] as $bad){
+ $db->rows[7]=array_replace($base,$bad);
+ foreach([fn()=>$s->findForOwner(7),fn()=>$s->renewForOwner(7,'2027-11-15',1)] as $f){
+ try{$f();$out[]='unexpected';}catch(RuntimeException $e){$out[]=$e->getMessage();}}
+ }
+ foreach(['suspended','revision','level'] as $key){
+ $db->rows[7]=$base;unset($db->rows[7][$key]);
+ try{$s->findForOwner(7);$out[]='unexpected';}catch(RuntimeException $e){$out[]=$e->getMessage();}}
+ echo json_encode([$out,count(array_filter($db->calls,fn($c)=>$c[0]==='update'))]);`);
+ assert.deepEqual(errors,Array(29).fill('invalid_membership_record'));assert.equal(updates,0);
+});
+test('owner lookup preserves normal database flags, levels and numeric revisions',()=>{
+ const out=run(`$s->issueForVerifiedOwner(7,'SA','2026-12-04');$out=[];
+ foreach(ATN_Community_Membership::LEVELS as $level)foreach([0,'0',false,1,'1',true] as $flag)
+ foreach([1,'1'] as $rev){$db->rows[7]['level']=$level;$db->rows[7]['suspended']=$flag;$db->rows[7]['revision']=$rev;
+ $m=$s->findForOwner(7);$out[]=[$m['level'],$m['suspended'],$m['revision']];}
+ echo json_encode($out);`);
+ assert.equal(out.length,60);
+ const levels=['reader','participant','contributor','distinguished','honorary'];
+ out.forEach((row:any,i:number)=>assert.deepEqual(row,[levels[Math.floor(i/12)],i%12>=6,1]));
+});

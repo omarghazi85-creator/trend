@@ -1125,3 +1125,33 @@ test('structured RSS GUIDs distinguish screened permalinks from opaque IDs acros
   assert.deepEqual(filterTrendObservations([{...base,extra:{'rss:guid':'/relative'}}]),[]);
  }
 });
+
+
+test('explicit HTML action cite and background attributes retain the markup destination policy across six markets',async()=>{
+ const day='2026-12-04',safe='https://news.example.com/market';
+ const keys=['@action','@_cite','@_background','html:action','html_cite','htmlBackground','@_html:action','@_c%69te'];
+ const wrapped=['action','cite','background'];
+ const bad=['/relative','../market','news.example.com/market','http://news.example.com/market','https://127.0.0.1/market','https://onlyfans.com/market','',true,[safe],{url:safe}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1,country);
+  const digest=await snapshotDigest(expected);
+  const fields=[...keys.map(key=>(value:unknown)=>({[key]:value})),...wrapped.flatMap(key=>['$','_attributes'].map(group=>(value:unknown)=>({[group]:{[key]:value}})))];
+  for(const field of fields){
+   for(const value of [safe,null]){
+    const row={...base,extra:field(value)};
+    assert.deepEqual(filterTrendObservations([row]),[row],country+' '+JSON.stringify(row.extra));
+   }
+   for(const value of bad){
+    const row={...base,score:999,extra:field(value)};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row.extra));
+    const actual=makeTrendSnapshot(country,day,[base,row]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  const prose={...base,extra:{action:'Market response',cite:'Research report',background:'Market context'}};
+  assert.deepEqual(filterTrendObservations([prose]),[prose]);
+ }
+});

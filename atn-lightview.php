@@ -365,6 +365,27 @@ function atn_lightview_archive_focus_metadata() {
     );
 }
 /**
+ * An unrelated random-post query can send an existing archive topic to an
+ * arbitrary news article. Protect only a resolved saved topic and the exact
+ * conflicting query; preserve normal random-post links and editorial previews.
+ */
+function atn_lightview_focused_random_post_destination() {
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', array('GET', 'HEAD'), true) ||
+        count($_GET) !== 2 || ($_GET['random-post'] ?? null) !== '1' ||
+        !atn_lightview_archive_focus_key()) { return ''; }
+    $item = atn_lightview_archive_focus_metadata();
+    return $item ? $item['url'] : '';
+}
+function atn_lightview_protect_focused_random_post() {
+    $destination = atn_lightview_focused_random_post_destination();
+    if (!$destination) { return; }
+    nocache_headers();
+    if (wp_safe_redirect($destination, 302, 'ArabiaTrend')) { exit; }
+}
+// Run before normal template redirects; leave all other requests untouched.
+add_action('template_redirect', 'atn_lightview_protect_focused_random_post', -100);
+
+/**
  * In the primary page loop only, display the focused saved topic as the H1
  * instead of the parent archive title. No page edit, redirect or new query.
  * All unrecognized/blocked item keys and archive overview titles are retained.

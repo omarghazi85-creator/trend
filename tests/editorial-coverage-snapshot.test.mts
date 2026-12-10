@@ -322,3 +322,29 @@ test('offline merge preserves prior article key order for the strict PHP writer'
   assert.deepEqual(JSON.parse(retry.stdout).updates,[]);
  }
 });
+
+
+test('PHP preview rejects archive identities outside the offline merge grammar',()=>{
+ const writer=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+ const php=(page:string,detailUrl=page+'?atn_item='+'b'.repeat(16))=>{
+  const country=page.split('/').filter(Boolean).at(-1)!.slice(0,2);
+  const next=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[{
+   detailUrl,detailTitle:'الأسواق المحلية',country,articles:[{url:root+'/archives/123',title:'تقرير عن الأسواق'}]
+  }]});
+  return spawnSync('php',['-r',
+   'function atn_lightview_archive_title_allowed($s){return true;} require $argv[1]; $d=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); try {echo ATN_Reviewed_Coverage_Write::reviewPreview($d["page"],null,$d["next"])["count"];} catch (InvalidArgumentException $e) {echo "rejected";}',writer
+  ],{input:JSON.stringify({page,next}),encoding:'utf8',timeout:5000});
+ };
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const kind of ['search','music','week']){
+   const page=root+'/trend-archive/'+country+'-'+kind+'-2026-12-06/';
+   for(const detail of [page+'?atn_item='+'b'.repeat(16),page.slice(0,-1)+'?atn_item='+'b'.repeat(16)]){
+    const ok=php(page,detail);assert.equal(ok.status,0,ok.stderr);assert.equal(ok.stdout,'1');
+   }
+  }
+  for(const slug of [country+'-other-2026-12-06',country+'-search--2026',country+'-search-2026-',country+'-search-'+'x'.repeat(205)]){
+   const bad=php(root+'/trend-archive/'+slug+'/');assert.equal(bad.status,0,bad.stderr);assert.equal(bad.stdout,'rejected');
+  }
+ }
+ const bad=php(root+'/trend-archive/zz-search-2026-12-06/');assert.equal(bad.status,0,bad.stderr);assert.equal(bad.stdout,'rejected');
+});

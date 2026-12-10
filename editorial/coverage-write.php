@@ -28,6 +28,13 @@ final class ATN_Reviewed_Coverage_Write {
         return is_string($value) && strlen($value) <= 960 && !preg_match('/[<>]/', $value)
             && atn_lightview_archive_title_allowed($value);
     }
+    /** Match the offline planner's country, archive kind and slug grammar. */
+    private static function pageCountry(string $page): ?string {
+        if (strlen($page) > 240 || !preg_match('~^https://arabiatrend\.com/trend-archive/(sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km)-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*/$~D',$page,$m)) {
+            return null;
+        }
+        return $m[1];
+    }
     private static function blocks(string $raw, string $page, string $country): array {
         if (strlen($raw) > self::LIMIT) { throw new InvalidArgumentException('invalid_snapshot'); }
         $data = json_decode($raw, true, 16);
@@ -40,7 +47,7 @@ final class ATN_Reviewed_Coverage_Write {
         $out = [];
         foreach ($data['blocks'] as $block) {
             if (!is_array($block) || !self::keys($block, ['detailUrl','detailTitle','country','articles']) ||
-                !is_string($block['detailUrl']) || !self::title($block['detailTitle']) ||
+                !is_string($block['detailUrl']) || strlen($block['detailUrl']) > 240 || !self::title($block['detailTitle']) ||
                 $block['country'] !== $country || !is_array($block['articles']) ||
                 count($block['articles']) < 1 || count($block['articles']) > 5 ||
                 array_values($block['articles']) !== $block['articles'] ||
@@ -90,11 +97,12 @@ final class ATN_Reviewed_Coverage_Write {
     /** Read-only validation for the editor's preview; reuse the writer's exact
      * schema, same-country checks and additive limits. No database operations. */
     public static function reviewPreview(string $page, ?string $expected, string $next): array {
-        if (!preg_match('~^https://arabiatrend\\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m)) {
+        $country = self::pageCountry($page);
+        if ($country === null) {
             throw new InvalidArgumentException('invalid_snapshot');
         }
-        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
-        $new = self::blocks($next,$page,$m[1]);
+        $old = $expected === null ? [] : self::blocks($expected,$page,$country);
+        $new = self::blocks($next,$page,$country);
         $added = self::additions($old,$new);
         return ['prior'=>$old,'candidate'=>$new,'count'=>count($added)];
     }
@@ -167,12 +175,12 @@ final class ATN_Reviewed_Coverage_Write {
         $post = get_post($id);
         if (!atn_lightview_archive_focus_post($post) || $post->post_password !== '' ||
             get_permalink($post) !== $page || strlen($page) > 240 ||
-            !preg_match('~^https://arabiatrend\.com/trend-archive/([a-z]{2})-[a-z0-9-]+/$~D',$page,$m) ||
-            substr($post->post_name,0,2) !== $m[1]) {
+            ($country = self::pageCountry($page)) === null ||
+            substr($post->post_name,0,2) !== $country) {
             throw new DomainException('invalid_archive');
         }
-        $old = $expected === null ? [] : self::blocks($expected,$page,$m[1]);
-        $new = self::blocks($next,$page,$m[1]);
+        $old = $expected === null ? [] : self::blocks($expected,$page,$country);
+        $new = self::blocks($next,$page,$country);
         $added = self::additions($old,$new);
         $reviewedPosts = self::collectReviewedPosts($post,$added);
         if (!hash_equals($reviewFingerprint,self::fingerprint($post,$reviewedPosts))) {

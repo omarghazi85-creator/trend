@@ -25,6 +25,7 @@ function wp_verify_nonce($n,$a){return $n===$a.'-nonce';}
 function wp_create_nonce($a){return $a.'-nonce';}
 function register_rest_route($ns,$path,$args){$GLOBALS['routes'][$path]=[$ns,$args];}
 class WP_REST_Request {
+ public $rawBody=null;
  function __construct(private $method='GET',private $query=[],private $url=[],private $data=null,private $nonce='wp_rest-nonce',private $json=true,private $override=null,$transport=null){
   $_SERVER['REQUEST_METHOD']=$transport??$method;
  }
@@ -32,7 +33,7 @@ class WP_REST_Request {
  function get_method(){return $this->method;}
  function get_query_params(){return $this->query;}
  function get_url_params(){return $this->url;}
- function get_body(){return $this->data===null?'':json_encode($this->data);}
+ function get_body(){return $this->rawBody??($this->data===null?'':json_encode($this->data));}
  function is_json_content_type(){return $this->json;}
  function get_json_params(){return $this->data;}
 }
@@ -74,4 +75,29 @@ test('admin routes reject method override and mismatched transport before any da
 test('admin plain-permalink routing accepts only the exact route including the member identity',()=>{
  const [status,valid,calls]=run("$out=[];$out[]=$c->handle('members',new WP_REST_Request('GET',['rest_route'=>'/wrong']))->status;$out[]=$c->handle('find',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000008'],['number'=>'AT-000007']))->status;$out[]=$c->handle('decision',new WP_REST_Request('POST',['rest_route'=>['/atn-community/v1/admin/decision']],[],payload()))->status;$before=$db->calls;$valid=[];$valid[]=$c->handle('members',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members','limit'=>'2']))->status;$valid[]=$c->handle('find',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000007'],['number'=>'AT-000007']))->status;$valid[]=$c->handle('history',new WP_REST_Request('GET',['rest_route'=>'/atn-community/v1/admin/members/AT-000007/history'],['number'=>'AT-000007']))->status;$valid[]=$c->handle('decision',new WP_REST_Request('POST',['rest_route'=>'/atn-community/v1/admin/decision'],[],payload()))->status;echo json_encode([$out,$valid,$before]);");
  assert.deepEqual(status,[400,400,400]);assert.deepEqual(valid,[200,200,200,200]);assert.deepEqual(calls,[]);
+});
+
+test('admin decisions reject duplicate and escaped JSON fields without opening a transaction or writing history',()=>{
+ const [statuses,calls,audit,row]=run(String.raw`
+ $cases=[];$p=payload();$base=json_encode($p);
+ foreach($p as $key=>$value){
+   $alias='\\u'.sprintf('%04x',ord($key[0])).substr($key,1);
+   $cases[]=substr($base,0,-1).','.json_encode($key).':'.json_encode($value).'}';
+   $cases[]=substr($base,0,-1).',"'.$alias.'":'.json_encode($value).'}';
+   $cases[]=str_replace(json_encode($key),'"'.$alias.'"',$base);
+ }
+ $p['action']='level';$p['level']='participant';$base=json_encode($p);
+ $cases[]=substr($base,0,-1).',"level":"honorary"}';
+ $cases[]=substr($base,0,-1).',"\\u006cevel":"honorary"}';
+ $out=[];foreach($cases as $raw){$req=new WP_REST_Request('POST',[],[],json_decode($raw,true));$req->rawBody=$raw;$out[]=$c->handle('decision',$req)->status;}
+ echo json_encode([$out,$db->calls,$db->audit,$db->row]);
+ `);
+ assert.deepEqual(statuses,Array(14).fill(400));assert.deepEqual(calls,[]);assert.deepEqual(audit,[]);assert.equal(row.revision,'1');assert.equal(row.level,'reader');
+});
+test('admin decision accepts reordered literal keys and optional level for a valid promotion',()=>{
+ const [status,body,audit]=run(String.raw`
+ $raw=' { "level":"participant", "action":"level", "revision":1, "number":"AT-000007", "nonce":"atn_community_admin_decision-nonce" } ';
+ $req=new WP_REST_Request('POST',[],[],json_decode($raw,true));$req->rawBody=$raw;$out=$c->handle('decision',$req);echo json_encode([$out->status,$out->data,$db->audit]);
+ `);
+ assert.equal(status,200);assert.equal(body.level,'participant');assert.equal(body.revision,2);assert.equal(audit.length,1);
 });

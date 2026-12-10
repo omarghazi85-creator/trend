@@ -88,6 +88,19 @@ final class ATN_Community_Admin_Routes {
         return ['member'=>$member];
     }
 
+    // Refuse duplicate or escaped aliases of decision fields before any write.
+    private static function validWire(string $body, array $keys): bool {
+        $pattern = <<<'REGEX'
+~\G(?:\A[ \t\r\n]*\{|,)[ \t\r\n]*"([a-z_]+)"[ \t\r\n]*:[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\.)*"|[1-9][0-9]*)[ \t\r\n]*~s
+REGEX;
+        $count = preg_match_all($pattern, $body, $fields, PREG_OFFSET_CAPTURE);
+        if ($count !== count($keys)) { return false; }
+        $seen = array_column($fields[1], 0);
+        $last = $fields[0][$count - 1];
+        return count(array_unique($seen)) === $count && !array_diff($keys, $seen) &&
+            preg_match('/\A\}[ \t\r\n]*\z/', substr($body, $last[1] + strlen($last[0]))) === 1;
+    }
+
     private function decision(WP_REST_Request $r): array {
         $q = $r->get_query_params();
         unset($q['rest_route']);
@@ -98,6 +111,10 @@ final class ATN_Community_Admin_Routes {
         $required = ['nonce','number','revision','action'];
         if (!is_array($d) || array_diff($required, array_keys($d)) ||
             array_diff(array_keys($d), array_merge($required, ['level']))) {
+            throw new InvalidArgumentException('invalid_payload');
+        }
+        $keys = array_key_exists('level', $d) ? array_merge($required, ['level']) : $required;
+        if (!self::validWire($r->get_body(), $keys)) {
             throw new InvalidArgumentException('invalid_payload');
         }
         foreach (['nonce','number','action'] as $key) {

@@ -47,7 +47,20 @@ function line(ctx,value,x,y,max,preferred,min,dir='rtl',weight=500){
   throw new RangeError('card_text_does_not_fit');
 }
 
-export function renderMembershipCard(canvas,member,{logo,accent,photo=null}={}){
+// A reusable canvas can still hold a previous member's QR or a partially
+// rendered card after a failure. Reset its backing bitmap on every error;
+// do not let an invalid render be mistaken for the last successful card.
+function discardCard(canvas){
+  if(canvas && (canvas.width!==0||canvas.height!==0)){
+    canvas.width=0;
+    canvas.height=0;
+  }
+}
+export function renderMembershipCard(canvas,member,brand){
+  try{return drawMembershipCard(canvas,member,brand);}
+  catch(error){discardCard(canvas);throw error;}
+}
+function drawMembershipCard(canvas,member,{logo,accent,photo=null}={}){
   if(!member||!validName(member.name_ar)||
      (member.name_en!=null&&member.name_en!==''&&!validName(member.name_en))||
      !validMembershipNumber(member.number)||
@@ -98,7 +111,9 @@ export function renderMembershipCard(canvas,member,{logo,accent,photo=null}={}){
 // Export only following a successful render; a failed or tainted image
 // never yields a partial card file. No automatic download or persistence.
 export async function buildMembershipCard(canvas,member,brand,format){
-  if(format!=='png'&&format!=='pdf')throw new TypeError('invalid_card_format');
-  renderMembershipCard(canvas,member,brand);
-  return exportCard(canvas,format);
+  try{
+    if(format!=='png'&&format!=='pdf')throw new TypeError('invalid_card_format');
+    renderMembershipCard(canvas,member,brand);
+    return await exportCard(canvas,format);
+  }catch(error){discardCard(canvas);throw error;}
 }

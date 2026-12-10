@@ -140,3 +140,34 @@ test('card requires a visible name rather than invisible text, punctuation or a 
   assert.ok(calls.some(a=>a[0]==='text'&&a[1]===names.name_ar));
  }
 });
+
+
+test('failed replacement clears the previous member card and QR from a reused canvas',async()=>{
+  for(const country of ['SA','EG','SD','SO','DJ','KM']){
+    const {canvas}=fake();
+    renderMembershipCard(canvas,{...member,country},brand);
+    assert.deepEqual([canvas.width,canvas.height],[1200,756]);
+    assert.throws(()=>renderMembershipCard(canvas,{...member,country,name_ar:''},brand),/invalid_card_data/);
+    assert.deepEqual([canvas.width,canvas.height],[0,0]);
+    renderMembershipCard(canvas,{...member,country},brand);
+    assert.throws(()=>renderMembershipCard(canvas,member,{...brand,logo:null}),/invalid_card_image/);
+    assert.deepEqual([canvas.width,canvas.height],[0,0]);
+    renderMembershipCard(canvas,{...member,country},brand);
+    await assert.rejects(buildMembershipCard(canvas,member,brand,'svg'),/invalid_card_format/);
+    assert.deepEqual([canvas.width,canvas.height],[0,0]);
+  }
+});
+test('mid-render and asynchronous export failures discard the partial or unexportable bitmap',async()=>{
+  const {canvas}=fake();
+  const ctx=canvas.getContext();
+  const draw=ctx.drawImage;
+  ctx.drawImage=()=>{throw new Error('drawing_failed')};
+  assert.throws(()=>renderMembershipCard(canvas,member,brand),/drawing_failed/);
+  assert.deepEqual([canvas.width,canvas.height],[0,0]);
+  ctx.drawImage=draw;
+  canvas.toBlob=(cb:any)=>cb(null);
+  await assert.rejects(buildMembershipCard(canvas,member,brand,'png'),/png_unavailable/);
+  assert.deepEqual([canvas.width,canvas.height],[0,0]);
+  renderMembershipCard(canvas,member,brand);
+  assert.deepEqual([canvas.width,canvas.height],[1200,756]);
+});

@@ -264,3 +264,31 @@ test('mixed reviewed and unverified detail links retain specific offline reasons
   assert.equal(auditEditorialLinks([detail(approved,{country})],[article([approved],{countries:[country],reviewedLinks:[reviews[0]]})]).articles[0].unverifiedDetails,undefined);
  }
 });
+
+test('control characters and bidi overrides cannot create reciprocal editorial anchor labels',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country);
+  const safeTitle='الأسواق المحلية – Marché local';
+  const d=detail(url,{country,title:safeTitle});
+  const post=article([url],{title:safeTitle,countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  for(const char of ['\u0000','\u000a','\u000d','\u007f','\u0085','\u202a','\u202b','\u202c','\u202d','\u202e']){
+   const badTitle='الأسواق'+char+'المحلية';
+   const badPost={...post,title:badTitle};
+   assert.deepEqual(auditEditorialLinks([d],[badPost]).reverseLinks,[]);
+   assert.equal(renderReviewedEditorialCoverage(url,[d],[badPost]),'');
+   const badDetail={...d,title:badTitle};
+   assert.deepEqual(auditEditorialLinks([badDetail],[post]).reverseLinks,[]);
+   assert.equal(renderReviewedEditorialCoverage(url,[badDetail],[post]),'');
+   for(const evidence of [[d,badDetail],[badDetail,d]]){
+    assert.deepEqual(auditEditorialLinks(evidence,[post]).reverseLinks,[]);
+    assert.equal(renderReviewedEditorialCoverage(url,evidence,[post]),'');
+   }
+  }
+  for(const title of [safeTitle,'السوق السعودي','Économie de Djibouti','Suuqa Soomaaliya','الأسواق \u200f المحلية']){
+   const validPost={...post,title};
+   const validDetail={...d,title};
+   assert.equal(auditEditorialLinks([validDetail],[validPost]).reverseLinks.length,1);
+   assert.ok(renderReviewedEditorialCoverage(url,[validDetail],[validPost]).includes(title));
+  }
+ }
+});

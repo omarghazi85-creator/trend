@@ -46,7 +46,9 @@ function randomPostDetailVariant(value:unknown):value is string {
  return detailKey(candidate)!==null;
 }
 function label(value:unknown):value is string {
- return typeof value==='string'&&value.length<=240&&!/[<>]/u.test(value)&&isEditorialTitleAllowed(value);
+ // Explicit embedding/override controls can reverse the visible meaning of
+ // an otherwise safe title. Preserve normal Arabic, accents and directional marks.
+ return typeof value==='string'&&value.length<=240&&!/[<>\p{Cc}\u202a-\u202e]/u.test(value)&&isEditorialTitleAllowed(value);
 }
 export function auditEditorialLinks(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
  if(details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');

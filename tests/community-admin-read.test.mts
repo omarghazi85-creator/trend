@@ -73,3 +73,14 @@ test('admin history refuses unsafe stored revisions before issuing a pagination 
  const out=run("$db->audit[0]['revision']='9007199254740992';echo json_encode(failure(fn()=>$r->history('AT-000007',0,1)));");
  assert.equal(out,'membership_storage_error');
 });
+
+test('admin projections reject corrupt suspension flags in membership and audit records',()=>{
+ const [bad,valid]=run("$bad=[];$valid=[];foreach([null,'false','true','00','2',2,-1,0.0,1.0,[]] as $v){$db->members[0]['suspended']=$v;$db->audit[0]['old_suspended']=$v;$db->audit[0]['new_suspended']='0';$bad[]=failure(fn()=>$r->find('AT-000007'));$bad[]=failure(fn()=>$r->members(null,1));$bad[]=failure(fn()=>$r->history('AT-000007',0,1));$db->audit[0]['old_suspended']='0';$db->audit[0]['new_suspended']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach([0,'0',false,1,'1',true] as $v){$db->members[0]['suspended']=$v;$db->audit[0]['old_suspended']=$v;$db->audit[0]['new_suspended']=$v;$m=$r->find('AT-000007');$h=$r->history('AT-000007',0,1)['items'][0];$valid[]=[$m['suspended'],$m['status'],$h['old_suspended'],$h['new_suspended']];}echo json_encode([$bad,$valid]);");
+ assert.deepEqual(bad,Array(40).fill('membership_storage_error'));
+ assert.deepEqual(valid,[...Array(3).fill([false,'expired',false,false]),...Array(3).fill([true,'suspended',true,true])]);
+});
+test('admin projections reject unknown levels and countries without widening membership privileges',()=>{
+ const [bad,valid]=run("$bad=[];$valid=[];foreach([null,'Reader','admin','',true,1,[]] as $v){$db->members[0]['level']=$v;$db->audit[0]['old_level']=$v;$db->audit[0]['new_level']='reader';$bad[]=failure(fn()=>$r->find('AT-000007'));$bad[]=failure(fn()=>$r->history('AT-000007',0,1));$db->audit[0]['old_level']='reader';$db->audit[0]['new_level']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach(ATN_Community_Membership::LEVELS as $level){$db->members[0]['level']=$level;$db->audit[0]['old_level']=$level;$db->audit[0]['new_level']=$level;$valid[]=$r->find('AT-000007')['level'];$valid[]=$r->history('AT-000007',0,1)['items'][0]['new_level'];}foreach([null,'ZZ','sa','SA ',true,1,[]] as $v){$db->members[0]['country']=$v;$bad[]=failure(fn()=>$r->find('AT-000007'));}foreach(['SA','EG','SD','SO','DJ','KM'] as $v){$db->members[0]['country']=$v;$valid[]=$r->find('AT-000007')['country'];}echo json_encode([$bad,$valid]);");
+ assert.deepEqual(bad,Array(28).fill('membership_storage_error'));
+ assert.deepEqual(valid,['reader','reader','participant','participant','contributor','contributor','distinguished','distinguished','honorary','honorary','SA','EG','SD','SO','DJ','KM']);
+});

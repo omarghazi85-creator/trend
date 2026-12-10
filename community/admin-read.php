@@ -72,12 +72,32 @@ final class ATN_Community_Admin_Read {
         }
         return (int) $raw;
     }
+    // The administration view must not turn corrupt database values into
+    // apparently valid suspension or promotion decisions.
+    private function suspension($raw): bool {
+        if (!in_array($raw, [0, 1, '0', '1', false, true], true)) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return (bool) $raw;
+    }
+    private function level($raw): string {
+        if (!in_array($raw, ATN_Community_Membership::LEVELS, true)) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $raw;
+    }
+    private function country($raw): string {
+        if (!is_string($raw) || !ATN_Community_Membership::validCountry($raw)) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $raw;
+    }
     private function member(array $r, string $today): array {
         $number = 'AT-' . str_pad((string) $r['id'], 6, '0', STR_PAD_LEFT);
         $this->id($number);
-        return ['number'=>$number,'country'=>$r['country'],'level'=>$r['level'],
+        return ['number'=>$number,'country'=>$this->country($r['country'] ?? null),'level'=>$this->level($r['level'] ?? null),
             'joined_on'=>$r['joined_on'],'expires_on'=>$r['expires_on'],
-            'suspended'=>(bool) $r['suspended'],'revision'=>$this->revision($r['revision'] ?? null),
+            'suspended'=>$this->suspension($r['suspended'] ?? null),'revision'=>$this->revision($r['revision'] ?? null),
             'status'=>ATN_Community_Membership::status($r, $today)];
     }
     public function find(string $number): ?array {
@@ -114,9 +134,9 @@ final class ATN_Community_Admin_Read {
         $more = count($rows) > $limit;
         $items = [];
         foreach (array_slice($rows, 0, $limit) as $r) {
-            $items[] = ['actor_user_id'=>(int) $r['actor_user_id'],'old_level'=>$r['old_level'],
-                'new_level'=>$r['new_level'],'old_suspended'=>(bool) $r['old_suspended'],
-                'new_suspended'=>(bool) $r['new_suspended'],'revision'=>$this->revision($r['revision'] ?? null),
+            $items[] = ['actor_user_id'=>(int) $r['actor_user_id'],'old_level'=>$this->level($r['old_level'] ?? null),
+                'new_level'=>$this->level($r['new_level'] ?? null),'old_suspended'=>$this->suspension($r['old_suspended'] ?? null),
+                'new_suspended'=>$this->suspension($r['new_suspended'] ?? null),'revision'=>$this->revision($r['revision'] ?? null),
                 'changed_at_utc'=>$r['changed_at']];
         }
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['revision'] : null];

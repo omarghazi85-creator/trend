@@ -54,8 +54,9 @@ final class ATN_Community_Public_Route {
         // PHP treats the nonempty string '0' as false. Reject every nonempty
         // override header explicitly, as the authenticated routes already do.
         $override = $request->get_header('X-HTTP-Method-Override');
+        $body = $request->get_body();
         if ((is_string($override) && $override !== '') ||
-            !$request->is_json_content_type() || strlen($request->get_body()) > 256) {
+            !$request->is_json_content_type() || strlen($body) > 256) {
             return $this->response(400, ['error'=>'invalid_payload']);
         }
         $data = $request->get_json_params();
@@ -66,6 +67,13 @@ final class ATN_Community_Public_Route {
         $token = $data['token'];
         if (!preg_match('/^[a-f0-9]{64}$/D', $token)) {
             return $this->response(404, ['error'=>'membership_not_found']);
+        }
+        // The browser sends one literal hexadecimal token. JSON decoding alone
+        // silently collapses duplicate keys (including Unicode-escaped keys).
+        // Require the unambiguous wire shape before any quota or DB access.
+        // The interpolated token is already restricted to 64 lowercase hex digits.
+        if (preg_match('/\A[ \t\r\n]*\{[ \t\r\n]*"token"[ \t\r\n]*:[ \t\r\n]*"' . $token . '"[ \t\r\n]*\}[ \t\r\n]*\z/', $body) !== 1) {
+            return $this->response(400, ['error'=>'invalid_payload']);
         }
         try {
             $client = ($this->resolveClient)($_SERVER);

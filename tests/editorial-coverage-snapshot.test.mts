@@ -348,3 +348,27 @@ test('PHP preview rejects archive identities outside the offline merge grammar',
  }
  const bad=php(root+'/trend-archive/zz-search-2026-12-06/');assert.equal(bad.status,0,bad.stderr);assert.equal(bad.stdout,'rejected');
 });
+
+
+test('PHP coverage preview distinguishes JSON objects from lists before accepting metadata',()=>{
+ const writer=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+ const run=(page:string,old:string|null,next:string)=>spawnSync('php',['-r',
+  'function atn_lightview_archive_title_allowed($s){return true;} require $argv[1]; $d=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); try {echo ATN_Reviewed_Coverage_Write::reviewPreview($d["page"],$d["old"],$d["next"])["count"];} catch (InvalidArgumentException $e) {echo "rejected";}',writer
+ ],{input:JSON.stringify({page,old,next}),encoding:'utf8',timeout:5000});
+ const wrap=(blocks:unknown)=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const page=focus(country).split('?')[0];
+  const article={title:'تقرير عن الأسواق',url:root+'/archives/123'};
+  const block={detailUrl:focus(country),detailTitle:'الأسواق المحلية',country,articles:[article]};
+  const valid=wrap([block]);
+  const malformed=[wrap({}),wrap({'0':block}),wrap([{...block,articles:{'0':article}}])];
+  for(const bad of malformed){
+   for(const [old,next] of [[null,bad],[bad,valid]] as const){
+    const result=run(page,old,next);assert.ifError(result.error);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'rejected');
+   }
+  }
+  for(const [old,next,count] of [[null,valid,'1'],[wrap([]),valid,'1'],[valid,valid,'0'],[null,wrap([]),'0']] as const){
+   const result=run(page,old,next);assert.ifError(result.error);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,count);
+  }
+ }
+});

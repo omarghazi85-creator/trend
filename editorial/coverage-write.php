@@ -37,8 +37,13 @@ final class ATN_Reviewed_Coverage_Write {
     }
     private static function blocks(string $raw, string $page, string $country): array {
         if (strlen($raw) > self::LIMIT) { throw new InvalidArgumentException('invalid_snapshot'); }
-        $data = json_decode($raw, true, 16);
-        if (!is_array($data) || !self::keys($data, ['version','scope','blocks']) ||
+        // Preserve the JSON array/object distinction: associative decoding
+        // treats {"0": ...} as a list and {} as an empty array. The offline
+        // planner rejects these malformed snapshots; the writer must too.
+        $decoded = json_decode($raw, false, 16);
+        if (!($decoded instanceof stdClass)) { throw new InvalidArgumentException('invalid_snapshot'); }
+        $data = (array)$decoded;
+        if (!self::keys($data, ['version','scope','blocks']) ||
             $data['version'] !== 1 || $data['scope'] !== 'offline_reviewed_coverage_only' ||
             !is_array($data['blocks']) || count($data['blocks']) > 80 ||
             array_values($data['blocks']) !== $data['blocks']) {
@@ -46,7 +51,9 @@ final class ATN_Reviewed_Coverage_Write {
         }
         $out = [];
         foreach ($data['blocks'] as $block) {
-            if (!is_array($block) || !self::keys($block, ['detailUrl','detailTitle','country','articles']) ||
+            if (!($block instanceof stdClass)) { throw new InvalidArgumentException('invalid_snapshot'); }
+            $block = (array)$block;
+            if (!self::keys($block, ['detailUrl','detailTitle','country','articles']) ||
                 !is_string($block['detailUrl']) || strlen($block['detailUrl']) > 240 || !self::title($block['detailTitle']) ||
                 $block['country'] !== $country || !is_array($block['articles']) ||
                 count($block['articles']) < 1 || count($block['articles']) > 5 ||
@@ -56,14 +63,18 @@ final class ATN_Reviewed_Coverage_Write {
                 throw new InvalidArgumentException('invalid_snapshot');
             }
             $seen = [];
-            foreach ($block['articles'] as $article) {
-                if (!is_array($article) || !self::keys($article, ['url','title']) ||
+            foreach ($block['articles'] as $index => $article) {
+                if (!($article instanceof stdClass)) { throw new InvalidArgumentException('invalid_snapshot'); }
+                $article = (array)$article;
+                if (!self::keys($article, ['url','title']) ||
                     !is_string($article['url']) || !self::title($article['title']) ||
                     !preg_match('~^https://arabiatrend\.com/archives/([1-9][0-9]{0,11})/?$~D',$article['url'],$m) ||
                     isset($seen[$m[1]])) {
                     throw new InvalidArgumentException('invalid_snapshot');
                 }
                 $seen[$m[1]] = true;
+                // Keep the original property order for strict additive checks.
+                $block['articles'][$index] = $article;
             }
             $out[$match[1]] = $block;
         }

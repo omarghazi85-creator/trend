@@ -190,7 +190,11 @@ function hasObfuscatedBrand(value:string):boolean {
  * expose only the ASCII hostname, including inside an HTML source attribute.
  * Keep legitimate internationalized domains and never dereference a URL. */
 function hasExcludedLabel(value:string):boolean {
- return patterns.some(p=>p.test(value))||explicitArabicPattern.test(value)||hasObfuscatedBrand(value);
+ // Match localized Arabic-Indic and Eastern Arabic-Indic digits as their
+ // ASCII equivalents only for editorial screening. Never rewrite display
+ // text, ordinary numeric values, source destinations or stored raw rows.
+ const probe=value.replace(/[\u0660-\u0669\u06f0-\u06f9]/gu,digit=>String(digit.charCodeAt(0)&0x0f));
+ return patterns.some(p=>p.test(probe))||explicitArabicPattern.test(probe)||hasObfuscatedBrand(probe);
 }
 function hasExcludedIdnLabel(value:string):boolean {
  if(!value.includes('xn--'))return false;

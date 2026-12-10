@@ -1304,3 +1304,29 @@ test('HTML entity separators cannot conceal excluded betting brands before snaps
   }
  }
 });
+
+test('localized numeral aliases of excluded betting brands fail admission without changing ordinary numbers',async()=>{
+ const day='2026-12-04';
+ const variants=['bet٣٦٥','bet۳۶۵','bet3٦۵','bet·٣٦٥','بيت٣٦٥','بيت ۳۶۵','بت ٣٦٥','بت۳۶۵'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  const digest=await snapshotDigest(expected);
+  assert.equal(expected.terms.length,1);
+  for(const label of variants){
+   for(const row of [{...base,term:label},{...base,description:label},
+    {...base,sourceUrl:'https://news.example.com/'+encodeURIComponent(label)}]){
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row));
+    const actual=makeTrendSnapshot(country,day,[base,{...row,score:999}]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  for(const label of ['أخبار ٣٦٥ يومًا','سعر البيت ۳۶۵ ألف ريال','Marché ۳۶۵ jours',
+    'wararka ٣٦٥ maalmood','تقرير ٣٦٥','365 days','نتيجة ٣-٦-٥']){
+   const row={...base,term:label};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+label);
+   assert.equal(makeTrendSnapshot(country,day,[row]).terms[0]?.term,label);
+  }
+ }
+});

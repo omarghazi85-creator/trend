@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
-import {RAW_OBSERVATION_MAX_BYTES,requirePrivateRawDirectory} from './raw-observation-spool.mts';
+import {RAW_OBSERVATION_MAX_BYTES,requirePrivateRawDirectory,parseUnambiguousRawJson} from './raw-observation-spool.mts';
 import {makeTrendSnapshot,type TrendRecord,type TrendSnapshot} from './trends.mts';
 
 // Allow headroom for canonical serialization, while bounding allocations.
@@ -40,7 +40,7 @@ export async function replayRawObservationBatch(directory:string,filename:string
   body=bytes.subarray(0,offset);
  }finally{await handle.close();}
  if(createHash('sha256').update(body).digest('hex')!==digest)throw new Error('raw_batch_digest_mismatch');
- const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body)) as {country?:unknown;day?:unknown;rows?:unknown};
+ const input=parseUnambiguousRawJson(new TextDecoder('utf-8',{fatal:true}).decode(body),'invalid_raw_batch') as {country?:unknown;day?:unknown;rows?:unknown};
  if(!input||typeof input!=='object'||Array.isArray(input)||input.country!==country||
     input.day!==day||!Array.isArray(input.rows)||input.rows.length>200)throw new Error('invalid_raw_batch');
  // Never trust historical admission: reapply the current editorial and

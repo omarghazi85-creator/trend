@@ -99,3 +99,37 @@ test('replay rejects a nonprivate historical file before returning any snapshot'
  await chmod(file,0o600);
  assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
 }));
+
+
+test('ambiguous JSON cannot hide excluded observations behind repeated decoded keys',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=JSON.stringify({country,day,rows:[clean,{...clean,source:'youtube',extra:{caption:'Market report'}}]});
+  const invalid=[
+   valid.replace('"country":','"country":"zz","country":'),
+   valid.replace('"term":','"term":"OnlyFans","term":'),
+   valid.replace('"term":','"term":"OnlyFans","te\\u0072m":'),
+   valid.replace('"sourceUrl":','"sourceUrl":"https://onlyfans.com/news","sourceUrl":'),
+   valid.replace('"caption":','"caption":"OnlyFans","caption":'),
+   valid.replace('"rows":','"rows":[],"rows":')
+  ];
+  for(const body of invalid){
+   // These are syntactically valid JSON and the legacy parser silently
+   // discards the earlier value. Never persist an ambiguous envelope.
+   assert.equal(JSON.parse(body).country,country);
+   await assert.rejects(persistRawObservationBatch(directory,body),/invalid_batch/);
+  }
+  const before=await readdir(directory);
+  assert.equal(before.filter(name=>name.startsWith(country+'-')).length,0);
+  for(const body of invalid){
+   const name=await historical(directory,country,body);
+   await assert.rejects(replayRawObservationBatch(directory,name),/invalid_raw_batch/);
+   assert.equal(await readFile(join(directory,name),'utf8'),body);
+  }
+  const stored=await persistRawObservationBatch(directory,valid);
+  assert.equal(stored.accepted,2);
+  const replay=await replayRawObservationBatch(directory,basename(stored.file!));
+  assert.equal(replay.accepted,2);
+  assert.deepEqual(replay.snapshot.terms[0].sources,['google','youtube']);
+ }
+}));

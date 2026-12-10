@@ -11,6 +11,32 @@ import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 export const RAW_OBSERVATION_MAX_BYTES=100000;
 const MAX_ROWS=200;
 
+/** Reject duplicate decoded object keys rather than silently using the last value.
+ * JSON.parse first validates the grammar. The bounded input is then scanned
+ * without recursion, with an independent key set for each object. */
+export function parseUnambiguousRawJson(body:string,errorCode:string):unknown {
+ const parsed:unknown=JSON.parse(body);
+ const containers:Array<Set<string>|null>=[];
+ const tokens=/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/gu;
+ const colon=/[\t\n\r ]*:/y;
+ for(const match of body.matchAll(tokens)){
+  const token=match[0];
+  if(token==='{')containers.push(new Set());
+  else if(token==='[')containers.push(null);
+  else if(token==='}'||token===']')containers.pop();
+  else {
+   const keys=containers[containers.length-1];
+   if(!keys)continue;
+   colon.lastIndex=match.index!+token.length;
+   if(!colon.test(body))continue;
+   const key=JSON.parse(token) as string;
+   if(keys.has(key))throw new Error(errorCode);
+   keys.add(key);
+  }
+ }
+ return parsed;
+}
+
 /** Enforce the private-directory contract at the library boundary too.
  * Normalize trailing separators before lstat so a directory symlink cannot
  * be followed implicitly. The worker and ancestor directories remain trusted.
@@ -68,7 +94,7 @@ export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;
 export async function persistRawObservationBatch(directory:string,inputJson:string):Promise<RawSpoolResult>{
  if(Buffer.byteLength(inputJson,'utf8')>RAW_OBSERVATION_MAX_BYTES)throw new Error('payload_too_large');
  directory=await requirePrivateRawDirectory(directory);
- const input=JSON.parse(inputJson) as {country?:unknown;day?:unknown;rows?:unknown};
+ const input=parseUnambiguousRawJson(inputJson,'invalid_batch') as {country?:unknown;day?:unknown;rows?:unknown};
  if(!input||typeof input!=='object'||Array.isArray(input)||
     typeof input.country!=='string'||typeof input.day!=='string'||
     !Array.isArray(input.rows)||input.rows.length>MAX_ROWS)throw new Error('invalid_batch');

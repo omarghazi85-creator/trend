@@ -64,12 +64,20 @@ final class ATN_Community_Admin_Read {
         if (!is_int($now) || $now < 1) { throw new RuntimeException('invalid_clock'); }
         return (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Asia/Riyadh'))->format('Y-m-d');
     }
+    // Keep read projections and cursors within the same exact integer range as writes and JavaScript.
+    private function revision($raw): int {
+        if ((!is_int($raw) && (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,15}$/D', $raw))) ||
+            filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return (int) $raw;
+    }
     private function member(array $r, string $today): array {
         $number = 'AT-' . str_pad((string) $r['id'], 6, '0', STR_PAD_LEFT);
         $this->id($number);
         return ['number'=>$number,'country'=>$r['country'],'level'=>$r['level'],
             'joined_on'=>$r['joined_on'],'expires_on'=>$r['expires_on'],
-            'suspended'=>(bool) $r['suspended'],'revision'=>(int) $r['revision'],
+            'suspended'=>(bool) $r['suspended'],'revision'=>$this->revision($r['revision'] ?? null),
             'status'=>ATN_Community_Membership::status($r, $today)];
     }
     public function find(string $number): ?array {
@@ -99,7 +107,7 @@ final class ATN_Community_Admin_Read {
         $this->authorize();
         $id = $this->id($number);
         $this->pageSize($limit);
-        if ($afterRevision < 0) { throw new InvalidArgumentException('invalid_revision'); }
+        if ($afterRevision < 0 || $afterRevision > 9007199254740991) { throw new InvalidArgumentException('invalid_revision'); }
         $rows = $this->rows("SELECT actor_user_id,old_level,new_level,old_suspended,new_suspended,revision,changed_at
             FROM {$this->audit} WHERE member_id = %s AND revision > %d ORDER BY revision ASC LIMIT %d",
             $id, $afterRevision, $limit + 1);
@@ -108,7 +116,7 @@ final class ATN_Community_Admin_Read {
         foreach (array_slice($rows, 0, $limit) as $r) {
             $items[] = ['actor_user_id'=>(int) $r['actor_user_id'],'old_level'=>$r['old_level'],
                 'new_level'=>$r['new_level'],'old_suspended'=>(bool) $r['old_suspended'],
-                'new_suspended'=>(bool) $r['new_suspended'],'revision'=>(int) $r['revision'],
+                'new_suspended'=>(bool) $r['new_suspended'],'revision'=>$this->revision($r['revision'] ?? null),
                 'changed_at_utc'=>$r['changed_at']];
         }
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['revision'] : null];

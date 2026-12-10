@@ -62,3 +62,14 @@ test('invalid cursors, excessive limits and storage errors fail closed',()=>{
  const [errors,calls]=run("$out=[];foreach([fn()=>$r->find('AT-0000007'),fn()=>$r->members(null,21),fn()=>$r->members('AT-000000',1),fn()=>$r->history('AT-000007',-1)] as $f)$out[]=failure($f);$before=$db->calls;$db->last_error='private SQL';$out[]=failure(fn()=>$r->members());echo json_encode([$out,$before]);");
  assert.deepEqual(errors,['invalid_membership_identity','invalid_page_size','invalid_membership_identity','invalid_revision','membership_storage_error']);assert.deepEqual(calls,[]);
 });
+
+test('admin read projections reject corrupt or unsafe revisions rather than coercing them',()=>{
+ const [out,good,cursor,before]=run("$out=[];foreach([0,'0',-1,'01','+1',' 1','1e2','1.0',1.0,true,null,'9007199254740992',9007199254740992,'18446744073709551615',[]] as $bad){$db->members[0]['revision']=$bad;$out[]=failure(fn()=>$r->find('AT-000007'));$out[]=failure(fn()=>$r->members(null,2));} $db->members[0]['revision']='9007199254740991';$db->audit[2]['revision']='9007199254740991';$good=[$r->find('AT-000007')['revision'],$r->history('AT-000007',4)['items'][0]['revision']];$db->calls=[];$cursor=failure(fn()=>$r->history('AT-000007',9007199254740992));echo json_encode([$out,$good,$cursor,$db->calls]);");
+ assert.deepEqual(out,Array(30).fill('membership_storage_error'));
+ assert.deepEqual(good,[Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER]);
+ assert.equal(cursor,'invalid_revision');assert.deepEqual(before,[]);
+});
+test('admin history refuses unsafe stored revisions before issuing a pagination cursor',()=>{
+ const out=run("$db->audit[0]['revision']='9007199254740992';echo json_encode(failure(fn()=>$r->history('AT-000007',0,1)));");
+ assert.equal(out,'membership_storage_error');
+});

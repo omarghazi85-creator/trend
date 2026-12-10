@@ -1,8 +1,9 @@
 import {parseUnambiguousJson} from './unambiguous-json.mts';
 /** Bound JSON streams by UTF-8 bytes before parsing or allocating strings.
  * Shared by authenticated preview requests and the read-only archive transport.
+ * Reject ambiguous decoded keys by default on both request and response paths.
  */
-export async function readBoundedJsonStream(body:ReadableStream<Uint8Array>|null,declared:string|null,maxBytes:number,signal?:AbortSignal,requireDeclaredMatch=false,rejectDuplicateKeys=false):Promise<unknown>{
+export async function readBoundedJsonStream(body:ReadableStream<Uint8Array>|null,declared:string|null,maxBytes:number,signal?:AbortSignal,requireDeclaredMatch=false,rejectDuplicateKeys=true):Promise<unknown>{
  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>maxBytes)){
   // Request cancellation but never wait for an uncooperative upstream.
   if(body)void body.cancel('payload_too_large').catch(()=>{});

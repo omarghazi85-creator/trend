@@ -133,3 +133,21 @@ test('cooperative reads preserve valid Arabic JSON and the exact byte limit',asy
  assert.deepEqual(await readBoundedJsonStream(body,String(input.length),input.length,new AbortController().signal),expected);
  assert.equal(body.locked,false);
 });
+
+for(const raw of ['{"writeDrafts":false,"writeDrafts":true}','{"country":"sd","co\\u0075ntry":"eg"}','{"rows":[{"title":"مرفوض","title":"مقبول"}]}','[{"id":5,"id":6}]','{"status":"publish","st\\u0061tus":"draft"}','{"posts":[],"posts":[{}]}']){
+ test('reject duplicate decoded keys by default '+raw,async()=>{
+  const bytes=encode(raw);
+  const req=new Request('https://preview.example',{method:'POST',body:raw});
+  await assert.rejects(readBoundedJson(req,bytes.length),{message:'invalid_json'});
+  assert.equal(req.body?.locked,false);
+  const body=new ReadableStream<Uint8Array>({start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b));c.close();}});
+  await assert.rejects(readBoundedJsonStream(body,String(bytes.length),bytes.length,undefined,true),{message:'invalid_json'});
+  assert.equal(body.locked,false);
+ });
+}
+for(const country of ['sa','eg','sd','so','dj','km'])test('independent object keys remain valid '+country,async()=>{
+ const valid={country,rows:[{title:'أخبار الاقتصاد'},{title:'أخبار الرياضة'}],note:'"title":'};
+ const raw=JSON.stringify(valid),bytes=encode(raw);
+ assert.deepEqual(await readBoundedJson(new Request('https://preview.example',{method:'POST',body:raw}),bytes.length),valid);
+ assert.deepEqual(await readBoundedJsonStream(new Response(raw).body,String(bytes.length),bytes.length,undefined,true),valid);
+});

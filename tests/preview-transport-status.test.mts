@@ -48,3 +48,27 @@ for(const type of [undefined,'application/json','Application/JSON; charset=UTF-8
  globalThis.fetch=async(_url,opts)=>{const verb=opts?.method??'GET';calls.push(verb);return new Response(new TextEncoder().encode(JSON.stringify(verb==='GET'?[]:created)),{status:verb==='GET'?200:201,headers:type===undefined?{}:{'content-type':type}});};
  try{const res=await preview(request());assert.equal(res.status,200);assert.equal((await res.json()).results[0].action,'created_draft');assert.deepEqual(calls,['GET','POST']);}finally{globalThis.fetch=old;}
 });
+
+test('ambiguous draft intent is rejected before any WordPress request',async()=>{
+ const old=globalThis.fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json([]);};
+ const raw=JSON.stringify({candidates:[candidate],writeDrafts:true}).replace('"writeDrafts":true','"writeDrafts":false,"writeDrafts":true');
+ try{
+  const req=new Request(request().url,{method:'POST',headers:request().headers,body:raw});
+  const res=await preview(req);assert.equal(res.status,400);assert.equal((await res.json()).error,'invalid_json');assert.equal(calls,0);
+ }finally{globalThis.fetch=old;}
+});
+for(const method of ['GET','POST'])test(method+' rejects ambiguous WordPress identity instead of confirming a result',async()=>{
+ const old=globalThis.fetch;const calls:string[]=[];
+ globalThis.fetch=async(_url,opts)=>{
+  const verb=opts?.method??'GET';calls.push(verb);
+  if(verb!==method)return Response.json(verb==='GET'?[]:created);
+  const raw=JSON.stringify(verb==='GET'?[created]:created).replace('"id":991','"id":990,"\\u0069d":991');
+  return new Response(raw,{headers:{'content-type':'application/json'}});
+ };
+ try{
+  const res=await preview(request());assert.equal(res.status,502);
+  assert.equal((await res.json()).error,method==='GET'?'wordpress_lookup_not_confirmed':'wordpress_draft_not_confirmed');
+  assert.deepEqual(calls,method==='GET'?['GET']:['GET','POST']);
+ }finally{globalThis.fetch=old;}
+});

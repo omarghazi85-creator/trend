@@ -322,3 +322,30 @@ test('a valid Media RSS player cannot mask malformed XML attribute groups before
   assert.equal(await readFile(join(directory,name),'utf8'),input);
  }
 }));
+
+
+test('flattened meta refresh directives cannot enter raw storage or historical replay',()=>withDirectory(async directory=>{
+ const keys=['http-equiv','http_equiv','httpEquiv','html:http-equiv','@_http-equiv','http%2Dequiv'];
+ const directives=['refresh','ReFrEsH','re%66resh','re\u200bfresh',' refresh ','ｒｅｆｒｅｓｈ'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[base,{...base,extra:{'http-equiv':'content-type',content:'text/html'}},{...base,extra:{refresh:'market update'}}];
+  const invalid=keys.flatMap(key=>directives.map(directive=>({...base,extra:{[key]:directive,content:'0;url=/relative'}})));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.status,'stored',country);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  const saved=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(saved.rows.length,valid.length,country);
+  assert.equal(JSON.stringify(saved).includes('/relative'),false);
+  for(const expected of valid)assert.ok(saved.rows.some((actual:unknown)=>{try{assert.deepEqual(actual,expected);return true;}catch{return false;}}),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  await writeFile(join(directory,name),input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(await readFile(join(directory,name),'utf8'),input);
+ }
+}));

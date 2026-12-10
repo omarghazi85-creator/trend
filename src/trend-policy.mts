@@ -602,6 +602,17 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Apply the existing exact attribute rules after stripping that prefix too;
   // e.g. html:srcset, html:ping, html:poster and html:srcdoc are not prose.
   const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media|html):?/iu,'');
+  // HTML adapters may flatten a meta refresh into http-equiv and content.
+  // The markup gate already excludes meta elements; reject the equivalent
+  // redirect directive before it can enter raw storage or historical replay.
+  if(/^httpequiv$/iu.test(pluralDestinationKey)){
+   if(entry!==undefined&&entry!==null){
+    if(typeof entry!=='string')return false;
+    const directive=decodeEditorialText(entry);
+    if(directive===null||/^refresh$/iu.test(directive.normalize('NFKC')
+       .replace(/[\s\p{Cc}\p{Default_Ignorable_Code_Point}]/gu,'')))return false;
+   }
+  }
   // A structured GUID carries RSS permalink semantics, not generic prose.
   if(/^(?:rss:?)?guid$/iu.test(compactDestinationKey)){
    if(entry===undefined||entry===null)return true;

@@ -59,3 +59,18 @@ test('WordPress admin adapter requires cookie session and manage_options indepen
  const x=run("$w=ATN_Community_Admin::wordpress($db,1796428800);$cap=false;$a=failure(fn()=>$w->decide('POST','ok','AT-000007',1,'suspend'));$cap=true;$session='';$b=failure(fn()=>$w->decide('POST','ok','AT-000007',1,'suspend'));$session='cookie';$c=failure(fn()=>$w->decide('POST','bad','AT-000007',1,'suspend'));echo json_encode([$a,$b,$c,$db->calls]);");
  assert.deepEqual(x,['administrator_required','administrator_required','invalid_csrf',[]]);
 });
+
+test('admin revision ceiling preserves browser-safe revisions and refuses overflowing writes',()=>{
+ const [first,overflow,noop,invalid,logs,calls]=run("$db->row['revision']='9007199254740990';$first=$a->decide('POST','ok','AT-000007',9007199254740990,'suspend');$overflow=failure(fn()=>$a->decide('POST','ok','AT-000007',9007199254740991,'reactivate'));$noop=$a->decide('POST','ok','AT-000007',9007199254740991,'suspend');$invalid=failure(fn()=>$a->decide('POST','ok','AT-000007',9007199254740992,'suspend'));echo json_encode([$first,$overflow,$noop,$invalid,$db->audit,$db->calls]);");
+ assert.equal(first.revision,9007199254740991);assert.equal(overflow,'membership_revision_out_of_range');
+ assert.equal(noop.changed,false);assert.equal(noop.revision,9007199254740991);assert.equal(invalid,'invalid_membership_identity');
+ assert.equal(logs.length,1);assert.equal(logs[0].revision,9007199254740991);
+ assert.equal(calls.filter((x:any)=>Array.isArray(x)&&x[0]==='update').length,1);
+ assert.equal(calls.filter((x:any)=>x==='ROLLBACK').length,1);
+});
+test('corrupt persisted revisions are not coerced into authorized decisions',()=>{
+ const [errors,logs,calls]=run("$out=[];foreach(['1bad','01',true,1.0,null,'9007199254740992'] as $v){$db->row['revision']=$v;$out[]=failure(fn()=>$a->decide('POST','ok','AT-000007',1,'suspend'));}echo json_encode([$out,$db->audit,$db->calls]);");
+ assert.deepEqual(errors,Array(6).fill('membership_storage_error'));assert.deepEqual(logs,[]);
+ assert.equal(calls.filter((x:any)=>x==='ROLLBACK').length,6);
+ assert.ok(!calls.some((x:any)=>Array.isArray(x)&&x[0]==='update'));assert.ok(!calls.includes('COMMIT'));
+});

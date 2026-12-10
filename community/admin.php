@@ -73,7 +73,7 @@ final class ATN_Community_Admin {
         if ($nonce === '' || strlen($nonce) > 256 || ($this->csrf)($nonce) !== true) {
             throw new DomainException('invalid_csrf');
         }
-        if (!preg_match('/^AT-[0-9]{6,18}$/D', $number) || $revision < 1 || $revision === PHP_INT_MAX) {
+        if (!preg_match('/^AT-[0-9]{6,18}$/D', $number) || $revision < 1 || $revision > 9007199254740991) {
             throw new InvalidArgumentException('invalid_membership_identity');
         }
         $id = ltrim(substr($number, 3), '0');
@@ -94,7 +94,14 @@ final class ATN_Community_Admin {
             $row = $this->db->get_row($sql, 'ARRAY_A');
             if ($this->db->last_error !== '') { throw new RuntimeException('membership_storage_error'); }
             if ($row === null) { throw new DomainException('membership_not_found'); }
-            if ((int) $row['revision'] !== $revision) { throw new DomainException('stale_revision'); }
+            // The owner adapter and browser share the safe integer ceiling.
+            // Reject partial numeric strings and corrupt stored values before CAS.
+            $raw = $row['revision'] ?? null;
+            if ((!is_int($raw) && (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,15}$/D', $raw))) ||
+                filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false) {
+                throw new RuntimeException('membership_storage_error');
+            }
+            if ((int) $raw !== $revision) { throw new DomainException('stale_revision'); }
             if (!in_array($row['level'], ATN_Community_Membership::LEVELS, true) ||
                 !in_array((string) $row['suspended'], ['0','1'], true)) {
                 throw new RuntimeException('membership_storage_error');
@@ -104,6 +111,11 @@ final class ATN_Community_Admin {
             $newLevel = $action === 'level' ? $level : $oldLevel;
             $newSuspended = $action === 'suspend' ? 1 : ($action === 'reactivate' ? 0 : $oldSuspended);
             $changed = $oldLevel !== $newLevel || $oldSuspended !== $newSuspended;
+            // A no-op remains valid at the ceiling; a mutation must not persist
+            // an integer which the browser cannot round-trip exactly.
+            if ($changed && $revision >= 9007199254740991) {
+                throw new DomainException('membership_revision_out_of_range');
+            }
             $next = $revision + (int) $changed;
             if ($changed) {
                 $result = $this->db->update($this->members,

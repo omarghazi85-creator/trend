@@ -1277,3 +1277,30 @@ test('explicit zero-opacity title markup is rejected before raw admission in six
   }
  }
 });
+
+test('HTML entity separators cannot conceal excluded betting brands before snapshot admission',async()=>{
+ const day='2026-12-04';
+ const variants=['bet&middot;365','bet&CenterDot;365','bet&bullet;365',
+  'bet&UnderBar;365','bet&plus;365','bet&middot365','bet&amp;CenterDot;365'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  const digest=await snapshotDigest(expected);
+  assert.equal(expected.terms.length,1);
+  for(const label of variants){
+   for(const row of [{...base,term:label},{...base,description:label},
+    {...base,sourceUrl:'https://news.example.com/'+label}]){
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(row));
+    const actual=makeTrendSnapshot(country,day,[base,{...row,score:999}]);
+    assert.deepEqual(actual,expected);
+    assert.equal(await snapshotDigest(actual),digest);
+   }
+  }
+  for(const label of ['Marché &middot; économie','Marché &CenterDot; économie',
+    'Sports &bullet; actualités','Economic&UnderBar;report','2 &plus; 2']){
+   const row={...base,term:label};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+label);
+   assert.equal(makeTrendSnapshot(country,day,[row]).terms.length,1);
+  }
+ }
+});

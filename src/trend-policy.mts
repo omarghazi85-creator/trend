@@ -25,7 +25,9 @@ const NAMED_ENTITIES:Record<string,string>={
  // HTML5 named punctuation is interpreted by browsers inside attributes.
  // Decode before source and executable-scheme checks, not after admission.
  colon:':',sol:'/',bsol:'\\',period:'.',lowbar:'_',hyphen:'-',
- lpar:'(',rpar:')'
+ lpar:'(',rpar:')',
+ // HTML5 aliases for separators already screened by distinctive-brand matching.
+ middot:'·',centerdot:'·',bullet:'•',underbar:'_',plus:'+'
 };
 // Common named Latin letter references occur in French-language feeds.
 // Preserve the original letter case for display; existing brand matching
@@ -68,7 +70,7 @@ export function decodeHtmlEntities(raw:string):string {
  // HTML parsers also recognize these two legacy references without a semicolon.
  // In particular, a soft hyphen can split a prohibited brand in plain feed text.
  // Decode only these legacy separators, not arbitrary entity-like substrings.
- }).replace(/&shy(?!;)/g,'\u00ad').replace(/&nbsp(?!;)/g,' ')
+ }).replace(/&middot(?!;)/g,'·').replace(/&shy(?!;)/g,'\u00ad').replace(/&nbsp(?!;)/g,' ')
   // HTML text parsers recognize these legacy punctuation references without
   // a semicolon, including when immediately followed by a tag name. Resolve
   // them before the title and active-markup gates, not after admission.

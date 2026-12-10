@@ -56,6 +56,8 @@ function validReviewShape(post:PublishedCoverage):boolean {
  const {countries,reviewedLinks}=post;
  if(countries!==undefined&&!Array.isArray(countries))return false;
  if(reviewedLinks!==undefined&&!Array.isArray(reviewedLinks))return false;
+ // Preserve the href budget error when both input lists exceed their caps.
+ if(!Array.isArray(post.hrefs)||post.hrefs.length>100)throw new Error('editorial_href_limit');
  if((reviewedLinks?.length??0)>100||(countries?.length??0)>22)throw new Error('editorial_review_limit');
  return (countries??[]).every(validCountry)&&(reviewedLinks??[]).every(review=>
   review!==null&&typeof review==='object'&&!Array.isArray(review)&&typeof review.detailUrl==='string');

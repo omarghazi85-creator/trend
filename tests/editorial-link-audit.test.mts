@@ -292,3 +292,29 @@ test('control characters and bidi overrides cannot create reciprocal editorial a
   }
  }
 });
+
+test('malformed runtime country and review evidence cannot approve an article or crash unrelated coverage',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country);
+  const d=detail(url,{country});
+  const good=article([url],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const unrelated={...good,url:root+'/archives/88094',title:'تغطية مستقلة للأسواق'};
+  const malformed=[
+   {countries:country},{countries:{0:country,length:1}},{countries:null},{countries:[country,'xx']},
+   {reviewedLinks:null},{reviewedLinks:'x'},{reviewedLinks:{}},
+   {reviewedLinks:[...good.reviewedLinks,null]},{reviewedLinks:[...good.reviewedLinks,{}]},
+   {reviewedLinks:[...good.reviewedLinks,[]]},{reviewedLinks:[...good.reviewedLinks,{detailUrl:42}]}
+  ];
+  for(const extra of malformed){
+   const bad={...good,...extra} as unknown as typeof good;
+   assert.deepEqual(auditEditorialLinks([d],[bad]).reverseLinks,[]);
+   for(const posts of [[good,{...bad,url:good.url+'/'},unrelated],[bad,good,unrelated]]){
+    assert.deepEqual(auditEditorialLinks([d],posts).reverseLinks,[{detailUrl:url,articles:[{url:unrelated.url,title:unrelated.title}]}]);
+    const html=renderReviewedEditorialCoverage(url,[d],posts);
+    assert.ok(!html.includes(good.url));
+    assert.ok(html.includes(unrelated.url));
+   }
+  }
+  assert.deepEqual(auditEditorialLinks([d],[good]).reverseLinks,[{detailUrl:url,articles:[{url:good.url,title:good.title}]}]);
+ }
+});

@@ -50,6 +50,16 @@ function label(value:unknown):value is string {
  // an otherwise safe title. Preserve normal Arabic, accents and directional marks.
  return typeof value==='string'&&value.length<=240&&!/[<>\p{Cc}\u202a-\u202e]/u.test(value)&&isEditorialTitleAllowed(value);
 }
+// Runtime evidence may originate in JSON, not just typed callers. A string
+// country has an includes() method too; it must never count as a country list.
+function validReviewShape(post:PublishedCoverage):boolean {
+ const {countries,reviewedLinks}=post;
+ if(countries!==undefined&&!Array.isArray(countries))return false;
+ if(reviewedLinks!==undefined&&!Array.isArray(reviewedLinks))return false;
+ if((reviewedLinks?.length??0)>100||(countries?.length??0)>22)throw new Error('editorial_review_limit');
+ return (countries??[]).every(validCountry)&&(reviewedLinks??[]).every(review=>
+  review!==null&&typeof review==='object'&&!Array.isArray(review)&&typeof review.detailUrl==='string');
+}
 export function auditEditorialLinks(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
  if(details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');
  const checked=new Map<string,CheckedTrendDetail>();
@@ -78,7 +88,7 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  const withheld=new Set<string>();
  for(const post of coverage){
   const key=articleIdentity(post.url);
-  if(key&&(post.status!=='publish'||post.reviewed!==true||!label(post.title)))withheld.add(key);
+  if(key&&(post.status!=='publish'||post.reviewed!==true||!label(post.title)||!validReviewShape(post)))withheld.add(key);
  }
  for(const post of coverage){
   const articleKey=articleIdentity(post.url);
@@ -87,7 +97,6 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
   if(seenArticles.has(articleKey))throw new Error('duplicate_editorial_article');
   seenArticles.add(articleKey);
   // A published hyperlink is not proof of topical or geographic relevance.
-  if((post.reviewedLinks?.length??0)>100||(post.countries?.length??0)>22)throw new Error('editorial_review_limit');
   const reviewedPairs=new Map<string,string>();
   const conflictingPairs=new Set<string>();
   for(const review of post.reviewedLinks??[]){

@@ -33,7 +33,7 @@ function wordpressPages(snapshot:ReturnType<typeof buildEditorialCoverageSnapsho
 try{
  const args=process.argv.slice(2);
  if(args.length>1||(args.length===1&&!['--wordpress-pages','--wordpress-merge','--wordpress-preflight'].includes(args[0])))throw new Error('invalid_editorial_evidence');
- const input=await readBoundedJsonStream(Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,null,1_500_000);
+ const input=await readBoundedJsonStream(Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,null,1_500_000,undefined,false,true);
  const snapshot=buildEditorialCoverageSnapshot(input);
  if(args[0]==='--wordpress-merge'||args[0]==='--wordpress-preflight'){
   const candidate=wordpressPages(snapshot);

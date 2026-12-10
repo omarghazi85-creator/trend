@@ -372,3 +372,46 @@ test('PHP coverage preview distinguishes JSON objects from lists before acceptin
   }
  }
 });
+
+
+test('offline coverage rejects duplicate decoded evidence and metadata keys before producing a review plan',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(raw:string,...args:string[])=>spawnSync(process.execPath,['--experimental-strip-types',script,...args],{
+  input:raw,encoding:'utf8',timeout:5000
+ });
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c),pageUrl=focus(c).split('?')[0];
+  const prior={url:root+'/archives/456',title:'تقرير سابق عن الأسواق'};
+  const block={detailUrl:focus(c),detailTitle:s.details[0].title,country:c,articles:[prior]};
+  const old=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[block]});
+  const input=JSON.stringify({...s,currentPages:[{pageUrl,metaValue:old}]});
+  const good=run(input,'--wordpress-merge');assert.equal(good.status,0,good.stderr);
+  const plan=JSON.parse(good.stdout);assert.equal(plan.updates.length,1);
+  const preflight=JSON.stringify({...JSON.parse(input),reviewedPlan:plan});
+  assert.equal(run(preflight,'--wordpress-preflight').status,0);
+  const ambiguous=[
+   input.replace('"coverage":','"coverage":[],"coverage":'),
+   input.replace('"reviewed":true','"reviewed":false,"rev\\u0069ewed":true'),
+   input.replace('"topicMatch":true','"topicMatch":false,"topicMatch":true'),
+   input.replace('"checked":true','"checked":false,"checked":true')
+  ];
+  for(const raw of ambiguous){
+   assert.notEqual(raw,input);
+   assert.doesNotThrow(()=>JSON.parse(raw));
+   for(const flag of ['--wordpress-pages','--wordpress-merge']){
+    const bad=run(raw,flag);assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
+   }
+  }
+  for(const metaValue of [
+   old.replace('"blocks":','"blocks":[],"blocks":'),
+   old.replace('"country":','"country":"zz","co\\u0075ntry":'),
+   old.replace('"url":','"url":"https://arabiatrend.com/archives/999","url":')
+  ]){
+   assert.notEqual(metaValue,old);assert.doesNotThrow(()=>JSON.parse(metaValue));
+   const bad=run(JSON.stringify({...s,currentPages:[{pageUrl,metaValue}]}),'--wordpress-merge');
+   assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
+  }
+  const duplicatePlan=preflight.replace('"reviewedPlan":','"reviewedPlan":null,"reviewedPlan":');
+  const bad=run(duplicatePlan,'--wordpress-preflight');assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
+ }
+});

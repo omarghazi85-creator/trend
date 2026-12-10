@@ -1,3 +1,4 @@
+import {parseUnambiguousJson} from './unambiguous-json.mts';
 import {isDeepStrictEqual} from 'node:util';
 import {isEditorialTitleAllowed} from './trend-policy.mts';
 
@@ -24,7 +25,8 @@ function title(value:unknown):value is string{return typeof value==='string'&&va
 function readBlocks(raw:string,pageUrl:string):Block[]{
  const country=pagePattern.exec(pageUrl)?.[1];
  if(!country||pageUrl.length>240||Buffer.byteLength(raw,'utf8')>LIMIT)return fail();
- const data:unknown=JSON.parse(raw);
+ let data:unknown;
+ try{data=parseUnambiguousJson(raw,'wordpress_coverage_merge_conflict');}catch{return fail();}
  if(!record(data)||!keys(data,['version','scope','blocks'])||data.version!==1||data.scope!==SCOPE||!Array.isArray(data.blocks)||data.blocks.length>80)return fail();
  const seen=new Set<string>();
  const result:Block[]=[];

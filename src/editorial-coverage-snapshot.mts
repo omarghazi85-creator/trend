@@ -42,6 +42,11 @@ export function buildEditorialCoverageSnapshot(input:unknown){
  // Keep clean reports backward-compatible; do not expose unrelated hrefs.
  const randomPostDiagnostics=audited.articles.flatMap(article=>article.randomPostDetailUrls?.length
   ?[{articleUrl:article.articleUrl,detailUrls:article.randomPostDetailUrls}]:[]);
+ // A valid reciprocal link does not excuse a second unverified link. Expose
+ // only observed internal detail URLs in the offline report, not import data.
+ const unverifiedDetailDiagnostics=audited.articles.flatMap(article=>article.unverifiedDetails?.length
+  ?[{articleUrl:article.articleUrl,details:article.unverifiedDetails}]:[]);
  return {version:1,scope:'offline_reviewed_coverage_only',blocks,
-  ...(randomPostDiagnostics.length?{randomPostDiagnostics}:{})};
+  ...(randomPostDiagnostics.length?{randomPostDiagnostics}:{}),
+  ...(unverifiedDetailDiagnostics.length?{unverifiedDetailDiagnostics}:{})};
 }

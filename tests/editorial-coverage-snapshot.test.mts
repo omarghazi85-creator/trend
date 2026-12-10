@@ -415,3 +415,20 @@ test('offline coverage rejects duplicate decoded evidence and metadata keys befo
   const bad=run(duplicatePlan,'--wordpress-preflight');assert.equal(bad.status,1,bad.stderr);assert.equal(bad.stdout,'');
  }
 });
+
+
+test('unverified detail diagnostics stay offline and never enter WordPress candidates',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c),p=s.coverage[0],missing=focus(c).replace('b'.repeat(16),'d'.repeat(16));
+  const input={...s,coverage:[{...p,hrefs:[...p.hrefs,missing]}]};
+  const out=buildEditorialCoverageSnapshot(input);
+  assert.deepEqual(out.blocks,buildEditorialCoverageSnapshot(s).blocks);
+  assert.deepEqual(out.unverifiedDetailDiagnostics,[{articleUrl:p.url,details:[{detailUrl:missing,reason:'missing_checked_detail'}]}]);
+  const run=(flag:string)=>spawnSync(process.execPath,['--experimental-strip-types',script,flag],{input:JSON.stringify(input),encoding:'utf8',timeout:5000});
+  const result=run('--wordpress-pages');assert.equal(result.status,0,result.stderr);
+  const output=JSON.parse(result.stdout);
+  assert.equal(output.unverifiedDetailDiagnostics,undefined);
+  assert.ok(!result.stdout.includes(missing));
+ }
+});

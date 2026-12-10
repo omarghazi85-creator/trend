@@ -4,6 +4,7 @@
 import {isEditorialTitleAllowed} from './trend-policy.mts';
 
 export type CheckedTrendDetail = {url:string; title:string; checked:boolean; country?:string};
+export type UnverifiedDetailReason = 'conflicting_checked_detail'|'missing_checked_detail'|'conflicting_review'|'missing_review'|'country_mismatch';
 export type ReviewedEditorialLink = {detailUrl:string; country:string; topicMatch:boolean};
 export type PublishedCoverage = {url:string; title:string; status:string; reviewed:boolean; hrefs:readonly string[]; countries?:readonly string[]; reviewedLinks?:readonly ReviewedEditorialLink[]};
 const ORIGIN='https://arabiatrend.com';
@@ -65,7 +66,7 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
   if(prev&&(prev.title!==detail.title||prev.country!==detail.country)){ambiguous.add(key);checked.delete(key);continue;}
   if(!ambiguous.has(key)&&!prev)checked.set(key,detail);
  }
- const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[];randomPostDetailUrls?:string[]}>=[];
+ const results:Array<{articleUrl:string;articleTitle:string;state:'linked'|'missing_verified_detail'|'unverified_detail';detailUrls:string[];randomPostDetailUrls?:string[];unverifiedDetails?:Array<{detailUrl:string;reason:UnverifiedDetailReason}>}>=[];
  const reverse=new Map<string,Array<{url:string;title:string}>>();
  const seenArticles=new Set<string>();
  // A withdrawn, unreviewed or invalid observation for the same article is
@@ -97,7 +98,8 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
    if(previous&&previous!==review.country)conflictingPairs.add(key);
    else reviewedPairs.set(key,review.country);
   }
-  const matched=new Set<string>();const randomPostDetailUrls=new Set<string>();let unverified=false;
+  const matched=new Set<string>();const randomPostDetailUrls=new Set<string>();
+  const unverifiedDetails=new Map<string,UnverifiedDetailReason>();let unverified=false;
   for(const href of post.hrefs){
    // Visitor HTML can legitimately contain root-relative internal hrefs.
    // Expand only a single leading slash against the fixed article origin;
@@ -110,14 +112,19 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
     continue;
    }
    const detail=checked.get(key);
-   if(!detail||conflictingPairs.has(key)||!reviewedPairs.has(key)||reviewedPairs.get(key)!==detail.country){unverified=true;continue;}
+   // Keep exact observed internal hrefs and reasons for diagnosis, even when
+   // another detail on the same article is valid. Never promote them to links.
+   const reason:UnverifiedDetailReason|null=ambiguous.has(key)?'conflicting_checked_detail':!detail?'missing_checked_detail':
+    conflictingPairs.has(key)?'conflicting_review':!reviewedPairs.has(key)?'missing_review':
+    reviewedPairs.get(key)!==detail.country?'country_mismatch':null;
+   if(reason!==null||!detail){unverified=true;unverifiedDetails.set(href,reason??'missing_checked_detail');continue;}
    if(matched.has(detail.url))continue;
    matched.add(detail.url);
    const linked=reverse.get(detail.url)??[];
    linked.push({url:post.url,title:post.title});
    reverse.set(detail.url,linked);
   }
-  results.push({articleUrl:post.url,articleTitle:post.title,state:matched.size?'linked':unverified?'unverified_detail':'missing_verified_detail',detailUrls:[...matched],...(randomPostDetailUrls.size?{randomPostDetailUrls:[...randomPostDetailUrls]}:{})});
+  results.push({articleUrl:post.url,articleTitle:post.title,state:matched.size?'linked':unverified?'unverified_detail':'missing_verified_detail',detailUrls:[...matched],...(randomPostDetailUrls.size?{randomPostDetailUrls:[...randomPostDetailUrls]}:{}),...(unverifiedDetails.size?{unverifiedDetails:[...unverifiedDetails].map(([detailUrl,reason])=>({detailUrl,reason}))}:{})});
  }
  return {articles:results,reverseLinks:[...reverse].map(([detailUrl,articles])=>({detailUrl,articles}))};
 }

@@ -243,3 +243,24 @@ test('root-relative observed hrefs resolve only to explicitly reviewed internal 
   assert.deepEqual(result.reverseLinks,[]);
  }
 });
+
+
+test('mixed reviewed and unverified detail links retain specific offline reasons across six countries',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const approved=focused(country), other=country==='eg'?'sa':'eg';
+  const variant=(digit:string)=>approved.replace('b'.repeat(16),digit.repeat(16));
+  const missing=variant('1'), conflicting=variant('2'), noReview=variant('3'), rejected=variant('4'), wrongCountry=variant('5');
+  const relative=missing.slice(root.length);
+  const hrefs=[approved,relative,relative,conflicting,noReview,rejected,wrongCountry,'https://media.example.com/video'];
+  const evidence=[detail(approved,{country}),detail(conflicting,{country}),detail(conflicting,{country,title:'عنوان مختلف'}),detail(noReview,{country}),detail(rejected,{country}),detail(wrongCountry,{country})];
+  const reviews=[{detailUrl:approved,country,topicMatch:true},{detailUrl:conflicting,country,topicMatch:true},{detailUrl:rejected,country,topicMatch:false},{detailUrl:wrongCountry,country:other,topicMatch:true}];
+  const post=article(hrefs,{countries:[country,other],reviewedLinks:reviews});
+  const out=auditEditorialLinks(evidence,[post]);
+  assert.equal(out.articles[0].state,'linked');
+  assert.deepEqual(out.articles[0].detailUrls,[approved]);
+  assert.deepEqual(out.articles[0].unverifiedDetails,[{detailUrl:relative,reason:'missing_checked_detail'},{detailUrl:conflicting,reason:'conflicting_checked_detail'},{detailUrl:noReview,reason:'missing_review'},{detailUrl:rejected,reason:'conflicting_review'},{detailUrl:wrongCountry,reason:'country_mismatch'}]);
+  assert.deepEqual(out.reverseLinks.map(row=>row.detailUrl),[approved]);
+  for(const url of [missing,conflicting,noReview,rejected,wrongCountry])assert.equal(renderReviewedEditorialCoverage(url,evidence,[post]),'');
+  assert.equal(auditEditorialLinks([detail(approved,{country})],[article([approved],{countries:[country],reviewedLinks:[reviews[0]]})]).articles[0].unverifiedDetails,undefined);
+ }
+});

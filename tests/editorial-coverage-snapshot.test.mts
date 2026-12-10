@@ -291,3 +291,34 @@ test('offline merge matches the writer limit of five new article-detail relation
   assert.equal(appendSix.stdout,'');
  }
 });
+
+test('offline merge preserves prior article key order for the strict PHP writer',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const writer=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c),pageUrl=focus(c).split('?')[0];
+  // Valid JSON authored by another producer may have title before url.
+  const prior={title:'تقرير سابق عن الأسواق',url:root+'/archives/456'};
+  const block={detailUrl:focus(c),detailTitle:s.details[0].title,country:c,articles:[prior]};
+  const untouched={...block,detailUrl:focus(c).replace('b'.repeat(16),'a'.repeat(16))};
+  const old=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[block,untouched]});
+  const run=(metaValue:string)=>spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{
+   input:JSON.stringify({...s,currentPages:[{pageUrl,metaValue}]}),encoding:'utf8',timeout:5000
+  });
+  const first=run(old);assert.equal(first.status,0,first.stderr);
+  const update=JSON.parse(first.stdout).updates[0];
+  assert.equal(update.expectedMetaValue,old);
+  const next=JSON.parse(update.metaValue);
+  assert.deepEqual(Object.keys(next.blocks[0].articles[0]),['title','url']);
+  assert.deepEqual(Object.keys(next.blocks[1].articles[0]),['title','url']);
+  assert.deepEqual(next.blocks[0].articles,[prior,{url:s.coverage[0].url,title:s.coverage[0].title}]);
+  // Execute the actual PHP writer's read-only preview, without WordPress,
+  // database writes or network. Stub only its separate title-policy check.
+  const php=spawnSync('php',['-r',
+   'function atn_lightview_archive_title_allowed($s){return true;} require $argv[1]; $d=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); echo json_encode(ATN_Reviewed_Coverage_Write::reviewPreview($d["page"],$d["old"],$d["next"])["count"]);',writer
+  ],{input:JSON.stringify({page:pageUrl,old,next:update.metaValue}),encoding:'utf8',timeout:5000});
+  assert.ifError(php.error);assert.equal(php.status,0,php.stderr);assert.equal(JSON.parse(php.stdout),1);
+  const retry=run(update.metaValue);assert.equal(retry.status,0,retry.stderr);
+  assert.deepEqual(JSON.parse(retry.stdout).updates,[]);
+ }
+});

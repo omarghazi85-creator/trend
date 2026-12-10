@@ -39,7 +39,11 @@ function readBlocks(raw:string,pageUrl:string):Block[]{
    if(!record(a)||!keys(a,['url','title'])||typeof a.url!=='string'||!articlePattern.test(a.url)||/\s/u.test(a.url)||!title(a.title))return fail();
    const id=a.url.replace(/\/$/u,'');
    if(ids.has(id))return fail();
-   ids.add(id);articles.push({url:a.url,title:a.title});
+   ids.add(id);
+   // Preserve the validated article's original property order. The PHP
+   // writer uses strict array equality for existing links, so rebuilding
+   // an otherwise identical article can turn an append into a rejection.
+   articles.push(a as Article);
   }
   result.push({detailUrl:b.detailUrl,detailTitle:b.detailTitle,country,articles});
  }

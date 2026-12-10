@@ -252,3 +252,42 @@ test('full offline snapshot reports random-post anomalies without importing or g
   assert.deepEqual(JSON.parse(rejected.stdout).pages,[]);
  }
 });
+
+test('offline merge matches the writer limit of five new article-detail relationships per archive page',()=>{
+ const script=fileURLToPath(new URL('../scripts/editorial-coverage-snapshot.mts',import.meta.url));
+ const run=(input:unknown)=>spawnSync(process.execPath,['--experimental-strip-types',script,'--wordpress-merge'],{
+  input:JSON.stringify(input),encoding:'utf8',timeout:5000
+ });
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const s=sample(c), pageUrl=focus(c).split('?')[0];
+  const details=Array.from({length:6},(_,i)=>({...s.details[0],url:pageUrl+'?atn_item='+(i+1).toString(16).padStart(16,'0')}));
+  const article=s.coverage[0];
+  const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+  const block=(d:typeof details[number],a={url:article.url,title:article.title})=>({detailUrl:d.url,detailTitle:d.title,country:c,articles:[a]});
+  const input=(count:number,metaValue:string|null,second=false)=>{
+   const selected=details.slice(0,count);
+   const first={...article,hrefs:selected.map(d=>d.url),reviewedLinks:selected.map(d=>({detailUrl:d.url,country:c,topicMatch:true}))};
+   const extra={...article,url:root+'/archives/456',title:'تقرير مستقل عن الأسواق',
+    hrefs:[selected[0].url],reviewedLinks:[{detailUrl:selected[0].url,country:c,topicMatch:true}]};
+   return {details:selected,coverage:second?[first,extra]:[first],currentPages:[{pageUrl,metaValue}]};
+  };
+  const five=run(input(5,null));assert.equal(five.status,0,five.stderr);
+  assert.equal(JSON.parse(JSON.parse(five.stdout).updates[0].metaValue).blocks.length,5);
+  const six=run(input(6,null));assert.equal(six.status,1,six.stderr);assert.equal(six.stdout,'');
+  const mixed=run(input(5,null,true));assert.equal(mixed.status,1,mixed.stderr);assert.equal(mixed.stdout,'');
+  const existing=wrap([block(details[0])]);
+  const allowed=run(input(6,existing));assert.equal(allowed.status,0,allowed.stderr);
+  const plan=JSON.parse(allowed.stdout);
+  assert.equal(JSON.parse(plan.updates[0].metaValue).blocks.length,6);
+  const retry=run(input(6,plan.updates[0].metaValue));assert.equal(retry.status,0,retry.stderr);
+  assert.deepEqual(JSON.parse(retry.stdout).updates,[]);
+  const mixedExisting=run(input(6,existing,true));assert.equal(mixedExisting.status,1,mixedExisting.stderr);
+  assert.equal(mixedExisting.stdout,'');
+  // Appending to an existing block also consumes the same per-page budget.
+  const priorDifferent=wrap([block(details[0],{url:root+'/archives/789',title:'تقرير سابق عن الأسواق'})]);
+  const appendFive=run(input(5,priorDifferent));assert.equal(appendFive.status,0,appendFive.stderr);
+  assert.equal(JSON.parse(JSON.parse(appendFive.stdout).updates[0].metaValue).blocks[0].articles.length,2);
+  const appendSix=run(input(6,priorDifferent));assert.equal(appendSix.status,1,appendSix.stderr);
+  assert.equal(appendSix.stdout,'');
+ }
+});

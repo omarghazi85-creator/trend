@@ -12,6 +12,9 @@ const KEY='_atn_reviewed_coverage_v1';
 const SCOPE='offline_reviewed_coverage_only';
 const LIMIT=262144;
 const MAX_CHANGED_PAGES=5;
+// Match ATN_Reviewed_Coverage_Write::additions: each page can add at most
+// five article/detail relationships, including links on newly added blocks.
+const MAX_ADDITIONS_PER_PAGE=5;
 const pagePattern=/^https:\/\/arabiatrend\.com\/trend-archive\/(sa|ae|eg|kw|qa|bh|om|jo|lb|iq|sy|sd|ps|ye|ly|tn|dz|ma|mr|so|dj|km)-(?:search|music|week)-[a-z0-9]+(?:-[a-z0-9]+)*\/$/u;
 const articlePattern=/^https:\/\/arabiatrend\.com\/archives\/[1-9][0-9]{0,11}\/?$/u;
 const fail=():never=>{throw new Error('wordpress_coverage_merge_conflict');};
@@ -57,10 +60,15 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
   const before=expected===null?[]:readBlocks(expected,page.pageUrl);
   const incoming=readBlocks(page.metaValue,page.pageUrl);
   const merged=new Map(before.map(b=>[b.detailUrl.split('=')[1],b]));
+  let additions=0;
+  const countAdditions=(count:number)=>{
+   additions+=count;
+   if(additions>MAX_ADDITIONS_PER_PAGE)return fail();
+  };
   for(const b of incoming){
    const id=b.detailUrl.split('=')[1];
    const previous=merged.get(id);
-   if(!previous){merged.set(id,b);continue;}
+   if(!previous){countAdditions(b.articles.length);merged.set(id,b);continue;}
    // readBlocks already validates the exact parent and unique focus ID.
    // The only allowed URL alias is the trailing slash before atn_item;
    // preserve the previously reviewed URL rather than replacing it.
@@ -71,7 +79,7 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
     const key=a.url.replace(/\/$/u,'');
     const prior=articles.get(key);
     if(prior&&prior.title!==a.title)return fail();
-    if(!prior)articles.set(key,a);
+    if(!prior){countAdditions(1);articles.set(key,a);}
    }
    if(articles.size>5)return fail();
    merged.set(id,{...previous,articles:[...articles.values()]});

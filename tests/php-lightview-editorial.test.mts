@@ -440,3 +440,26 @@ test('PHP archive mirrors worker betting-brand exclusion for six countries and o
  assert.equal(result.status,0,result.stderr);
  assert.deepEqual(JSON.parse(result.stdout),expected);
 });
+
+test('PHP archive read gate rejects localized numeral aliases consistently with the worker',t=>{
+ const runtime=spawnSync('php',['-v'],{encoding:'utf8'});
+ if(runtime.error){t.skip('PHP CLI unavailable');return;}
+ const guard=php.match(/function atn_lightview_archive_title_allowed\(\$title\) \{[\s\S]*?\n\}/)?.[0];
+ assert.ok(guard);
+ const blocked=['bet٣٦٥','bet۳۶۵','bet3٦۵','bet·٣٦٥','بيت٣٦٥','بيت ۳۶۵','بت ٣٦٥','بت۳۶۵','bet&#1635;&#1638;&#1637;'];
+ const allowed=['أخبار ٣٦٥ يومًا','سعر البيت ۳۶۵ ألف ريال','Marché ۳۶۵ jours','wararka ٣٦٥ maalmood','تقرير ٣٦٥','365 days','نتيجة ٣-٦-٥'];
+ const input:string[]=[];
+ const expected:boolean[]=[];
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  for(const label of blocked){
+   input.push(country+' '+label,country+' <a href="https://news.example/'+encodeURIComponent(label)+'">خبر</a>');
+   expected.push(false,false);
+  }
+  for(const label of allowed){input.push(country+' '+label);expected.push(true);}
+ }
+ const script='function wp_strip_all_tags($s){return strip_tags($s);}\n'+guard+
+  '\necho json_encode(array_map("atn_lightview_archive_title_allowed",json_decode(stream_get_contents(STDIN),true)));';
+ const result=spawnSync('php',['-r',script],{input:JSON.stringify(input),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),expected);
+});

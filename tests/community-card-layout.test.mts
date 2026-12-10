@@ -171,3 +171,37 @@ test('mid-render and asynchronous export failures discard the partial or unexpor
   renderMembershipCard(canvas,member,brand);
   assert.deepEqual([canvas.width,canvas.height],[1200,756]);
 });
+
+test('superseded asynchronous export cannot return an old card or erase a newer bitmap',async()=>{
+  for(const country of ['SA','EG','SD','SO','DJ','KM']){
+    const {canvas}=fake();
+    const callbacks:any[]=[];
+    canvas.toBlob=(cb:any)=>{callbacks.push(cb)};
+    const old=buildMembershipCard(canvas,member,brand,'png');
+    const oldRejected=assert.rejects(old,/card_superseded/);
+    const current=buildMembershipCard(canvas,{...member,country,name_ar:'عضو جديد'},brand,'png');
+    callbacks[0](new Blob(['old card'],{type:'image/png'}));
+    await oldRejected;
+    assert.deepEqual([canvas.width,canvas.height],[1200,756]);
+    callbacks[1](new Blob(['new card'],{type:'image/png'}));
+    assert.equal(await (await current).text(),'new card');
+
+    const failed=buildMembershipCard(canvas,member,brand,'png');
+    const failedRejected=assert.rejects(failed,/png_unavailable/);
+    renderMembershipCard(canvas,{...member,country},brand);
+    callbacks[2](null);
+    await failedRejected;
+    assert.deepEqual([canvas.width,canvas.height],[1200,756]);
+  }
+});
+test('failed new render invalidates older pending export without restoring old card',async()=>{
+  const {canvas}=fake();
+  let finish:any;
+  canvas.toBlob=(cb:any)=>{finish=cb};
+  const pending=buildMembershipCard(canvas,member,brand,'png');
+  const rejected=assert.rejects(pending,/card_superseded/);
+  assert.throws(()=>renderMembershipCard(canvas,{...member,name_ar:''},brand),/invalid_card_data/);
+  finish(new Blob(['old'],{type:'image/png'}));
+  await rejected;
+  assert.deepEqual([canvas.width,canvas.height],[0,0]);
+});

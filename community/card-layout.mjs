@@ -56,9 +56,19 @@ function discardCard(canvas){
     canvas.height=0;
   }
 }
+// Each render or export owns a distinct generation of the reusable canvas.
+// An older asynchronous PNG callback must neither return a superseded card
+// nor clear the bitmap of a newer member when its encoder fails.
+const cardGeneration=new WeakMap();
+function beginCard(canvas){
+  const generation={};
+  cardGeneration.set(canvas,generation);
+  return generation;
+}
 export function renderMembershipCard(canvas,member,brand){
+  const generation=beginCard(canvas);
   try{return drawMembershipCard(canvas,member,brand);}
-  catch(error){discardCard(canvas);throw error;}
+  catch(error){if(cardGeneration.get(canvas)===generation)discardCard(canvas);throw error;}
 }
 function drawMembershipCard(canvas,member,{logo,accent,photo=null}={}){
   if(!member||!validName(member.name_ar)||
@@ -111,9 +121,15 @@ function drawMembershipCard(canvas,member,{logo,accent,photo=null}={}){
 // Export only following a successful render; a failed or tainted image
 // never yields a partial card file. No automatic download or persistence.
 export async function buildMembershipCard(canvas,member,brand,format){
+  const generation=beginCard(canvas);
   try{
     if(format!=='png'&&format!=='pdf')throw new TypeError('invalid_card_format');
-    renderMembershipCard(canvas,member,brand);
-    return await exportCard(canvas,format);
-  }catch(error){discardCard(canvas);throw error;}
+    drawMembershipCard(canvas,member,brand);
+    const blob=await exportCard(canvas,format);
+    if(cardGeneration.get(canvas)!==generation)throw new Error('card_superseded');
+    return blob;
+  }catch(error){
+    if(cardGeneration.get(canvas)===generation)discardCard(canvas);
+    throw error;
+  }
 }

@@ -34,7 +34,7 @@ class WiringDB {
 $db=new WiringDB();$now=strtotime('2026-12-05T00:21:00+03:00');$w=new ATN_Community_WordPress($db,$now);
 $r=$w->requests();
 class WP_REST_Request {
- private $method;private $data;private $nonce;private $type;private $query;private $override;
+ public $rawBody=null;private $method;private $data;private $nonce;private $type;private $query;private $override;
  function __construct($method,$data=[],$nonce='wp_rest-nonce',$type=true,$query=[],$override=null){
   $this->method=$method;$this->data=$data;$this->nonce=$nonce;$this->type=$type;$this->query=$query;$this->override=$override;
   $_SERVER['REQUEST_METHOD']=$method;
@@ -43,7 +43,7 @@ class WP_REST_Request {
  function get_method(){return $this->method;}
  function get_query_params(){return $this->query;}
  function is_json_content_type(){return $this->type;}
- function get_body(){return $this->method==='GET'&&$this->data===[]?'':json_encode($this->data);}
+ function get_body(){if($this->rawBody!==null)return $this->rawBody;return $this->method==='GET'&&$this->data===[]?'':json_encode($this->data);}
  function get_json_params(){return $this->data;}
 }
 class WP_REST_Response {
@@ -127,4 +127,29 @@ test('owner REST lookup returns 429 without issuing action nonces after quota ex
  assert.deepEqual(last.data,{error:'rate_limited'});
  assert.equal(last.headers['Cache-Control'],'private, no-store, max-age=0');
  assert.equal(reads,20);assert.equal(mail,0);
+});
+
+test('owner mutations reject duplicate literal and escaped JSON fields before quota, mail or storage',()=>{
+ const [statuses,calls,mail]=run(String.raw`
+ $cases=[
+ ['enrollment_request','{"nonce":"old","nonce":"atn_community_enrollment_request-nonce","country":"SA"}'],
+ ['enrollment_request','{"nonce":"atn_community_enrollment_request-nonce","country":"EG","\u0063ountry":"SA"}'],
+ ['enrollment_request','{"nonce":"atn_community_enrollment_request-nonce","\u0063ountry":"SD"}'],
+ ['enrollment_confirm','{"nonce":"atn_community_enrollment_confirm-nonce","country":"SO","proof":"old","proof":"new"}'],
+ ['enrollment_confirm','{"nonce":"atn_community_enrollment_confirm-nonce","country":"DJ","proof":"old","\u0070roof":"new"}'],
+ ['membership_renew','{"nonce":"atn_community_membership_renew-nonce","revision":1,"revision":2}'],
+ ['membership_renew','{"nonce":"atn_community_membership_renew-nonce","revision":1,"\u0072evision":2}']
+ ];
+ $statuses=[];foreach($cases as [$action,$raw]){$req=new WP_REST_Request('POST',json_decode($raw,true));$req->rawBody=$raw;$statuses[]=$controller->handle($action,$req)->status;}
+ echo json_encode([$statuses,$db->calls,$mail]);
+ `);
+ assert.deepEqual(statuses,Array(7).fill(400));assert.deepEqual(calls,[]);assert.deepEqual(mail,[]);
+});
+test('owner mutation permits reordered literal fields and JSON whitespace',()=>{
+ const [status,mail]=run(String.raw`
+ $raw=' { "country" : "KM" , "nonce" : "atn_community_enrollment_request-nonce" } ';
+ $req=new WP_REST_Request('POST',json_decode($raw,true));$req->rawBody=$raw;
+ echo json_encode([$controller->handle('enrollment_request',$req)->status,count($mail)]);
+ `);
+ assert.equal(status,200);assert.equal(mail,1);
 });

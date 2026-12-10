@@ -54,6 +54,21 @@ final class ATN_Community_Owner_Routes {
         return $response;
     }
 
+    // A decoded JSON object silently collapses repeated keys, including
+    // Unicode-escaped aliases. Owner mutations accept only the literal flat
+    // field names of our browser protocol, once each, in any order.
+    private static function validWire(string $body, array $keys): bool {
+        $pattern = <<<'REGEX'
+~\G(?:\A[ \t\r\n]*\{|,)[ \t\r\n]*"([a-z_]+)"[ \t\r\n]*:[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\.)*"|[1-9][0-9]*)[ \t\r\n]*~s
+REGEX;
+        $count = preg_match_all($pattern, $body, $fields, PREG_OFFSET_CAPTURE);
+        if ($count !== count($keys)) { return false; }
+        $seen = array_column($fields[1], 0);
+        $last = $fields[0][$count - 1];
+        return count(array_unique($seen)) === $count && !array_diff($keys, $seen) &&
+            preg_match('/\A\}[ \t\r\n]*\z/', substr($body, $last[1] + strlen($last[0]))) === 1;
+    }
+
     private function payload(string $action, WP_REST_Request $r): array {
         if (!$r->is_json_content_type() || strlen($r->get_body()) > 2048) {
             throw new InvalidArgumentException('invalid_payload');
@@ -61,7 +76,7 @@ final class ATN_Community_Owner_Routes {
         $data = $r->get_json_params();
         $keys = self::ACTIONS[$action];
         if (!is_array($data) || count($data) !== count($keys) ||
-            array_diff($keys, array_keys($data))) {
+            array_diff($keys, array_keys($data)) || !self::validWire($r->get_body(), $keys)) {
             throw new InvalidArgumentException('invalid_payload');
         }
         if (!is_string($data['nonce']) || $data['nonce'] === '' || strlen($data['nonce']) > 256) {

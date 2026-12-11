@@ -144,3 +144,30 @@ test('pagehide ignores late history responses and detached dashboards cannot rep
  const g=fixture([]);unmountAdminDashboard(g.root);g.page.dispatchEvent(new Event('pagehide'));
  assert.equal(g.root.children.length,0);assert.equal(g.calls.length,0);
 });
+
+test('invalid replacement admin context clears records, audit and prepared decisions',async()=>{
+ for(const invalid of [null,{}, {client:null},{client:{list(){}}}]){
+  const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+  const f=fixture([listing,found,{items:[row],next:null}]);
+  await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
+  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+  assert.throws(()=>mountAdminDashboard(f.root,invalid as any),/invalid_admin_dashboard/);
+  assert.equal(f.root.children.length,0);assert.equal(f.query.value,'');
+  assert.equal(f.list.children.length,0);assert.equal(f.audit.children.length,0);
+  assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+  assert.ok(f.details.children.filter((x:any)=>x.tag==='dd').every((x:any)=>x.textContent===''));
+  await f.apply.click();await f.first.click();assert.equal(f.calls.length,3);
+  await assert.rejects(f.client.list(),/admin_session_closed/);
+ }
+});
+test('invalid replacement admin context discards late history response',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const f=fixture([listing,found,waiting]);f.query.value=m.number;await f.find.click();
+ const request=f.history.click();assert.equal(f.calls.length,3);
+ assert.throws(()=>mountAdminDashboard(f.root,null as any),/invalid_admin_dashboard/);
+ release({items:[],next:null});await request;
+ assert.equal(f.root.children.length,0);assert.equal(f.audit.children.length,0);
+ assert.equal(f.details.hidden,true);assert.equal(f.calls.length,3);
+ await assert.rejects(f.client.list(),/admin_session_closed/);
+});

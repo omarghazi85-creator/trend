@@ -14,8 +14,9 @@ const errors = Object.freeze({
   refresh_required:'أعد الاستعلام عن العضوية قبل المتابعة.',
   renewal_not_available:'التجديد غير متاح حاليًا. أعد الاستعلام.'
 });
-export function mountOwnerDashboard(root, {client,card=null} = {}) {
+export function mountOwnerDashboard(root, options = {}) {
   const previous=mounted.get(root);
+  const {client,card=null}=options??{};
   if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
     // A failed authentication-context replacement must not leave the old
     // member's data, live nonces, or downloadable card on screen.

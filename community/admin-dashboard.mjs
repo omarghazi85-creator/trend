@@ -5,10 +5,15 @@ const levels=Object.freeze({reader:'قارئ',participant:'مشارك',contribut
 const statuses=Object.freeze({active:'سارية',expiring:'قاربت على الانتهاء',expired:'منتهية',suspended:'معلقة'});
 const validNumber=n=>typeof n==='string'&&/^AT-(?:[0-9]{6}|[1-9][0-9]{6,17})$/.test(n)&&n!=='AT-000000';
 const errors=Object.freeze({administrator_required:'لا توجد صلاحية إدارة. سجّل الدخول مجددًا وأعد فتح الصفحة.',admin_session_closed:'سجّل الدخول مجددًا وأعد فتح صفحة الإدارة.',membership_not_found:'لم توجد عضوية بهذا الرقم.',refresh_required:'تغيرت البيانات أو انتهت صلاحية الطلب. أعد الاستعلام.',rate_limited:'بلغت الحد المسموح. حاول لاحقًا.'});
-export function mountAdminDashboard(root,{client}={}){
+export function mountAdminDashboard(root,options={}){
  const old=mounted.get(root);
+ const {client}=options??{};
+ if(!client||!['list','find','history','decide','dispose'].every(k=>typeof client[k]==='function')){
+  // Fail closed if the host cannot supply a replacement authentication context.
+  old?.dispose();
+  throw new TypeError('invalid_admin_dashboard');
+ }
  if(old&&old.client===client)return old.section;
- if(!client||!['list','find','history','decide','dispose'].every(k=>typeof client[k]==='function'))throw new TypeError('invalid_admin_dashboard');
  old?.dispose();
  const doc=root.ownerDocument;
  const page=doc.defaultView;

@@ -208,3 +208,13 @@ test('invalid replacement owner context cannot expose an outstanding member resp
  await assert.rejects(f.client.view(),/owner_session_closed/);
  assert.equal(f.calls.length,1);
 });
+
+test('null owner context fails closed and revokes the existing card',async()=>{
+ const f=fixture([ok({member,nonces})],testCard);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ const url=link.attrs.href;assert.match(url,/^blob:/);
+ assert.throws(()=>mountOwnerDashboard(f.root,null as any),/invalid_owner_dashboard/);
+ assert.equal(f.root.children.length,0);assert.equal(link.attrs.href,undefined);
+ await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+});

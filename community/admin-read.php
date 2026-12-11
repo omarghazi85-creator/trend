@@ -120,14 +120,14 @@ final class ATN_Community_Admin_Read {
         $number = 'AT-' . str_pad($this->storedId($r['id'] ?? null), 6, '0', STR_PAD_LEFT);
         $joined = $this->storedDay($r['joined_on'] ?? null);
         $expires = $this->storedDay($r['expires_on'] ?? null);
-        if (strcmp($expires, $joined) <= 0) {
+        if (strcmp($expires, $joined) <= 0 || strcmp($joined, $today) > 0) {
             throw new RuntimeException('membership_storage_error');
         }
         $suspended = $this->suspension($r['suspended'] ?? null);
         return ['number'=>$number,'country'=>$this->country($r['country'] ?? null),'level'=>$this->level($r['level'] ?? null),
             'joined_on'=>$joined,'expires_on'=>$expires,
             'suspended'=>$suspended,'revision'=>$this->positiveSafeInteger($r['revision'] ?? null),
-            'status'=>ATN_Community_Membership::status(['expires_on'=>$expires,'suspended'=>$suspended], $today)];
+            'status'=>ATN_Community_Membership::status(['joined_on'=>$joined,'expires_on'=>$expires,'suspended'=>$suspended], $today)];
     }
     public function find(string $number): ?array {
         $this->authorize();

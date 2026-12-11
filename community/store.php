@@ -148,7 +148,7 @@ final class ATN_Community_Store {
     // No owner data or token is selected by the public verification query.
     public function publicByToken(string $token, string $today): ?array {
         if (!preg_match('/^[a-f0-9]{64}$/D', $token)) { return null; }
-        $row = $this->read("SELECT level,expires_on,suspended FROM {$this->table}
+        $row = $this->read("SELECT level,joined_on,expires_on,suspended FROM {$this->table}
             WHERE verification_token = %s LIMIT 1", $token);
         if ($row === null) { return null; }
         return ATN_Community_Membership::publicProjection($row, $today);

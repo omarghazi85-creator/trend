@@ -62,7 +62,14 @@ final class ATN_Community_Membership {
     // The anniversary date itself is the first expired day.
     public static function status(array $member, string $today): string {
         $now = self::day($today);
+        if (!is_string($member['joined_on'] ?? null) || !is_string($member['expires_on'] ?? null)) {
+            throw new RuntimeException('invalid_membership_record');
+        }
+        $joined = self::day($member['joined_on']);
         $expires = self::day($member['expires_on']);
+        if ($joined > $now || $joined >= $expires) {
+            throw new RuntimeException('invalid_membership_record');
+        }
         if ($member['suspended']) { return 'suspended'; }
         if ($now >= $expires) { return 'expired'; }
         if ($now->diff($expires)->days <= self::RENEWAL_WINDOW_DAYS) { return 'expiring'; }

@@ -15,7 +15,7 @@ class StoreDB {
   [$sql,$args]=json_decode($prepared,true);
   if(strpos($sql,'WHERE user_id')!==false)return $this->rows[$args[0]]??null;
   foreach($this->rows as $r)if($r['verification_token']===$args[0])
-   return array_intersect_key($r,array_flip(['level','expires_on','suspended']));
+   return array_intersect_key($r,array_flip(['level','joined_on','expires_on','suspended']));
   return null;
  }
  function query($prepared){
@@ -68,7 +68,7 @@ test('public token lookup rejects malformed input without SQL and selects only p
  const [bad,count,view,missing,calls]=run("$a=$s->issueForVerifiedOwner(7,'SA','2026-12-04');$n=count($db->calls);$bad=$s->publicByToken('bad','2026-12-04');$count=count($db->calls)-$n;$view=$s->publicByToken($a['verification_token'],'2027-12-04');$missing=$s->publicByToken(str_repeat('f',64),'2026-12-04');echo json_encode([$bad,$count,$view,$missing,$db->calls]);");
  assert.equal(bad,null);assert.equal(count,0);assert.equal(missing,null);
  assert.deepEqual(view,{level:'reader',status:'expired',expires_on:'2027-12-04'});
- assert.match(calls.at(-1)[0],/SELECT level,expires_on,suspended FROM/);
+ assert.match(calls.at(-1)[0],/SELECT level,joined_on,expires_on,suspended FROM/);
 });
 test('allocation collision and database errors never return another membership',()=>{
  const errors=run("$db->collision=true;$errors=[];try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->collision=false;$db->fail=true;try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->last_error='db error';try{$s->findForOwner(7);}catch(RuntimeException $e){$errors[]=$e->getMessage();}echo json_encode($errors);");

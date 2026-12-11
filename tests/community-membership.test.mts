@@ -81,3 +81,14 @@ test('renewal and level changes cannot exceed the browser-safe revision limit',(
  echo json_encode([$a['revision'],$b['revision'],$errors,ATN_Community_Membership::administrativeLevel($m,'reader',$max)['revision']]);`);
  assert.deepEqual(out,[Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,Array(2).fill('membership_revision_out_of_range'),Number.MAX_SAFE_INTEGER]);
 });
+
+
+test('validity cannot certify or renew a membership before its first joining day',()=>{
+ const [errors,first]=run(initial+`
+ $errors=[];foreach([false,true] as $flag){$m['suspended']=$flag;
+ foreach(['2026-12-05','2027-12-04','2028-01-01'] as $joined){$m['joined_on']=$joined;
+ foreach([fn()=>ATN_Community_Membership::status($m,'2026-12-04'),fn()=>ATN_Community_Membership::renew($m,'2026-12-04',1)] as $f){
+ try{$f();$errors[]='unexpected';}catch(RuntimeException $e){$errors[]=$e->getMessage();}}}}
+ $m['joined_on']='2026-12-04';$m['suspended']=false;echo json_encode([$errors,ATN_Community_Membership::status($m,'2026-12-04')]);`);
+ assert.deepEqual(errors,Array(12).fill('invalid_membership_record'));assert.equal(first,'active');
+});

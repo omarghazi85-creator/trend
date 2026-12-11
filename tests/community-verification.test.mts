@@ -10,7 +10,7 @@ class VerifyDB {
  function get_row($prepared,$mode){$this->reads++;[$sql,$args]=json_decode($prepared,true);
   if($args[0]!==str_repeat('a',64))return null;return $this->row;}
 }
-$db=new VerifyDB();$db->row=['level'=>'contributor','expires_on'=>'2027-12-04','suspended'=>0,'email'=>'private@example.com','user_id'=>9,'verification_token'=>str_repeat('a',64)];
+$db=new VerifyDB();$db->row=['level'=>'contributor','joined_on'=>'2026-12-04','expires_on'=>'2027-12-04','suspended'=>0,'email'=>'private@example.com','user_id'=>9,'verification_token'=>str_repeat('a',64)];
 $store=new ATN_Community_Store($db);$quotaCalls=0;$allow=true;$now=strtotime('2027-12-03T21:00:00Z');
 $v=new ATN_Community_Verification($store,function()use(&$quotaCalls,&$allow){$quotaCalls++;if($allow===null)throw new RuntimeException('secret failure');return $allow;},function()use(&$now){return $now;});
 `;
@@ -67,4 +67,14 @@ test('public verification retains all five approved levels and native WordPress 
  assert.equal(out.length,30);
  const levels=['reader','participant','contributor','distinguished','honorary'];
  out.forEach((r:any,i:number)=>{assert.equal(r.status,200);assert.deepEqual(r.body,{level:levels[Math.floor(i/6)],status:i%6<3?'expired':'suspended',expires_on:'2027-12-04'});privacy(r);});
+});
+
+
+test('public verification rejects missing, impossible and future joining dates without exposing them',()=>{
+ const out=run(`$base=$db->row;$out=[];
+ foreach([null,'2026-02-30','2027-12-04','2027-12-05','2028-01-01'] as $joined){
+ $db->row=array_replace($base,['joined_on'=>$joined]);$out[]=$v->verify('GET',str_repeat('a',64));}
+ $db->row=$base;unset($db->row['joined_on']);$out[]=$v->verify('GET',str_repeat('a',64));
+ echo json_encode($out);`);
+ assert.equal(out.length,6);for(const r of out){assert.equal(r.status,503);assert.deepEqual(r.body,{error:'verification_unavailable'});privacy(r);}
 });

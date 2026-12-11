@@ -17,7 +17,7 @@ const errors = Object.freeze({
 export function mountOwnerDashboard(root, options = {}) {
   const previous=mounted.get(root);
   const {client,card=null}=options??{};
-  if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
+  if (!client || !['view','requestProof','confirm','renew','dispose'].every(k=>typeof client[k]==='function')) {
     // A failed authentication-context replacement must not leave the old
     // member's data, live nonces, or downloadable card on screen.
     previous?.dispose();
@@ -162,10 +162,11 @@ export function mountOwnerDashboard(root, options = {}) {
     page?.removeEventListener('pagehide',onPageHide);
     // A replaced authentication context must not retain transport nonces or
     // accept a late response. A brand-only remount can reuse the same client.
-    if(closeClient&&typeof client.dispose==='function')client.dispose();
     proof.value='';country.value='';message.textContent='';update();
-    // Revokes local card URLs and clears all visible member fields via update.
+    // Revoke local card URLs and clear the view before invoking host cleanup.
+    // Even if the transport disposer throws, no previous member remains visible.
     if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}
+    if(closeClient)client.dispose();
   }
   // A browser back/forward cache can preserve the DOM and live JS heap even
   // when the HTTP response is no-store. Discard credentials, proofs, member

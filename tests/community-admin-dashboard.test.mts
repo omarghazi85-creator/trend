@@ -5,14 +5,15 @@ import {createAdminClient} from '../community/admin-client.mjs';
 const m={number:'AT-000001',country:'SA',level:'reader',status:'active',joined_on:'2026-12-06',expires_on:'2027-12-06',suspended:false,revision:1,email:'hidden@example.invalid',verification_token:'hidden-token'};
 const listing={items:[m],next:null,decision_nonce:'private-nonce'};
 const found={member:m};
-function fixture(responses:any[]){
+function fixture(responses:any[],failDispose=false){
  const page=new EventTarget();let reloads=0;
  Object.defineProperty(page,'location',{value:{reload(){reloads++;}}});
  const doc={defaultView:page,createElement(tag:string){return {tag,textContent:'',children:[] as any[],attrs:{} as any,handlers:{} as any,hidden:false,disabled:false,value:'',
  setAttribute(k:string,v:string){this.attrs[k]=v;},append(...nodes:any[]){this.children.push(...nodes);},replaceChildren(...nodes:any[]){this.children=nodes;},addEventListener(k:string,fn:any){this.handlers[k]=fn;},click(){return this.handlers.click?.();}};}};
  const root={ownerDocument:doc,children:[] as any[],replaceChildren(...nodes:any[]){this.children=nodes;}};
  const calls:any[]=[];
- const client=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(url:any,opts:any)=>{calls.push({url,opts});const r=await responses.shift();if(!r)throw Error('unexpected');return {ok:!r.status,status:r.status??200,json:async()=>r.data??r};}});
+ const transport=createAdminClient({siteOrigin:'https://arabiatrend.com',restNonce:'rest',send:async(url:any,opts:any)=>{calls.push({url,opts});const r=await responses.shift();if(!r)throw Error('unexpected');return {ok:!r.status,status:r.status??200,json:async()=>r.data??r};}});
+ const client=failDispose?{...transport,dispose(){transport.dispose();throw new Error('dispose_failed');}}:transport;
  const section=mountAdminDashboard(root,{client});
  const [,message,first,next,list,label,find,details,decision,history,more,audit]=section.children;
  const [actionLabel,levelLabel,prepare,confirmation,apply]=decision.children;
@@ -169,5 +170,19 @@ test('invalid replacement admin context discards late history response',async()=
  release({items:[],next:null});await request;
  assert.equal(f.root.children.length,0);assert.equal(f.audit.children.length,0);
  assert.equal(f.details.hidden,true);assert.equal(f.calls.length,3);
+ await assert.rejects(f.client.list(),/admin_session_closed/);
+});
+
+test('administrator records and prepared decisions are cleared even when transport disposal throws',async()=>{
+ const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const f=fixture([listing,found,{items:[row],next:null}],true);
+ await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
+ f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ assert.throws(()=>unmountAdminDashboard(f.root),/dispose_failed/);
+ assert.equal(f.root.children.length,0);assert.equal(f.query.value,'');
+ assert.equal(f.list.children.length,0);assert.equal(f.audit.children.length,0);
+ assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+ assert.ok(f.details.children.filter((x:any)=>x.tag==='dd').every((x:any)=>x.textContent===''));
+ await f.apply.click();await f.first.click();assert.equal(f.calls.length,3);
  await assert.rejects(f.client.list(),/admin_session_closed/);
 });

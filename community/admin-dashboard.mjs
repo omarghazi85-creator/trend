@@ -115,8 +115,10 @@ export function mountAdminDashboard(root,options={}){
  function dispose(){
   if(disposed)return;
   disposed=true;page?.removeEventListener('pagehide',onPageHide);
-  client.dispose();clearMember();authorized=false;cursor=null;query.value='';list.replaceChildren();message.textContent='';update();
+  clearMember();authorized=false;cursor=null;query.value='';list.replaceChildren();message.textContent='';update();
+  // Remove sensitive UI state even if host transport cleanup fails.
   if(mounted.get(root)?.section===section){mounted.delete(root);root.replaceChildren();}
+  client.dispose();
  }
  // A restored back/forward-cache entry must not retain administrator
  // credentials, membership records, audit data or a prepared decision.

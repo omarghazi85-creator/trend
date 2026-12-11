@@ -7,7 +7,7 @@ const token='a'.repeat(64), proof='1796480000.'+'b'.repeat(32)+'.'+'c'.repeat(64
 const member={number:'AT-000123',country:'SD',level:'reader',status:'expiring',joined_on:'2025-12-10',expires_on:'2026-12-10',verification_token:token,revision:1,can_renew:true};
 const nonces={enrollment_request:'request-nonce',enrollment_confirm:'confirm-nonce',membership_renew:'renew-nonce'};
 const ok=data=>({ok:true,status:200,json:async()=>data});
-function fixture(responses,card=null){
+function fixture(responses,card=null,failDispose=false){
  const page=new EventTarget();let reloads=0;
  Object.defineProperty(page,'location',{value:{reload(){reloads++;}}});
  const doc={defaultView:page,createElement(tag){
@@ -19,7 +19,8 @@ function fixture(responses,card=null){
  }};
  const root={ownerDocument:doc,children:[],replaceChildren(...nodes){this.children=nodes}};
  const calls=[];
- const client=createOwnerClient({origin,restNonce:'rest-nonce',send:async(url,options)=>{calls.push({url,options});return responses.shift();}});
+ const transport=createOwnerClient({origin,restNonce:'rest-nonce',send:async(url,options)=>{calls.push({url,options});return responses.shift();}});
+ const client=failDispose?{...transport,dispose(){transport.dispose();throw new Error('dispose_failed');}}:transport;
  const section=mountOwnerDashboard(root,{client,card});
  const [,,message,refresh,registration,details,renew]=section.children;
  const [countryLabel,request,proofLabel,confirm]=registration.children;
@@ -217,4 +218,24 @@ test('null owner context fails closed and revokes the existing card',async()=>{
  assert.equal(f.root.children.length,0);assert.equal(link.attrs.href,undefined);
  await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
  assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+});
+
+test('owner dashboard requires a disposable authentication context',async()=>{
+ const f=fixture([ok({member,nonces})],testCard);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ const url=link.attrs.href;
+ const {dispose,...incomplete}=f.client;
+ assert.throws(()=>mountOwnerDashboard(f.root,{client:incomplete}),/invalid_owner_dashboard/);
+ assert.equal(f.root.children.length,0);assert.equal(link.attrs.href,undefined);
+ await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
+});
+test('owner view and card are cleared even when transport disposal throws',async()=>{
+ const f=fixture([ok({member,nonces})],testCard,true);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ const url=link.attrs.href;
+ assert.throws(()=>unmountOwnerDashboard(f.root),/dispose_failed/);
+ assert.equal(f.root.children.length,0);assert.equal(link.attrs.href,undefined);
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
+ await f.refresh.click();assert.equal(f.calls.length,1);
 });

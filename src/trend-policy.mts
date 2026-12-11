@@ -709,6 +709,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^atom:?(?:icon|logo)$/iu.test(compactDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
+  // RSS comments and the Well-Formed Web comment feed/API elements
+  // carry destinations, not counts or prose. Require a screened absolute
+  // URL for explicit namespace aliases; preserve generic comments and
+  // slash:comments (a numeric count) without changing their semantics.
+  if(/^(?:rss:?comments|wfw:?comment(?:rss)?)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Open Graph and Twitter Card adapters flatten media properties into
   // namespaced keys. Screen exact destination aliases without treating
   // descriptive properties (e.g. og:image:alt or twitter:card) as URLs.

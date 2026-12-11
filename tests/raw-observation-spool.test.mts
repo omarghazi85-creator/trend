@@ -380,3 +380,34 @@ test('Atom icon and logo destinations are screened before raw storage and replay
   assert.equal(await readFile(historical,'utf8'),input);
  }
 }));
+
+
+test('namespaced RSS comment destinations are screened before raw storage and replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/comments';
+ const keys=['rss:comments','rss_comments','rss.comments','rssComments','@_rss:comments','rss%3acomments',
+  'wfw:comment','wfw_comment','wfw.comment','wfwComment','wfw:commentRss','wfw_commentRss','@_wfw:commentRss','wfw%3acommentRss'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=[...keys.map(key=>({...clean,extra:{[key]:safe}})),
+   {...clean,extra:{comments:12,'slash:comments':3}},
+   {...clean,extra:{'rss:comments':null,'wfw:commentRss':null}}];
+  const invalid=keys.flatMap(key=>['/comments','news.example.com/comments','http://news.example.com/comments',
+    'https://127.0.0.1/comments','https://onlyfans.com/comments',{url:safe}].map(value=>({...clean,extra:{[key]:value}})));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  const rows=JSON.parse(await readFile(stored.file!,'utf8')).rows;
+  assert.equal(rows.length,valid.length,country);
+  for(const item of valid)assert.ok(rows.some((actual:unknown)=>{try{assert.deepEqual(actual,item);return true;}catch{return false;}}),country);
+  const digest=createHash('sha256').update(input).digest('hex');
+  const name=country+'-'+day+'-'+digest+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+}));

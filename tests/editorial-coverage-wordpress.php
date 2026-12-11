@@ -375,3 +375,39 @@ atn_ci_check($rejected->get_status()===400,'community_rest_public_query_rejected
 atn_ci_private_response($rejected);
 atn_ci_check(count($captured)===2,'community_rest_no_extra_mail');
 echo "PASS: registered community REST dispatch, owner isolation, dual CSRF, enrollment, admin paging/decision/audit and public privacy\n";
+
+// Force a real duplicate-key audit failure after the membership update.
+// The transaction must roll back both the revision and suspension change.
+atn_ci_login($admin);
+$before=$store->findForOwner($memberId);
+atn_ci_check($before['revision']===6 && $before['suspended']===true,'community_rollback_baseline');
+$auditTable=$db->prefix.'atn_community_audit';
+$numericId=ltrim(substr($before['number'],3),'0');
+atn_ci_check($db->insert($auditTable,[
+    'member_id'=>$numericId,'actor_user_id'=>$admin,'old_level'=>$before['level'],'new_level'=>$before['level'],
+    'old_suspended'=>1,'new_suspended'=>0,'revision'=>7,'changed_at'=>gmdate('Y-m-d H:i:s',$late),
+],['%s','%d','%s','%s','%d','%d','%d','%s'])===1,'community_fixture_audit_collision');
+$beforeAudit=(int)$db->get_var("SELECT COUNT(*) FROM {$auditTable}");
+$retryDecision=['nonce'=>wp_create_nonce('atn_community_admin_decision'),'number'=>$before['number'],
+    'revision'=>6,'action'=>'reactivate'];
+$restAdminNonce=wp_create_nonce('wp_rest');
+$previousSuppression=$db->suppress_errors(true);
+try {
+    $failed=atn_ci_rest('POST','/admin/decision',$retryDecision,[],$restAdminNonce);
+} finally { $db->suppress_errors($previousSuppression); }
+atn_ci_check($failed->get_status()===503 && $failed->get_data()===['error'=>'community_unavailable'],
+    'community_audit_failure_private');
+atn_ci_private_response($failed);
+atn_ci_check($store->findForOwner($memberId)===$before &&
+    (int)$db->get_var("SELECT COUNT(*) FROM {$auditTable}")===$beforeAudit,'community_real_audit_rollback');
+// Remove only the deliberately inserted collision row on the disposable fixture.
+atn_ci_check($db->delete($auditTable,['member_id'=>$numericId,'revision'=>7],['%s','%d'])===1,
+    'community_fixture_collision_removed');
+$retried=atn_ci_rest('POST','/admin/decision',$retryDecision,[],$restAdminNonce);
+atn_ci_check($retried->get_status()===200 && $retried->get_data()['revision']===7 &&
+    $retried->get_data()['suspended']===false,'community_rollback_retry');
+$after=$store->findForOwner($memberId);
+$expected=$before;$expected['revision']=7;$expected['suspended']=false;
+atn_ci_check($after===$expected && (int)$db->get_var("SELECT COUNT(*) FROM {$auditTable}")===$beforeAudit,
+    'community_atomic_retry_preserves_identity');
+echo "PASS: real REST audit collision rolls back membership and permits a clean retry\n";

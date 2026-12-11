@@ -70,6 +70,10 @@ final class ATN_Community_Membership {
         if ($joined > $now || $joined >= $expires) {
             throw new RuntimeException('invalid_membership_record');
         }
+        // Status is also called directly by renewal; do not coerce corrupt flags.
+        if (!in_array($member['suspended'] ?? null, [0, 1, '0', '1', false, true], true)) {
+            throw new RuntimeException('invalid_membership_record');
+        }
         if ($member['suspended']) { return 'suspended'; }
         if ($now >= $expires) { return 'expired'; }
         if ($now->diff($expires)->days <= self::RENEWAL_WINDOW_DAYS) { return 'expiring'; }

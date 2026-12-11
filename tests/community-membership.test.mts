@@ -92,3 +92,28 @@ test('validity cannot certify or renew a membership before its first joining day
  $m['joined_on']='2026-12-04';$m['suspended']=false;echo json_encode([$errors,ATN_Community_Membership::status($m,'2026-12-04')]);`);
  assert.deepEqual(errors,Array(12).fill('invalid_membership_record'));assert.equal(first,'active');
 });
+
+
+test('domain status and renewal fail closed for missing or malformed suspension flags',()=>{
+ const [errors,states]=run(initial+`
+ $errors=[];$states=[];
+ foreach([null,0.0,1.0,'01','1.0','',2,[],'false','true','00',-1] as $flag){
+  $m['suspended']=$flag;
+  foreach(['2026-12-04','2027-11-04','2027-12-04'] as $date){
+   foreach([fn()=>ATN_Community_Membership::status($m,$date),fn()=>ATN_Community_Membership::renew($m,$date,1)] as $f){
+    try{$f();$errors[]='unexpected';}catch(RuntimeException $e){$errors[]=$e->getMessage();}
+   }
+  }
+ }
+ unset($m['suspended']);
+ foreach([fn()=>ATN_Community_Membership::status($m,'2027-12-04'),fn()=>ATN_Community_Membership::renew($m,'2027-12-04',1)] as $f){
+  try{$f();$errors[]='unexpected';}catch(RuntimeException $e){$errors[]=$e->getMessage();}
+ }
+ foreach([0,'0',false,1,'1',true] as $flag){
+  $m['suspended']=$flag;
+  foreach(['2026-12-04','2027-11-04','2027-12-04'] as $date){$states[]=ATN_Community_Membership::status($m,$date);}
+ }
+ echo json_encode([$errors,$states]);`);
+ assert.deepEqual(errors,Array(74).fill('invalid_membership_record'));
+ assert.deepEqual(states,[...Array(3).fill(['active','expiring','expired']).flat(),...Array(9).fill('suspended')]);
+});

@@ -79,7 +79,7 @@ $pdo->exec("CREATE TABLE wp_posts (ID bigint unsigned NOT NULL PRIMARY KEY,
  post_parent bigint unsigned NOT NULL, post_content longtext NOT NULL,
  post_title text NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 $pdo->exec("CREATE TABLE wp_postmeta (meta_id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
- post_id bigint unsigned NOT NULL, meta_key varchar(255), meta_value longtext,
+ post_id bigint unsigned NOT NULL, meta_key varchar(255) COLLATE utf8mb4_unicode_ci, meta_value longtext,
  KEY post_id (post_id), KEY meta_key (meta_key(191))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 $insert=$pdo->prepare('INSERT INTO wp_posts VALUES (?,?,?,?,?,?,?,?)');
 $insert->execute([10,'sd-search-2026-12-06','page','publish','',61269,'saved','الأرشيف']);
@@ -223,6 +223,21 @@ try {
     $screen=atn_reviewed_coverage_development_screen($db,$planPath);
     $q=['page'=>'atn-reviewed-coverage','archive'=>'10'];
     $_SERVER['REQUEST_METHOD']='GET';
+    // WordPress commonly uses a case-insensitive metadata collation. A
+    // colliding key must never be adopted as the canonical private key.
+    $renameKey=$other->prepare('UPDATE wp_postmeta SET meta_key=? WHERE post_id=10');
+    $readKey=static fn()=> $other->query('SELECT meta_key FROM wp_postmeta WHERE post_id=10')->fetchAll(PDO::FETCH_COLUMN);
+    foreach (['_ATN_reviewed_coverage_v1','_atn_reviewed_coverage_v1 '] as $alias) {
+        $renameKey->execute([$alias]);
+        check($read()===[$third] && $readKey()===[$alias],'collation_alias_fixture');
+        check($screen->handle('GET',$q,[])['status']===409,'alias_preview_accepted');
+        $reject($third,$fourth,'stale_metadata');
+        $reject(null,$fourth,'stale_metadata');
+        check(!$pdo->inTransaction() && $read()===[$third] && $readKey()===[$alias] && count($cache)===3,'alias_metadata_changed');
+    }
+    $renameKey->execute(['_atn_reviewed_coverage_v1']);
+    echo "PASS: collation-equivalent noncanonical metadata keys rejected by preview and writer without changes\\n";
+
     $preview=$screen->handle('GET',$q,[]);
     check($preview['status']===200 && str_contains($preview['html'],'تقرير رابع'),'screen_preview');
     check($read()===[$third] && count($cache)===3,'preview_wrote');

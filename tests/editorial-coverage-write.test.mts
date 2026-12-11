@@ -30,8 +30,8 @@ class DB {
    }
    return ($x['stale_article_id']??0)===$args[0]?[]:[['ID'=>$args[0]]];
   }
-  if(strpos($sql,'SELECT meta_id, CASE WHEN OCTET_LENGTH(meta_value) <= %d THEN meta_value ELSE NULL END AS meta_value')!==0 ||
-     strpos($sql,'LIMIT 2 FOR UPDATE')===false || $args!==[262144,10,'_atn_reviewed_coverage_v1']) {
+  if(strpos($sql,'SELECT meta_id, CASE WHEN OCTET_LENGTH(meta_value) <= %d AND BINARY meta_key = BINARY %s THEN meta_value ELSE NULL END AS meta_value')!==0 ||
+     strpos($sql,'LIMIT 2 FOR UPDATE')===false || $args!==[262144,'_atn_reviewed_coverage_v1',10,'_atn_reviewed_coverage_v1']) {
    throw new RuntimeException('unbounded_metadata_lock');
   }
   return array_map(static function($row){

@@ -99,10 +99,12 @@ final class ATN_Reviewed_Coverage_Resolver {
         if ($update === null) { return null; }
         $preview = ATN_Reviewed_Coverage_Write::reviewPreview($page,$update['expectedMetaValue'],$update['metaValue']);
         // Read only the selected private key, detect duplicates, and never
-        // transfer oversized metadata. The writer repeats CAS under lock.
-        $sql = $this->db->prepare("SELECT CASE WHEN OCTET_LENGTH(meta_value) <= %d THEN meta_value ELSE NULL END AS meta_value
+        // transfer oversized metadata. A collation-equivalent but byte-different
+        // key must remain visible as a NULL sentinel, not as a valid baseline.
+        // The writer repeats CAS under lock.
+        $sql = $this->db->prepare("SELECT CASE WHEN OCTET_LENGTH(meta_value) <= %d AND BINARY meta_key = BINARY %s THEN meta_value ELSE NULL END AS meta_value
             FROM {$this->db->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 2",
-            self::LIMIT,$id,self::KEY);
+            self::LIMIT,self::KEY,$id,self::KEY);
         if (!is_string($sql) || $sql === '') { throw new RuntimeException('storage_error'); }
         $rows = $this->db->get_results($sql,'ARRAY_A');
         if (!is_array($rows) || $this->db->last_error !== '') { throw new RuntimeException('storage_error'); }

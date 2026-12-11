@@ -20,7 +20,7 @@ function get_permalink($post){global $x;return $x['page'];}
 function atn_lightview_archive_focus_post($p){return $p instanceof WP_Post;}
 function atn_lightview_archive_title_allowed($s){return trim($s)!=='';}
 class DB {public $posts='wp_posts',$postmeta='wp_postmeta',$last_error='',$calls=0;
- function prepare($s,...$args){if($args!==[262144,10,'_atn_reviewed_coverage_v1']||strpos($s,'LIMIT 2')===false)throw new Exception('unbounded');return $s;}
+ function prepare($s,...$args){if($args!==[262144,'_atn_reviewed_coverage_v1',10,'_atn_reviewed_coverage_v1']||strpos($s,'LIMIT 2')===false||strpos($s,'BINARY meta_key = BINARY %s')===false)throw new Exception('unbounded');return $s;}
  function get_results($s,$mode){global $x;$this->calls++;return $x['rows'];}}
 $db=new DB();
 try {$r=new ATN_Reviewed_Coverage_Resolver($db,$path);$out=['value'=>$r(10)];}

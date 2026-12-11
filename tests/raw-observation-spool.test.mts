@@ -349,3 +349,34 @@ test('flattened meta refresh directives cannot enter raw storage or historical r
   assert.equal(await readFile(join(directory,name),'utf8'),input);
  }
 }));
+
+
+test('Atom icon and logo destinations are screened before raw storage and replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/branding.png';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const keys=['atom:icon','atom_icon','atom.icon','atomIcon','@_atom:icon','atom%3aicon',
+              'atom:logo','atom_logo','atom.logo','atomLogo','@_atom:logo','atom%3alogo'];
+  const valid=[...keys.map(key=>({...clean,extra:{[key]:safe}})),
+    {...clean,extra:{logo:'News logo',icon:'Weather icon'}}];
+  const invalid=keys.flatMap(key=>['/branding.png','news.example.com/branding.png',
+    'http://news.example.com/branding.png','https://127.0.0.1/branding.png',
+    'https://onlyfans.com/branding.png',{url:safe}].map(value=>({...clean,extra:{[key]:value}})));
+  const input=batch(country,[...valid,...invalid]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,valid.length,country);
+  assert.equal(result.rejected,invalid.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,valid.length,country);
+  for(const item of valid)assert.ok(stored.rows.some((actual:unknown)=>{try{assert.deepEqual(actual,item);return true;}catch{return false;}}),country);
+  const digest=createHash('sha256').update(input).digest('hex');
+  const name=country+'-'+day+'-'+digest+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+}));

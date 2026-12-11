@@ -703,6 +703,12 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
        (mediaContent&&!isEditorialMediaContentObjectAllowed(candidate)))))return false;
    // Structured media objects still pass through the bounded recursive gate.
   }
+  // Atom feed icon and logo are IRI destinations. Explicitly namespaced
+  // variants must not be retained as free-text relative paths or objects.
+  // Leave generic logo/icon labels alone; only screen Atom feed metadata.
+  if(/^atom:?(?:icon|logo)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Open Graph and Twitter Card adapters flatten media properties into
   // namespaced keys. Screen exact destination aliases without treating
   // descriptive properties (e.g. og:image:alt or twitter:card) as URLs.

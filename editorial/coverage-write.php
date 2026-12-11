@@ -256,8 +256,13 @@ final class ATN_Reviewed_Coverage_Write {
                     $articleId,$title,$slug,$bodyHash);
                 if (count($articleRows) !== 1) { throw new DomainException('stale_article'); }
             }
-            $rows = $this->rows("SELECT meta_id,meta_value FROM {$this->db->postmeta}
-                WHERE post_id = %d AND meta_key = %s LIMIT 2 FOR UPDATE",$id,self::KEY);
+            // Bound the locked read just as the preview resolver does. A
+            // stale or externally corrupted LONGTEXT row must not be copied
+            // into PHP memory. Keep the row visible (NULL sentinel) so an
+            // oversized value cannot be mistaken for absent metadata.
+            $rows = $this->rows("SELECT meta_id, CASE WHEN OCTET_LENGTH(meta_value) <= %d THEN meta_value ELSE NULL END AS meta_value
+                FROM {$this->db->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 2 FOR UPDATE",
+                self::LIMIT,$id,self::KEY);
             if (count($rows) > 1 || ($expected === null ? $rows !== [] :
                 (count($rows) !== 1 || $rows[0]['meta_value'] !== $expected))) {
                 throw new DomainException('stale_metadata');

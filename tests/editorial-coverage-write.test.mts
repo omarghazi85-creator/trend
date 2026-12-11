@@ -30,7 +30,14 @@ class DB {
    }
    return ($x['stale_article_id']??0)===$args[0]?[]:[['ID'=>$args[0]]];
   }
-  return $x['rows'];
+  if(strpos($sql,'SELECT meta_id, CASE WHEN OCTET_LENGTH(meta_value) <= %d THEN meta_value ELSE NULL END AS meta_value')!==0 ||
+     strpos($sql,'LIMIT 2 FOR UPDATE')===false || $args!==[262144,10,'_atn_reviewed_coverage_v1']) {
+   throw new RuntimeException('unbounded_metadata_lock');
+  }
+  return array_map(static function($row){
+   if(is_string($row['meta_value']) && strlen($row['meta_value'])>262144)$row['meta_value']=null;
+   return $row;
+  },$x['rows']);
  }
  function query($q){global $x;$p=json_decode($q,true);$sql=is_array($p)?$p[0]:$q;$this->events[]=$sql;
   if(strpos($sql,'INSERT')===0||strpos($sql,'UPDATE')===0)return ($x['write_fail']??false)?0:1;
@@ -77,6 +84,23 @@ test('missing authority, nonce, destructive edits or unpublished article never t
 test('stale bytes, duplicate metadata, missing archive and unsuccessful writes roll back',()=>{
  for(const [data,reason] of [[{rows:[{meta_id:9,meta_value:old+' '}]},'stale_metadata'],[{rows:[{meta_id:9,meta_value:old},{meta_id:10,meta_value:old}]},'stale_metadata'],[{stale_page:true},'stale_archive_item'],[{write_fail:true},'stale_metadata'],[{expected:null},'stale_metadata']] as const){
   const [status,events,cache]=run(data);assert.equal(status,reason);assert.equal(events.at(-1),'ROLLBACK');assert.deepEqual(cache,[]);
+ }
+});
+test('locked metadata read enforces byte limit and never treats oversized or NULL rows as absent',()=>{
+ const atLimit=old+' '.repeat(262144-Buffer.byteLength(old,'utf8'));
+ assert.equal(Buffer.byteLength(atLimit,'utf8'),262144);
+ const [saved,events,cache]=run({expected:atLimit,rows:[{meta_id:9,meta_value:atLimit}]});
+ assert.equal(saved,'saved');
+ assert.ok(events.some((s:string)=>s.includes('OCTET_LENGTH(meta_value)')));
+ assert.deepEqual(cache,[[10,'post_meta']]);
+ for(const meta_value of [atLimit+' ', 'ع'.repeat(131073), null]){
+  for(const expected of [old,null]){
+   const [status,steps,invalidated]=run({expected,rows:[{meta_id:9,meta_value}]});
+   assert.equal(status,'stale_metadata');
+   assert.equal(steps.at(-1),'ROLLBACK');
+   assert.ok(!steps.some((s:string)=>/^(INSERT|UPDATE)/.test(s)));
+   assert.deepEqual(invalidated,[]);
+  }
  }
 });
 test('unchanged snapshot makes no writes',()=>assert.deepEqual(run({next:old}),['unchanged',[],[]]));

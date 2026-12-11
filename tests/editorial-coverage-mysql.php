@@ -144,6 +144,20 @@ check($save($next,$next)==='unchanged','idempotent_retry_failed');
 check($read()===[$next] && count($cache)===2,'retry_wrote');
 echo "PASS: two real row locks, append commit, stale baseline and idempotent retry\n";
 
+/* Oversized or NULL private metadata can be introduced outside this adapter.
+ * Bound the SQL projection, preserve the row and reject even an absent baseline. */
+$oversized=str_repeat('ع',131073);
+$setMeta=$other->prepare("UPDATE wp_postmeta SET meta_value=? WHERE post_id=10 AND meta_key='_atn_reviewed_coverage_v1'");
+foreach ([$oversized,null] as $invalid) {
+    $setMeta->execute([$invalid]);
+    $reject($old,$next,'stale_metadata');
+    $reject(null,$next,'stale_metadata');
+    check(!$pdo->inTransaction() && $read()===[$invalid] && count($cache)===2,'oversized_or_null_metadata_changed');
+}
+$setMeta->execute([$next]);
+check($read()===[$next],'fixture_metadata_restore_failed');
+echo "PASS: oversized and NULL metadata rejected without overwrite or cache invalidation\n";
+
 /* Failure after an actual SQL update must roll back, not just reject before
  * writing. The independent reader also proves uncommitted data is invisible. */
 $insert->execute([125,'article-three','post','publish','',0,'نص ثالث','تقرير ثالث']);

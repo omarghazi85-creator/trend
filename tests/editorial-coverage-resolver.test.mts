@@ -60,3 +60,22 @@ test('resolver distinguishes JSON update lists from numeric-key objects before a
  assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates:[]})}),[{value:null},0]);
  assert.deepEqual(run({rawPlan:JSON.stringify(plan)}),[{value:{page,expected:old,next}},1]);
 });
+
+test('resolver rejects repeated decoded plan keys before any metadata read',()=>{
+ const raw=JSON.stringify(plan);
+ const variants=[
+  raw.replace('"version":1','"version":2,"version":1'),
+  raw.replace('"version":1','"version":2,"versi\\u006fn":1'),
+  raw.replace('"updates":','"updates":[],"updates":'),
+  raw.replace('"pageUrl":','"pageUrl":"https://arabiatrend.com/trend-archive/eg-search-2026-12-06/","pageUrl":'),
+  raw.replace('"expectedMetaValue":','"expectedMetaValue":null,"expectedMetaValue":'),
+  raw.replace('"metaValue":','"metaValue":"invalid","meta\\u0056alue":'),
+ ];
+ for(const rawPlan of variants){
+  assert.notEqual(rawPlan,raw);
+  assert.deepEqual(run({rawPlan}),[{error:'invalid_plan'},0]);
+ }
+ // Repeated key names across independent objects are valid.
+ const second={...update,pageUrl:page.replace('/sd-','/eg-')};
+ assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates:[update,second]})}),[{value:{page,expected:old,next}},1]);
+});

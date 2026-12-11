@@ -53,7 +53,9 @@ final class ATN_Reviewed_Coverage_Resolver {
         // Preserve JSON container types: an object with numeric keys is not
         // a list, even when associative decoding would turn it into one.
         $decoded = json_decode($raw,false,16,JSON_THROW_ON_ERROR);
-        if (!($decoded instanceof stdClass)) { throw new RuntimeException('invalid_plan'); }
+        if (!($decoded instanceof stdClass) || !ATN_Reviewed_Coverage_Write::uniqueJsonKeys($raw)) {
+            throw new RuntimeException('invalid_plan');
+        }
         $plan = (array)$decoded;
         if (count($plan) !== 3 || ($plan['version'] ?? null) !== 1 ||
             ($plan['scope'] ?? null) !== 'offline_wordpress_coverage_preflight_only' ||

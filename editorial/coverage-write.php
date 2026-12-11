@@ -42,10 +42,10 @@ final class ATN_Reviewed_Coverage_Write {
         }
         return $m[1];
     }
-    /** JSON is already syntax-checked and bounded by LIMIT and depth 16.
+    /** JSON is already syntax-checked and bounded by the caller and depth 16.
      * Reject repeated decoded keys just like the offline planner. Each
      * object has its own key set; quoted values cannot introduce tokens. */
-    private static function uniqueJsonKeys(string $raw): bool {
+    public static function uniqueJsonKeys(string $raw): bool {
         $stack = [];
         $length = strlen($raw);
         for ($i = 0; $i < $length; $i++) {

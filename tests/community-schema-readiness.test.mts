@@ -6,12 +6,13 @@ const file=fileURLToPath(new URL('../community/schema-readiness.php',import.meta
 const fixture=`
 class CatalogDB {
  public $prefix='wp_'; public $last_error=''; public $calls=[]; public $fail=false;
- public $tables=[]; public $columns=[]; public $indexes=[];
+ public $tables=[]; public $columns=[]; public $indexes=[]; public $foreignKeys=[];
  function prepare($sql,...$args){$this->calls[]=[$sql,$args];return $sql;}
  function get_results($sql,$mode){
   if($this->fail){$this->last_error='private-db-error';return [];}
   if(strpos($sql,'information_schema.TABLES')!==false)return $this->tables;
   if(strpos($sql,'information_schema.COLUMNS')!==false)return $this->columns;
+  if(strpos($sql,'information_schema.REFERENTIAL_CONSTRAINTS')!==false)return $this->foreignKeys;
   return $this->indexes;
  }
 }
@@ -39,12 +40,12 @@ function run(body:string){
  const r=spawnSync('php',['-r','require $argv[1]; '+fixture+body,file],{encoding:'utf8'});
  assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
 }
-test('community schema readiness is explicit and inspects only three scoped catalog queries',()=>{
+test('community schema readiness is explicit and inspects only four scoped catalog queries',()=>{
  const [before,result,calls]=run('$before=$db->calls;$result=$check->inspect();echo json_encode([$before,$result,$db->calls]);');
  assert.deepEqual(before,[]);assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
  for(const [sql,args] of calls){
-  assert.match(sql,/FROM information_schema\./);assert.match(sql,/TABLE_SCHEMA = DATABASE\(\)/);
+  assert.match(sql,/FROM information_schema\./);assert.match(sql,/(?:TABLE|CONSTRAINT)_SCHEMA = DATABASE\(\)/);
   assert.deepEqual(args,['wp_atn_community_members','wp_atn_community_quota','wp_atn_community_audit']);
   assert.doesNotMatch(sql,/\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i);
  }
@@ -120,4 +121,13 @@ test('schema readiness fails closed for ambiguous extra-column metadata',()=>{
  const result=run("$r=['table_name'=>'wp_atn_community_members','column_name'=>'duplicated','is_nullable'=>'YES','extra'=>'','column_default'=>null];$db->columns[]=$r;$db->columns[]=$r;$db->columns[]=['table_name'=>'wp_atn_community_quota','column_name'=>'unknown_default','is_nullable'=>'NO','extra'=>''];$db->columns[]=['table_name'=>'wp_atn_community_audit','column_name'=>'unknown_nullable','extra'=>'','column_default'=>null];echo json_encode($check->inspect());");
  assert.equal(result.ready,false);
  assert.deepEqual(result.issues,{members:['incompatible_extra_column:duplicated'],quota:['incompatible_extra_column:unknown_default'],audit:['incompatible_extra_column:unknown_nullable']});
+});
+
+test('unexpected foreign keys block launch even when columns and indexes match',()=>{
+ const result=run("foreach(['members','quota','audit'] as $table){$db->foreignKeys[]=['table_name'=>'wp_atn_community_'.$table,'constraint_name'=>'legacy_parent'];}$db->foreignKeys[]=['table_name'=>'wp_atn_community_members','constraint_name'=>'other_parent'];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:false,issues:{members:['unexpected_foreign_key'],quota:['unexpected_foreign_key'],audit:['unexpected_foreign_key']}});
+});
+test('foreign keys on unrelated tables do not affect community readiness',()=>{
+ const result=run("$db->foreignKeys[]=['table_name'=>'wp_other','constraint_name'=>'other_parent'];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
 });

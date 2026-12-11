@@ -189,6 +189,14 @@ foreach([$store->schemaSql(),$quota->schemaSql(),$manager->schemaSql()] as $ddl)
     atn_ci_check($db->query($ddl)!==false,'community_fixture_ddl');
 }
 atn_ci_check($readiness->inspect()['ready'],'community_real_schema');
+// Only in this disposable database: simulate a legacy FK that would allow
+// user deletion to cascade to the permanent membership record.
+$memberTable=$db->prefix.'atn_community_members';
+atn_ci_check($db->query("ALTER TABLE {$memberTable} ADD CONSTRAINT atn_ci_member_owner_fk FOREIGN KEY (user_id) REFERENCES {$db->users} (ID) ON DELETE CASCADE")!==false,'community_fixture_legacy_fk');
+$foreignKeyReadiness=$readiness->inspect();
+atn_ci_check(!$foreignKeyReadiness['ready'] && in_array('unexpected_foreign_key',$foreignKeyReadiness['issues']['members'],true),'community_legacy_fk_blocks_release');
+atn_ci_check($db->query("ALTER TABLE {$memberTable} DROP FOREIGN KEY atn_ci_member_owner_fk")!==false,'community_fixture_drop_legacy_fk');
+atn_ci_check($readiness->inspect()['ready'],'community_schema_after_fk_removal');
 $captured=[];
 add_filter('pre_wp_mail',static function($previous,$args)use(&$captured){
     $captured[]=$args;

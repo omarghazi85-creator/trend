@@ -69,7 +69,7 @@ final class ATN_Community_Schema_Readiness {
         return $rows;
     }
 
-    /** Exactly three catalog queries. Never queries member records or installs tables.
+    /** Exactly four catalog queries. Never queries member records or installs tables.
      * This checks structural prerequisites, not migrations, data integrity,
      * permissions, actual transaction behavior or production readiness by itself.
      */
@@ -82,6 +82,12 @@ final class ATN_Community_Schema_Readiness {
         $indexes = $this->metadata("SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name,
             NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS seq_in_index, COLUMN_NAME AS column_name, SUB_PART AS sub_part
             FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
+        // The approved schema has no foreign keys. An inherited ON DELETE
+        // CASCADE from wp_users (or another parent) could silently delete
+        // a permanent membership number or audit history outside our service.
+        $foreignKeys = $this->metadata("SELECT TABLE_NAME AS table_name, CONSTRAINT_NAME AS constraint_name
+            FROM information_schema.REFERENTIAL_CONSTRAINTS
+            WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
         $results = [];
         foreach (self::CONTRACT as $key => $contract) {
             $name = $this->tables[$key];
@@ -173,6 +179,12 @@ final class ATN_Community_Schema_Readiness {
                 ksort($parts, SORT_NUMERIC);
                 if (!$valid || array_keys($parts) !== range(1, count($expected)) || array_values($parts) !== $expected) {
                     $issues[] = 'invalid_unique_index:' . $index;
+                }
+            }
+            foreach ($foreignKeys as $row) {
+                if (($row['table_name'] ?? null) === $name) {
+                    $issues[] = 'unexpected_foreign_key';
+                    break;
                 }
             }
             $results[$key] = $issues;

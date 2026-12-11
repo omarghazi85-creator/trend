@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {buildEditorialCoverageSnapshot} from '../src/editorial-coverage-snapshot.mts';
+import {planWordPressCoverageMerge} from '../src/editorial-coverage-merge.mts';
 const root='https://arabiatrend.com';
 const focus=(c:string)=>root+'/trend-archive/'+c+'-search-2026-12-06/?atn_item='+'b'.repeat(16);
 const sample=(c='sd')=>({details:[{url:focus(c),title:'الأسواق المحلية',checked:true,country:c}],coverage:[{
@@ -430,5 +431,30 @@ test('unverified detail diagnostics stay offline and never enter WordPress candi
   const output=JSON.parse(result.stdout);
   assert.equal(output.unverifiedDetailDiagnostics,undefined);
   assert.ok(!result.stdout.includes(missing));
+ }
+});
+
+
+test('offline merge rejects control characters and bidi overrides in both prior and incoming labels',()=>{
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const pageUrl=focus(c).split('?')[0];
+  const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+  const block={detailUrl:focus(c),detailTitle:'الأسواق المحلية',country:c,articles:[{url:root+'/archives/123',title:'تقرير عن الأسواق'}]};
+  const pages=(b:typeof block)=>[{pageUrl,metaKey:'_atn_reviewed_coverage_v1',metaValue:wrap([b])}];
+  const current=(metaValue:string|null)=>[{pageUrl,metaValue}];
+  for(const char of ['\u0000','\t','\n','\r','\u007f','\u0085','\u202a','\u202b','\u202c','\u202d','\u202e']){
+   for(const bad of [{...block,detailTitle:'الأسواق'+char+' المحلية'},
+    {...block,articles:[{...block.articles[0],title:'تقرير'+char+' عن الأسواق'}]}]){
+    assert.throws(()=>planWordPressCoverageMerge(pages(bad),current(null)),/wordpress_coverage_merge_conflict/);
+    assert.throws(()=>planWordPressCoverageMerge(pages(block),current(wrap([bad]))),/wordpress_coverage_merge_conflict/);
+   }
+  }
+  for(const good of ['الأسواق المحلية','Économie locale ٢٠٢٦','الأسواق\u200f المحلية']){
+   const valid={...block,detailTitle:good,articles:[{...block.articles[0],title:good}]};
+   const plan=planWordPressCoverageMerge(pages(valid),current(null));
+   assert.equal(plan.updates.length,1);
+   assert.deepEqual(JSON.parse(plan.updates[0].metaValue).blocks,[valid]);
+   assert.deepEqual(planWordPressCoverageMerge(pages(valid),current(plan.updates[0].metaValue)).updates,[]);
+  }
  }
 });

@@ -21,7 +21,9 @@ const articlePattern=/^https:\/\/arabiatrend\.com\/archives\/[1-9][0-9]{0,11}\/?
 const fail=():never=>{throw new Error('wordpress_coverage_merge_conflict');};
 function record(value:unknown):value is Record<string,unknown>{return !!value&&typeof value==='object'&&!Array.isArray(value);}
 function keys(value:Record<string,unknown>,expected:string[]):boolean{return Object.keys(value).length===expected.length&&expected.every(k=>Object.hasOwn(value,k));}
-function title(value:unknown):value is string{return typeof value==='string'&&value.length<=240&&!/[<>]/u.test(value)&&isEditorialTitleAllowed(value);}
+// Apply the same visible-label guard as the original reviewed-link audit.
+// Existing metadata must not reintroduce control characters or bidi overrides.
+function title(value:unknown):value is string{return typeof value==='string'&&value.length<=240&&!/[<>\p{Cc}\u202a-\u202e]/u.test(value)&&isEditorialTitleAllowed(value);}
 function readBlocks(raw:string,pageUrl:string):Block[]{
  const country=pagePattern.exec(pageUrl)?.[1];
  if(!country||pageUrl.length>240||Buffer.byteLength(raw,'utf8')>LIMIT)return fail();

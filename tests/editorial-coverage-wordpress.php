@@ -411,3 +411,35 @@ $expected=$before;$expected['revision']=7;$expected['suspended']=false;
 atn_ci_check($after===$expected && (int)$db->get_var("SELECT COUNT(*) FROM {$auditTable}")===$beforeAudit,
     'community_atomic_retry_preserves_identity');
 echo "PASS: real REST audit collision rolls back membership and permits a clean retry\n";
+
+// Exercise public quota exhaustion through the real REST dispatcher and InnoDB.
+// Seed only the disposable fixture counter near its limit; no load test.
+unset($_COOKIE[LOGGED_IN_COOKIE]);
+wp_set_current_user(0);
+$quotaTable=$db->prefix.'atn_community_quota';
+$window=intdiv($late,60)*60;
+$quotaRows=$db->get_results($db->prepare("SELECT bucket,hits FROM {$quotaTable} WHERE action = %s AND window_start = %d",'public_verify',$window),'ARRAY_A');
+atn_ci_check(is_array($quotaRows) && count($quotaRows)===1 && (int)$quotaRows[0]['hits']===1,'community_public_quota_fixture');
+$bucket=(int)$quotaRows[0]['bucket'];
+atn_ci_check($db->update($quotaTable,['hits'=>59],['action'=>'public_verify','bucket'=>$bucket],['%d'],['%s','%d'])===1,'community_public_quota_near_limit');
+$readHits=static fn():int=>(int)$db->get_var($db->prepare("SELECT hits FROM {$quotaTable} WHERE action = %s AND bucket = %d",'public_verify',$bucket));
+$malformed=atn_ci_rest('POST','/verify',['token'=>'not-a-token']);
+atn_ci_check($malformed->get_status()===404,'community_public_bad_token');
+atn_ci_private_response($malformed);
+$duplicate=new WP_REST_Request('POST','/atn-community/v1/verify');
+$duplicate->set_header('Content-Type','application/json');
+$duplicate->set_body('{"token":"'.str_repeat('a',64).'","token":"'.$after['verification_token'].'"}');
+$ambiguous=rest_do_request($duplicate);
+atn_ci_check($ambiguous->get_status()===400 && $readHits()===59,'community_public_malformed_does_not_consume');
+atn_ci_private_response($ambiguous);
+$missingToken=hash('sha256','atn-ci-missing-card');
+$missing=atn_ci_rest('POST','/verify',['token'=>$missingToken]);
+atn_ci_check($missing->get_status()===404 && $missing->get_data()===['error'=>'membership_not_found'] && $readHits()===60,'community_public_unknown_consumes_last_slot');
+atn_ci_private_response($missing);
+$limited=atn_ci_rest('POST','/verify',['token'=>$after['verification_token']]);
+atn_ci_check($limited->get_status()===429 && $limited->get_data()===['error'=>'rate_limited'] && $readHits()===60,'community_public_token_rotation_cannot_bypass_quota');
+atn_ci_private_response($limited);
+$nextWindow=(new ATN_Community_WordPress($db,$late+60))->verification('192.0.2.19')->verify('GET',$after['verification_token']);
+atn_ci_check($nextWindow['status']===200 && $nextWindow['body']===['level'=>'contributor','status'=>'active','expires_on'=>'2028-12-07'] && $readHits()===1,'community_public_next_window_recovers');
+atn_ci_check($store->findForOwner($memberId)===$after && $store->findForOwner($other)===$originalOther && count($captured)===2,'community_public_quota_no_member_mutation_or_mail');
+echo "PASS: real public REST quota, malformed JSON, token rotation, next-window recovery and no membership mutation\n";

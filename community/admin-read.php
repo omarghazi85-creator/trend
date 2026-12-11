@@ -64,8 +64,8 @@ final class ATN_Community_Admin_Read {
         if (!is_int($now) || $now < 1) { throw new RuntimeException('invalid_clock'); }
         return (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Asia/Riyadh'))->format('Y-m-d');
     }
-    // Keep read projections and cursors within the same exact integer range as writes and JavaScript.
-    private function revision($raw): int {
+    // Revisions and audit actor IDs must round-trip exactly in the browser.
+    private function positiveSafeInteger($raw): int {
         if ((!is_int($raw) && (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,15}$/D', $raw))) ||
             filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false) {
             throw new RuntimeException('membership_storage_error');
@@ -92,13 +92,42 @@ final class ATN_Community_Admin_Read {
         }
         return $raw;
     }
+    // Database values must be canonical before being exposed to an administrator.
+    // Do not coerce a damaged primary key into another member's permanent number.
+    private function storedId($raw): string {
+        $id = is_int($raw) || is_string($raw) ? (string) $raw : '';
+        if (!preg_match('/^[1-9][0-9]{0,17}$/D', $id)) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $id;
+    }
+    private function storedDay($raw): string {
+        if (!is_string($raw) ||
+            preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $raw, $parts) !== 1 ||
+            (int) $parts[1] < 1000 || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $raw;
+    }
+    private function auditTime($raw): string {
+        if (!is_string($raw) || preg_match('/^([0-9]{4}-[0-9]{2}-[0-9]{2}) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$/D', $raw, $parts) !== 1) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        $this->storedDay($parts[1]);
+        return $raw;
+    }
     private function member(array $r, string $today): array {
-        $number = 'AT-' . str_pad((string) $r['id'], 6, '0', STR_PAD_LEFT);
-        $this->id($number);
+        $number = 'AT-' . str_pad($this->storedId($r['id'] ?? null), 6, '0', STR_PAD_LEFT);
+        $joined = $this->storedDay($r['joined_on'] ?? null);
+        $expires = $this->storedDay($r['expires_on'] ?? null);
+        if (strcmp($expires, $joined) <= 0) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        $suspended = $this->suspension($r['suspended'] ?? null);
         return ['number'=>$number,'country'=>$this->country($r['country'] ?? null),'level'=>$this->level($r['level'] ?? null),
-            'joined_on'=>$r['joined_on'],'expires_on'=>$r['expires_on'],
-            'suspended'=>$this->suspension($r['suspended'] ?? null),'revision'=>$this->revision($r['revision'] ?? null),
-            'status'=>ATN_Community_Membership::status($r, $today)];
+            'joined_on'=>$joined,'expires_on'=>$expires,
+            'suspended'=>$suspended,'revision'=>$this->positiveSafeInteger($r['revision'] ?? null),
+            'status'=>ATN_Community_Membership::status(['expires_on'=>$expires,'suspended'=>$suspended], $today)];
     }
     public function find(string $number): ?array {
         $this->authorize();
@@ -134,10 +163,10 @@ final class ATN_Community_Admin_Read {
         $more = count($rows) > $limit;
         $items = [];
         foreach (array_slice($rows, 0, $limit) as $r) {
-            $items[] = ['actor_user_id'=>(int) $r['actor_user_id'],'old_level'=>$this->level($r['old_level'] ?? null),
+            $items[] = ['actor_user_id'=>$this->positiveSafeInteger($r['actor_user_id'] ?? null),'old_level'=>$this->level($r['old_level'] ?? null),
                 'new_level'=>$this->level($r['new_level'] ?? null),'old_suspended'=>$this->suspension($r['old_suspended'] ?? null),
-                'new_suspended'=>$this->suspension($r['new_suspended'] ?? null),'revision'=>$this->revision($r['revision'] ?? null),
-                'changed_at_utc'=>$r['changed_at']];
+                'new_suspended'=>$this->suspension($r['new_suspended'] ?? null),'revision'=>$this->positiveSafeInteger($r['revision'] ?? null),
+                'changed_at_utc'=>$this->auditTime($r['changed_at'] ?? null)];
         }
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['revision'] : null];
     }

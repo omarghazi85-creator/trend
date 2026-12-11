@@ -84,3 +84,15 @@ test('admin projections reject unknown levels and countries without widening mem
  assert.deepEqual(bad,Array(28).fill('membership_storage_error'));
  assert.deepEqual(valid,['reader','reader','participant','participant','contributor','contributor','distinguished','distinguished','honorary','honorary','SA','EG','SD','SO','DJ','KM']);
 });
+
+
+test('administrator member projections refuse malformed persisted identity and validity dates',()=>{
+ const [bad,good]=run("$forced=new class extends ReadDB{function get_results($sql,$mode){return $this->members;}};$forced->members=[$db->members[0]];$reader=new ATN_Community_Admin_Read($forced,fn()=>10,fn()=>$now);$original=$forced->members[0];$bad=[];foreach([null,true,0,'0','01','1.0',1.0,'1e2','+7',' 7','1000000000000000000',[]] as $v){$forced->members[0]=$original;$forced->members[0]['id']=$v;$bad[]=failure(fn()=>$reader->find('AT-000007'));$bad[]=failure(fn()=>$reader->members());}foreach(['joined_on','expires_on'] as $k){foreach([null,true,20261205,'0000-00-00','0999-12-31','2027-02-29','2026-04-31','2026-2-01','2026-12-05T00:00:00Z',[]] as $v){$forced->members[0]=$original;$forced->members[0][$k]=$v;$bad[]=failure(fn()=>$reader->find('AT-000007'));$bad[]=failure(fn()=>$reader->members());}}foreach(['2026-12-05','2026-12-04'] as $v){$forced->members[0]=$original;$forced->members[0]['expires_on']=$v;$bad[]=failure(fn()=>$reader->find('AT-000007'));$bad[]=failure(fn()=>$reader->members());}$forced->members[0]=$original;$forced->members[0]['joined_on']='2028-02-29';$forced->members[0]['expires_on']='2029-02-28';$good=$reader->find('AT-000007');echo json_encode([$bad,$good]);");
+ assert.deepEqual(bad,Array(68).fill('membership_storage_error'));
+ assert.equal(good.number,'AT-000007');assert.equal(good.joined_on,'2028-02-29');assert.equal(good.expires_on,'2029-02-28');
+});
+test('audit history refuses malformed actor identities and UTC timestamps before issuing a cursor',()=>{
+ const [bad,good]=run("$original=$db->audit[0];$bad=[];foreach([null,true,0,'01','1e2','1.5',1.0,'9007199254740992',[]] as $v){$db->audit[0]=$original;$db->audit[0]['actor_user_id']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach([null,true,123,'2027-02-29 00:00:00','2026-12-05 24:00:00','2026-12-05 00:60:00','2026-12-05 00:00:60','2026-12-05T01:00:00Z',[]] as $v){$db->audit[0]=$original;$db->audit[0]['changed_at']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}$db->audit[0]=$original;$db->audit[0]['actor_user_id']='9007199254740991';$db->audit[0]['changed_at']='2028-02-29 23:59:59';$good=$r->history('AT-000007',0,1);echo json_encode([$bad,$good]);");
+ assert.deepEqual(bad,Array(18).fill('membership_storage_error'));
+ assert.equal(good.items[0].actor_user_id,Number.MAX_SAFE_INTEGER);assert.equal(good.items[0].changed_at_utc,'2028-02-29 23:59:59');assert.equal(good.next,2);
+});

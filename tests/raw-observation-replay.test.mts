@@ -133,3 +133,34 @@ test('ambiguous JSON cannot hide excluded observations behind repeated decoded k
   assert.deepEqual(replay.snapshot.terms[0].sources,['google','youtube']);
  }
 }));
+
+
+test('Podcast artwork destinations are screened before raw persistence and on historical replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/artwork.jpg';
+ const aliases=['itunes:image','itunes_image','itunesImage','@_itunes:image','itunes%3aimage'];
+ const valid=[safe,{href:safe},{$:{href:safe}},{_attributes:{href:safe}},null];
+ const invalid=['/artwork.jpg','news.example.com/artwork.jpg','http://news.example.com/artwork.jpg',
+  'https://onlyfans.com/artwork.jpg','',true,[],{caption:'Market artwork'},
+  {href:safe,$:{href:'/relative.jpg'}},[safe,'/relative.jpg']];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const accepted=[clean,...aliases.flatMap(key=>valid.map(value=>({...clean,extra:{[key]:value}})))];
+  const blocked=aliases.flatMap(key=>invalid.map(value=>({...clean,score:999,extra:{[key]:value}})));
+  const body=JSON.stringify({country,day,rows:[...accepted,...blocked]});
+  const stored=await persistRawObservationBatch(directory,body);
+  assert.equal(stored.accepted,accepted.length,country);
+  assert.equal(stored.rejected,blocked.length,country);
+  const persisted=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(persisted.rows.length,accepted.length,country);
+  assert.ok(persisted.rows.every((item:{score?:number})=>item.score!==999));
+  const current=await replayRawObservationBatch(directory,basename(stored.file!));
+  assert.equal(current.accepted,accepted.length);
+  assert.equal(current.rejected,0);
+  const name=await historical(directory,country,body);
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,accepted.length);
+  assert.equal(replay.rejected,blocked.length);
+  assert.deepEqual(replay.snapshot,current.snapshot);
+  assert.equal(await readFile(join(directory,name),'utf8'),body);
+ }
+}));

@@ -57,16 +57,19 @@ function validReviewShape(post:PublishedCoverage):boolean {
  if(countries!==undefined&&!Array.isArray(countries))return false;
  if(reviewedLinks!==undefined&&!Array.isArray(reviewedLinks))return false;
  // Preserve the href budget error when both input lists exceed their caps.
- if(!Array.isArray(post.hrefs)||post.hrefs.length>100)throw new Error('editorial_href_limit');
+ if(!Array.isArray(post.hrefs))return false;
+ if(post.hrefs.length>100)throw new Error('editorial_href_limit');
  if((reviewedLinks?.length??0)>100||(countries?.length??0)>22)throw new Error('editorial_review_limit');
  return (countries??[]).every(validCountry)&&(reviewedLinks??[]).every(review=>
   review!==null&&typeof review==='object'&&!Array.isArray(review)&&typeof review.detailUrl==='string');
 }
 export function auditEditorialLinks(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
- if(details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');
+ if(!Array.isArray(details)||!Array.isArray(coverage)||details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');
  const checked=new Map<string,CheckedTrendDetail>();
  const ambiguous=new Set<string>();
  for(const detail of details){
+  // An unidentifiable malformed row cannot invalidate independent checked evidence.
+  if(!detail||typeof detail!=='object'||Array.isArray(detail))continue;
   const key=detailKey(detail.url);
   if(!key||detail.checked!==true)continue;
   const inPath=focusedCountry.exec(detail.url)?.[1];
@@ -89,10 +92,12 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  const articleIdentity=(value:unknown):string|null=>typeof value==='string'&&article.test(value)&&!/[\s\p{Cc}]/u.test(value)?value.replace(/\/$/u,''):null;
  const withheld=new Set<string>();
  for(const post of coverage){
+  if(!post||typeof post!=='object'||Array.isArray(post))continue;
   const key=articleIdentity(post.url);
   if(key&&(post.status!=='publish'||post.reviewed!==true||!label(post.title)||!validReviewShape(post)))withheld.add(key);
  }
  for(const post of coverage){
+  if(!post||typeof post!=='object'||Array.isArray(post))continue;
   const articleKey=articleIdentity(post.url);
   if(!articleKey||withheld.has(articleKey))continue;
   if(!Array.isArray(post.hrefs)||post.hrefs.length>100)throw new Error('editorial_href_limit');

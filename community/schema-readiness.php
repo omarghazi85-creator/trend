@@ -85,9 +85,13 @@ final class ATN_Community_Schema_Readiness {
         // The approved schema has no foreign keys. An inherited ON DELETE
         // CASCADE from wp_users (or another parent) could silently delete
         // a permanent membership number or audit history outside our service.
-        $foreignKeys = $this->metadata("SELECT TABLE_NAME AS table_name, CONSTRAINT_NAME AS constraint_name
-            FROM information_schema.REFERENTIAL_CONSTRAINTS
-            WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)");
+        // Unapproved CHECK constraints can also reject valid country codes,
+        // renewals, level transitions or quota updates. Inspect both types in
+        // the same scoped catalog query; do not modify existing constraints.
+        $constraints = $this->metadata("SELECT TABLE_NAME AS table_name, CONSTRAINT_TYPE AS constraint_type
+            FROM information_schema.TABLE_CONSTRAINTS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)
+            AND CONSTRAINT_TYPE IN ('FOREIGN KEY','CHECK')");
         $results = [];
         foreach (self::CONTRACT as $key => $contract) {
             $name = $this->tables[$key];
@@ -181,11 +185,16 @@ final class ATN_Community_Schema_Readiness {
                     $issues[] = 'invalid_unique_index:' . $index;
                 }
             }
-            foreach ($foreignKeys as $row) {
-                if (($row['table_name'] ?? null) === $name) {
-                    $issues[] = 'unexpected_foreign_key';
-                    break;
-                }
+            $unexpectedConstraints = [];
+            foreach ($constraints as $row) {
+                if (($row['table_name'] ?? null) !== $name) { continue; }
+                $type = $row['constraint_type'] ?? null;
+                if ($type === 'FOREIGN KEY') { $unexpectedConstraints['unexpected_foreign_key'] = true; }
+                elseif ($type === 'CHECK') { $unexpectedConstraints['unexpected_check_constraint'] = true; }
+                else { $unexpectedConstraints['unknown_constraint_type'] = true; }
+            }
+            foreach (['unexpected_foreign_key','unexpected_check_constraint','unknown_constraint_type'] as $issue) {
+                if (isset($unexpectedConstraints[$issue])) { $issues[] = $issue; }
             }
             $results[$key] = $issues;
         }

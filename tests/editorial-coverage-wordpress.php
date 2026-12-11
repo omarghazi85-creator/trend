@@ -197,6 +197,13 @@ $foreignKeyReadiness=$readiness->inspect();
 atn_ci_check(!$foreignKeyReadiness['ready'] && in_array('unexpected_foreign_key',$foreignKeyReadiness['issues']['members'],true),'community_legacy_fk_blocks_release');
 atn_ci_check($db->query("ALTER TABLE {$memberTable} DROP FOREIGN KEY atn_ci_member_owner_fk")!==false,'community_fixture_drop_legacy_fk');
 atn_ci_check($readiness->inspect()['ready'],'community_schema_after_fk_removal');
+// An inherited country restriction would reject valid readers from other
+// countries even though the column and indexes meet the schema contract.
+atn_ci_check($db->query("ALTER TABLE {$memberTable} ADD CONSTRAINT atn_ci_legacy_country CHECK (country = 'SA')")!==false,'community_fixture_legacy_check');
+$checkReadiness=$readiness->inspect();
+atn_ci_check(!$checkReadiness['ready'] && in_array('unexpected_check_constraint',$checkReadiness['issues']['members'],true),'community_legacy_check_blocks_release');
+atn_ci_check($db->query("ALTER TABLE {$memberTable} DROP CHECK atn_ci_legacy_country")!==false,'community_fixture_drop_legacy_check');
+atn_ci_check($readiness->inspect()['ready'],'community_schema_after_check_removal');
 $captured=[];
 add_filter('pre_wp_mail',static function($previous,$args)use(&$captured){
     $captured[]=$args;

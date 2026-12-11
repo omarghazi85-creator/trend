@@ -6,13 +6,14 @@ const file=fileURLToPath(new URL('../community/schema-readiness.php',import.meta
 const fixture=`
 class CatalogDB {
  public $prefix='wp_'; public $last_error=''; public $calls=[]; public $fail=false;
- public $tables=[]; public $columns=[]; public $indexes=[]; public $foreignKeys=[];
+ public $tables=[]; public $columns=[]; public $indexes=[]; public $foreignKeys=[]; public $checks=[];
  function prepare($sql,...$args){$this->calls[]=[$sql,$args];return $sql;}
  function get_results($sql,$mode){
   if($this->fail){$this->last_error='private-db-error';return [];}
   if(strpos($sql,'information_schema.TABLES')!==false)return $this->tables;
   if(strpos($sql,'information_schema.COLUMNS')!==false)return $this->columns;
-  if(strpos($sql,'information_schema.REFERENTIAL_CONSTRAINTS')!==false)return $this->foreignKeys;
+  if(strpos($sql,'information_schema.TABLE_CONSTRAINTS')!==false)return array_merge(
+   array_map(fn($r)=>$r+['constraint_type'=>'FOREIGN KEY'],$this->foreignKeys),$this->checks);
   return $this->indexes;
  }
 }
@@ -130,4 +131,15 @@ test('unexpected foreign keys block launch even when columns and indexes match',
 test('foreign keys on unrelated tables do not affect community readiness',()=>{
  const result=run("$db->foreignKeys[]=['table_name'=>'wp_other','constraint_name'=>'other_parent'];echo json_encode($check->inspect());");
  assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
+});
+
+
+test('unapproved CHECK constraints block release on each community table, without duplicate issues',()=>{
+ const result=run("$db->foreignKeys[]=['table_name'=>'wp_atn_community_members'];foreach(['members','quota','audit','members'] as $table){$db->checks[]=['table_name'=>'wp_atn_community_'.$table,'constraint_type'=>'CHECK'];}$db->checks[]=['table_name'=>'wp_other','constraint_type'=>'CHECK'];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:false,issues:{members:['unexpected_foreign_key','unexpected_check_constraint'],quota:['unexpected_check_constraint'],audit:['unexpected_check_constraint']}});
+});
+test('unrelated CHECK constraints do not block release, but ambiguous scoped metadata does',()=>{
+ const [clean,blocked]=run("$db->checks[]=['table_name'=>'wp_other','constraint_type'=>'CHECK'];$clean=$check->inspect();$db->checks[]=['table_name'=>'wp_atn_community_quota'];echo json_encode([$clean,$check->inspect()]);");
+ assert.deepEqual(clean,{ready:true,issues:{members:[],quota:[],audit:[]}});
+ assert.deepEqual(blocked,{ready:false,issues:{members:[],quota:['unknown_constraint_type'],audit:[]}});
 });

@@ -26,7 +26,13 @@ final class ATN_Reviewed_Coverage_Write {
     }
     private static function title($value): bool {
         // Match the offline reviewed-label guard; reject malformed UTF-8 as well.
-        return is_string($value) && strlen($value) <= 960 && preg_match('/[<>\p{Cc}\x{202a}-\x{202e}]/u', $value) === 0
+        if (!is_string($value) || strlen($value) > 960 ||
+            preg_match('/[<>\p{Cc}\x{202a}-\x{202e}]/u', $value) !== 0) { return false; }
+        // The offline planner caps JavaScript string.length at 240 UTF-16
+        // units. Count supplementary scalars twice; no mbstring dependency.
+        $points = preg_match_all('/./us', $value);
+        $astral = preg_match_all('/[\x{10000}-\x{10ffff}]/u', $value);
+        return $points !== false && $astral !== false && $points + $astral <= 240
             && atn_lightview_archive_title_allowed($value);
     }
     /** Match the offline planner's country, archive kind and slug grammar. */

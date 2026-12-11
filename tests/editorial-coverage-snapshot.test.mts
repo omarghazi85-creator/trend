@@ -458,3 +458,32 @@ test('offline merge rejects control characters and bidi overrides in both prior 
   }
  }
 });
+
+
+test('PHP reviewed coverage enforces the same UTF-16 title budget as the offline planner',()=>{
+ const writer=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+ const run=(page:string,old:string|null,next:string)=>spawnSync('php',['-r',
+  'function atn_lightview_archive_title_allowed($s){return true;} require $argv[1]; $d=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); try {echo ATN_Reviewed_Coverage_Write::reviewPreview($d["page"],$d["old"],$d["next"])["count"];} catch (InvalidArgumentException $e) {echo "rejected";}',writer
+ ],{input:JSON.stringify({page,old,next}),encoding:'utf8',timeout:5000});
+ const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const page=focus(country).split('?')[0];
+  const block={detailUrl:focus(country),detailTitle:'الأسواق المحلية',country,articles:[{url:root+'/archives/123',title:'تقرير عن الأسواق'}]};
+  for(const [label,allowed] of [
+   ['a'.repeat(240),true],['a'.repeat(241),false],
+   ['س'.repeat(240),true],['س'.repeat(241),false],
+   ['é'.repeat(240),true],['é'.repeat(241),false],
+   ['س'.repeat(238)+'😀',true],['س'.repeat(239)+'😀',false],
+   ['😀'.repeat(120),true],['😀'.repeat(121),false]
+  ] as const){
+   for(const candidate of [{...block,detailTitle:label},{...block,articles:[{...block.articles[0],title:label}]}]){
+    const value=wrap([candidate]);
+    for(const [prior,count] of [[null,'1'],[value,'0']] as const){
+     const result=run(page,prior,value);
+     assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
+     assert.equal(result.stdout,allowed?count:'rejected');
+    }
+   }
+  }
+ }
+});

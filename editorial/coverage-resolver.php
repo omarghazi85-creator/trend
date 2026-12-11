@@ -50,8 +50,12 @@ final class ATN_Reviewed_Coverage_Resolver {
                 throw new RuntimeException('invalid_plan');
             }
         } finally { fclose($handle); }
-        $plan = json_decode($raw,true,16,JSON_THROW_ON_ERROR);
-        if (!is_array($plan) || count($plan) !== 3 || ($plan['version'] ?? null) !== 1 ||
+        // Preserve JSON container types: an object with numeric keys is not
+        // a list, even when associative decoding would turn it into one.
+        $decoded = json_decode($raw,false,16,JSON_THROW_ON_ERROR);
+        if (!($decoded instanceof stdClass)) { throw new RuntimeException('invalid_plan'); }
+        $plan = (array)$decoded;
+        if (count($plan) !== 3 || ($plan['version'] ?? null) !== 1 ||
             ($plan['scope'] ?? null) !== 'offline_wordpress_coverage_preflight_only' ||
             !is_array($plan['updates'] ?? null) || !array_is_list($plan['updates']) ||
             count($plan['updates']) > 5) {
@@ -59,7 +63,9 @@ final class ATN_Reviewed_Coverage_Resolver {
         }
         $pages = [];
         foreach ($plan['updates'] as $update) {
-            if (!is_array($update) || count($update) !== 4 ||
+            if (!($update instanceof stdClass)) { throw new RuntimeException('invalid_plan'); }
+            $update = (array)$update;
+            if (count($update) !== 4 ||
                 ($update['metaKey'] ?? null) !== self::KEY ||
                 !is_string($update['pageUrl'] ?? null) ||
                 strlen($update['pageUrl']) > 240 ||

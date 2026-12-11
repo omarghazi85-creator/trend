@@ -10,7 +10,7 @@ define('ABSPATH',$root.'/wp/');
 $_SERVER['DOCUMENT_ROOT']=$root.'/wp';
 $path=$root.'/plan.json';
 if($x['inside']??false)$path=$root.'/wp/plan.json';
-file_put_contents($path,json_encode($x['plan']));chmod($path,($x['public']??false)?0644:0600);
+file_put_contents($path,$x['rawPlan']??json_encode($x['plan']));chmod($path,($x['public']??false)?0644:0600);
 class WP_Post {public $post_password='';}
 function is_user_logged_in(){global $x;return !($x['deny']??false);}
 function wp_get_session_token(){return 'session';}
@@ -51,4 +51,12 @@ test('reject untrusted plan and never query database without permission or a mat
   assert.deepEqual(run(x),[{error:'invalid_plan'},0]);
  assert.deepEqual(run({deny:true}),[{error:'editor_required'},0]);
  assert.deepEqual(run({page:page.replace('/sd-','/eg-')}),[{value:null},0]);
+});
+
+test('resolver distinguishes JSON update lists from numeric-key objects before any metadata read',()=>{
+ for(const updates of [{},{'0':update},{'0':update,'1':{...update,pageUrl:page.replace('/sd-','/eg-')}},{'1':update},null,true,'', [null], [[]]]){
+  assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates})}),[{error:'invalid_plan'},0]);
+ }
+ assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates:[]})}),[{value:null},0]);
+ assert.deepEqual(run({rawPlan:JSON.stringify(plan)}),[{value:{page,expected:old,next}},1]);
 });

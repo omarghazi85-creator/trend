@@ -487,3 +487,48 @@ test('PHP reviewed coverage enforces the same UTF-16 title budget as the offline
   }
  }
 });
+
+
+test('PHP reviewed coverage rejects duplicate decoded keys in prior and proposed metadata',()=>{
+ const writer=fileURLToPath(new URL('../editorial/coverage-write.php',import.meta.url));
+ const run=(page:string,old:string|null,next:string)=>spawnSync('php',['-r',
+  'function atn_lightview_archive_title_allowed($s){return true;} require $argv[1]; $d=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); try {echo ATN_Reviewed_Coverage_Write::reviewPreview($d["page"],$d["old"],$d["next"])["count"];} catch (InvalidArgumentException $e) {echo "rejected";}',writer
+ ],{input:JSON.stringify({page,old,next}),encoding:'utf8',timeout:5000});
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const page=focus(country).split('?')[0];
+  const good=JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:[{
+   detailUrl:focus(country),detailTitle:'الأسواق المحلية',country,articles:[
+    {url:root+'/archives/123',title:'تقرير "version":2 عن الأسواق'},
+    {url:root+'/archives/124',title:'تقرير ثان'}
+   ]
+  }]});
+  const bad=[
+   good.replace('"version":1','"version":2,"version":1'),
+   good.replace('"version":1','"version":2,"v\\u0065rsion":1'),
+   good.replace('"scope":','"scope":"wrong","scope":'),
+   good.replace('"country":','"country":"xx","country":'),
+   good.replace('"detailTitle":','"detailTitle":"wrong","detailTitle":'),
+   good.replace('"articles":','"articles":[],"articles":'),
+   good.replace('"url":','"url":"https://example.org","\\u0075rl":'),
+   good.replace('"title":','"title":"wrong","title":'),
+   good.replace('"blocks":','"blocks":[],"blocks":')
+  ];
+  for(const raw of bad){
+   assert.notEqual(raw,good);
+   // Each attack still parses to the same object if duplicates are ignored.
+   assert.deepEqual(JSON.parse(raw),JSON.parse(good));
+   for(const [prior,candidate] of [[null,raw],[raw,good],[good,raw]] as const){
+    const result=run(page,prior,candidate);
+    assert.ifError(result.error);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'rejected');
+   }
+  }
+  // An escaped key without a duplicate, repeated names in independent
+  // article objects, and key-like content inside a quoted value are valid.
+  for(const valid of [good,good.replace('"version":','"v\\u0065rsion":')]){
+   for(const [prior,count] of [[null,'2'],[valid,'0']] as const){
+    const result=run(page,prior,valid);
+    assert.ifError(result.error);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,count);
+   }
+  }
+ }
+});

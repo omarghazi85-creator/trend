@@ -42,13 +42,44 @@ final class ATN_Reviewed_Coverage_Write {
         }
         return $m[1];
     }
+    /** JSON is already syntax-checked and bounded by LIMIT and depth 16.
+     * Reject repeated decoded keys just like the offline planner. Each
+     * object has its own key set; quoted values cannot introduce tokens. */
+    private static function uniqueJsonKeys(string $raw): bool {
+        $stack = [];
+        $length = strlen($raw);
+        for ($i = 0; $i < $length; $i++) {
+            $c = $raw[$i];
+            if ($c === '{') { $stack[] = []; }
+            elseif ($c === '[') { $stack[] = null; }
+            elseif ($c === '}' || $c === ']') { array_pop($stack); }
+            elseif ($c === '"') {
+                $start = $i++;
+                for (; $i < $length; $i++) {
+                    if ($raw[$i] === '\\') { $i++; }
+                    elseif ($raw[$i] === '"') { break; }
+                }
+                $last = count($stack) - 1;
+                if (!isset($stack[$last])) { continue; }
+                $next = $i + 1;
+                while ($next < $length && strpos(" \t\r\n", $raw[$next]) !== false) { $next++; }
+                if ($next >= $length || $raw[$next] !== ':') { continue; }
+                $key = json_decode(substr($raw, $start, $i - $start + 1));
+                if (!is_string($key)) { return false; }
+                $key = ':' . $key;
+                if (isset($stack[$last][$key])) { return false; }
+                $stack[$last][$key] = true;
+            }
+        }
+        return true;
+    }
     private static function blocks(string $raw, string $page, string $country): array {
         if (strlen($raw) > self::LIMIT) { throw new InvalidArgumentException('invalid_snapshot'); }
         // Preserve the JSON array/object distinction: associative decoding
         // treats {"0": ...} as a list and {} as an empty array. The offline
         // planner rejects these malformed snapshots; the writer must too.
         $decoded = json_decode($raw, false, 16);
-        if (!($decoded instanceof stdClass)) { throw new InvalidArgumentException('invalid_snapshot'); }
+        if (!($decoded instanceof stdClass) || !self::uniqueJsonKeys($raw)) { throw new InvalidArgumentException('invalid_snapshot'); }
         $data = (array)$decoded;
         if (!self::keys($data, ['version','scope','blocks']) ||
             $data['version'] !== 1 || $data['scope'] !== 'offline_reviewed_coverage_only' ||

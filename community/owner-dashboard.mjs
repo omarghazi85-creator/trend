@@ -16,10 +16,13 @@ const errors = Object.freeze({
 });
 export function mountOwnerDashboard(root, {client,card=null} = {}) {
   const previous=mounted.get(root);
-  if(previous&&previous.client===client&&previous.card===card)return previous.section;
   if (!client || !['view','requestProof','confirm','renew'].every(k=>typeof client[k]==='function')) {
+    // A failed authentication-context replacement must not leave the old
+    // member's data, live nonces, or downloadable card on screen.
+    previous?.dispose();
     throw new TypeError('invalid_owner_dashboard');
   }
+  if(previous&&previous.client===client&&previous.card===card)return previous.section;
   if(previous)previous.dispose(previous.client!==client);
   const doc = root.ownerDocument;
   const page = doc.defaultView;

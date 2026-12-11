@@ -184,3 +184,27 @@ test('pagehide clears unsubmitted email proof and ignores an outstanding read; d
  const h=fixture([]);unmountOwnerDashboard(h.root);h.page.dispatchEvent(new Event('pagehide'));
  assert.equal(h.root.children.length,0);
 });
+
+test('invalid replacement owner context closes the previous session and revokes its card',async()=>{
+ for(const invalid of [null,{view(){}}]){
+  const f=fixture([ok({member,nonces})],testCard);
+  await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+  const url=link.attrs.href;assert.match(url,/^blob:/);
+  assert.throws(()=>mountOwnerDashboard(f.root,{client:invalid}),/invalid_owner_dashboard/);
+  assert.equal(f.root.children.length,0);assert.equal(link.attrs.href,undefined);
+  await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
+  assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+  await f.refresh.click();assert.equal(f.calls.length,1);
+ }
+});
+test('invalid replacement owner context cannot expose an outstanding member response',async()=>{
+ let finish;
+ const f=fixture([{ok:true,status:200,json:()=>new Promise(resolve=>{finish=resolve;})}]);
+ const pending=f.refresh.click();while(!finish)await Promise.resolve();
+ assert.throws(()=>mountOwnerDashboard(f.root,{}),/invalid_owner_dashboard/);
+ finish({member,nonces});await pending;
+ assert.equal(f.root.children.length,0);
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ await assert.rejects(f.client.view(),/owner_session_closed/);
+ assert.equal(f.calls.length,1);
+});

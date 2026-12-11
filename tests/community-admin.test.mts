@@ -6,7 +6,7 @@ const file=fileURLToPath(new URL('../community/admin.php',import.meta.url));
 const fixture=`
 class AdminDB {
  public $prefix='wp_';public $last_error='';public $calls=[];public $audit=[];public $snapshot;
- public $row=['level'=>'reader','suspended'=>'0','revision'=>'1','expires_on'=>'2027-12-05','verification_token'=>'private'];
+ public $row=['level'=>'reader','suspended'=>'0','revision'=>'1','joined_on'=>'2026-12-05','expires_on'=>'2027-12-05','verification_token'=>'private'];
  public $failAudit=false;public $race=false;
  function get_charset_collate(){return 'DEFAULT CHARACTER SET utf8mb4';}
  function query($sql){$this->calls[]=$sql;if($sql==='START TRANSACTION')$this->snapshot=[$this->row,$this->audit];if($sql==='ROLLBACK')[$this->row,$this->audit]=$this->snapshot;return 0;}
@@ -73,4 +73,31 @@ test('corrupt persisted revisions are not coerced into authorized decisions',()=
  assert.deepEqual(errors,Array(6).fill('membership_storage_error'));assert.deepEqual(logs,[]);
  assert.equal(calls.filter((x:any)=>x==='ROLLBACK').length,6);
  assert.ok(!calls.some((x:any)=>Array.isArray(x)&&x[0]==='update'));assert.ok(!calls.includes('COMMIT'));
+});
+
+test('admin refuses invalid validity dates and suspension flags under row lock before writing history',()=>{
+ const [errors,logs,calls]=run(String.raw`
+ $original=$db->row;$errors=[];
+ $cases=['joined_on'=>[null,'2026-12-06','2027-12-05','2027-02-29','2026-2-05'],
+ 'expires_on'=>[null,'2026-12-05','2026-12-04','2027-02-29'],
+ 'suspended'=>[null,0.0,1.0,'01','1.0','',2,[]]];
+ foreach($cases as $field=>$values){foreach($values as $value){foreach(['suspend','reactivate','level'] as $action){
+ $db->row=$original;$db->row[$field]=$value;
+ $errors[]=failure(fn()=>$a->decide('POST','ok','AT-000007',1,$action,$action==='level'?'contributor':null));
+ }}}
+ echo json_encode([$errors,$db->audit,$db->calls]);`);
+ assert.deepEqual(errors,Array(51).fill('membership_storage_error'));assert.deepEqual(logs,[]);
+ assert.equal(calls.filter((x:any)=>x==='ROLLBACK').length,51);
+ assert.ok(!calls.some((x:any)=>Array.isArray(x)&&x[0]==='update'));assert.ok(!calls.includes('COMMIT'));
+});
+test('valid expired or suspended records remain manageable and use the Riyadh joining day',()=>{
+ const [expired,suspended,sameDay]=run(String.raw`
+ $db->row['joined_on']='2024-12-05';$db->row['expires_on']='2025-12-05';
+ $expired=$a->decide('POST','ok','AT-000007',1,'level','participant');
+ $db->row['suspended']=true;$suspended=$a->decide('POST','ok','AT-000007',2,'reactivate');
+ $db->row['joined_on']='2026-12-05';$db->row['expires_on']='2027-12-05';
+ $b=new ATN_Community_Admin($db,fn()=>9,fn($nonce)=>true,fn()=>strtotime('2026-12-04T21:00:00Z'));
+ $sameDay=$b->decide('POST','ok','AT-000007',3,'suspend');
+ echo json_encode([$expired,$suspended,$sameDay]);`);
+ assert.equal(expired.level,'participant');assert.equal(suspended.suspended,false);assert.equal(sameDay.suspended,true);
 });

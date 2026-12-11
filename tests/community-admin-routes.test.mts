@@ -101,3 +101,10 @@ test('admin decision accepts reordered literal keys and optional level for a val
  `);
  assert.equal(status,200);assert.equal(body.level,'participant');assert.equal(body.revision,2);assert.equal(audit.length,1);
 });
+
+test('admin decision on a corrupt stored validity period fails privately without mutation',()=>{
+ const [r,row,audit,calls]=run("$db->row['joined_on']='2026-12-06';$r=$c->handle('decision',new WP_REST_Request('POST',[],[],payload()));echo json_encode([$r,$db->row,$db->audit,$db->calls]);");
+ assert.equal(r.status,503);assert.deepEqual(r.data,{error:'community_unavailable'});
+ assert.equal(row.revision,'1');assert.equal(row.suspended,'0');assert.deepEqual(audit,[]);
+ assert.ok(calls.includes('ROLLBACK'));assert.ok(!calls.includes('COMMIT'));
+});

@@ -88,7 +88,7 @@ final class ATN_Community_Admin {
         if (!is_int($now) || $now < 1) { throw new RuntimeException('invalid_clock'); }
         $this->command('START TRANSACTION');
         try {
-            $sql = $this->db->prepare("SELECT level,suspended,revision FROM {$this->members}
+            $sql = $this->db->prepare("SELECT level,joined_on,expires_on,suspended,revision FROM {$this->members}
                 WHERE id = %s LIMIT 1 FOR UPDATE", $id);
             if (!is_string($sql) || $sql === '') { throw new RuntimeException('membership_storage_error'); }
             $row = $this->db->get_row($sql, 'ARRAY_A');
@@ -102,8 +102,18 @@ final class ATN_Community_Admin {
                 throw new RuntimeException('membership_storage_error');
             }
             if ((int) $raw !== $revision) { throw new DomainException('stale_revision'); }
-            if (!in_array($row['level'], ATN_Community_Membership::LEVELS, true) ||
-                !in_array((string) $row['suspended'], ['0','1'], true)) {
+            if (!in_array($row['level'] ?? null, ATN_Community_Membership::LEVELS, true) ||
+                !in_array($row['suspended'] ?? null, [0, 1, '0', '1', false, true], true)) {
+                throw new RuntimeException('membership_storage_error');
+            }
+            // Match the owner and public validity rules while the row is locked.
+            // Expired and suspended memberships remain administratively manageable;
+            // inconsistent dates or corrupt flags must never be written or audited.
+            $today = (new DateTimeImmutable('@' . $now))
+                ->setTimezone(new DateTimeZone('Asia/Riyadh'))->format('Y-m-d');
+            try {
+                ATN_Community_Membership::status($row, $today);
+            } catch (InvalidArgumentException | RuntimeException $e) {
                 throw new RuntimeException('membership_storage_error');
             }
             $oldLevel = $row['level'];

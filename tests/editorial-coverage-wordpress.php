@@ -443,3 +443,37 @@ $nextWindow=(new ATN_Community_WordPress($db,$late+60))->verification('192.0.2.1
 atn_ci_check($nextWindow['status']===200 && $nextWindow['body']===['level'=>'contributor','status'=>'active','expires_on'=>'2028-12-07'] && $readHits()===1,'community_public_next_window_recovers');
 atn_ci_check($store->findForOwner($memberId)===$after && $store->findForOwner($other)===$originalOther && count($captured)===2,'community_public_quota_no_member_mutation_or_mail');
 echo "PASS: real public REST quota, malformed JSON, token rotation, next-window recovery and no membership mutation\n";
+
+// Seed an expired membership only in the disposable database. Enrollment
+// proof has already been tested above; this fixture isolates REST renewal.
+$expiredOwner=wp_insert_user(['user_login'=>'atn_ci_expired','user_email'=>'expired@example.invalid',
+    'user_pass'=>wp_generate_password(24),'role'=>'subscriber']);
+atn_ci_check(is_int($expiredOwner),'community_expired_owner_fixture');
+$expiredBefore=$store->issueForVerifiedOwner($expiredOwner,'SO','2025-12-07');
+atn_ci_check($expiredBefore['expires_on']==='2026-12-07','community_expired_date_fixture');
+atn_ci_login($expiredOwner);
+$expiredRestNonce=wp_create_nonce('wp_rest');
+$expiredView=atn_ci_rest('GET','/membership',null,[],$expiredRestNonce);
+atn_ci_check($expiredView->get_status()===200 && $expiredView->get_data()['member']['status']==='expired' &&
+    $expiredView->get_data()['member']['can_renew']===true,'community_rest_expired_can_renew');
+$expiredPayload=['nonce'=>$expiredView->get_data()['nonces']['membership_renew'],'revision'=>$expiredBefore['revision']];
+$expiredRenewed=atn_ci_rest('POST','/membership-renew',$expiredPayload,[],$expiredRestNonce);
+$expiredExpected=$expiredBefore;
+$expiredExpected['expires_on']='2028-11-25';
+$expiredExpected['revision']=2;
+atn_ci_check($expiredRenewed->get_status()===200 && $expiredRenewed->get_data()['status']==='active' &&
+    $expiredRenewed->get_data()['can_renew']===false && $store->findForOwner($expiredOwner)===$expiredExpected,
+    'community_rest_expired_renew_from_current_day');
+atn_ci_private_response($expiredRenewed);
+// Even refreshing the dashboard and using the new revision cannot stack years.
+$refreshed=atn_ci_rest('GET','/membership',null,[],$expiredRestNonce);
+atn_ci_check($refreshed->get_status()===200 && $refreshed->get_data()['member']===$expiredRenewed->get_data(),
+    'community_rest_renewed_view_consistent');
+$stacked=atn_ci_rest('POST','/membership-renew',['nonce'=>$refreshed->get_data()['nonces']['membership_renew'],
+    'revision'=>2],[],$expiredRestNonce);
+atn_ci_check($stacked->get_status()===409 && $stacked->get_data()===['error'=>'renewal_not_available'] &&
+    $store->findForOwner($expiredOwner)===$expiredExpected && $store->findForOwner($memberId)===$after &&
+    $store->findForOwner($other)===$originalOther && count($captured)===2 && !current_user_can('edit_posts'),
+    'community_rest_renewal_no_stacking_or_cross_owner_mutation');
+atn_ci_private_response($stacked);
+echo "PASS: real REST expired membership renewal from current date, fresh-revision stacking rejected, identity and other owners preserved\n";

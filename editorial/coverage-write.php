@@ -25,7 +25,8 @@ final class ATN_Reviewed_Coverage_Write {
         return count($value) === count($keys) && !array_diff($keys, array_keys($value));
     }
     private static function title($value): bool {
-        return is_string($value) && strlen($value) <= 960 && !preg_match('/[<>]/', $value)
+        // Match the offline reviewed-label guard; reject malformed UTF-8 as well.
+        return is_string($value) && strlen($value) <= 960 && preg_match('/[<>\p{Cc}\x{202a}-\x{202e}]/u', $value) === 0
             && atn_lightview_archive_title_allowed($value);
     }
     /** Match the offline planner's country, archive kind and slug grammar. */

@@ -97,3 +97,37 @@ test('writer cannot bypass content review with a valid legacy nonce or a signed 
  assert.deepEqual(run({stale_review:true}),['stale_article',[],[]]);
  assert.deepEqual(run({next:old,missing_review:true}),['invalid_review',[],[]]);
 });
+
+
+test('PHP writer rejects control characters in prior and incoming labels before storage',()=>{
+ const cases=[];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const page=root+'/trend-archive/'+country+'-search-2026-12-06/';
+  const valid={...block,country,detailUrl:page+'?atn_item='+'a'.repeat(16)};
+  const good=snapshot([valid]);
+  for(const char of ['\u0000','\t','\n','\r','\u007f','\u0085','\u202a','\u202b','\u202c','\u202d','\u202e']){
+   for(const bad of [{...valid,detailTitle:'الأسواق'+char+' المحلية'},
+    {...valid,articles:[{...valid.articles[0],title:'تقرير'+char+' عن الأسواق'}]}]){
+    cases.push({page,prior:null,next:snapshot([bad]),expected:'invalid_snapshot'});
+    cases.push({page,prior:snapshot([bad]),next:good,expected:'invalid_snapshot'});
+   }
+  }
+  for(const title of ['الأسواق المحلية','Économie locale ٢٠٢٦','الأسواق\u200f المحلية']){
+   const clean=snapshot([{...valid,detailTitle:title,articles:[{...valid.articles[0],title}]}]);
+   cases.push({page,prior:null,next:clean,expected:1});
+  }
+ }
+ const code=String.raw`
+ function atn_lightview_archive_title_allowed($s){return trim($s)!=='';}
+ $cases=json_decode(stream_get_contents(STDIN),true,32,JSON_THROW_ON_ERROR);
+ $results=[];
+ foreach($cases as $c){
+  try{$results[]=ATN_Reviewed_Coverage_Write::reviewPreview($c['page'],$c['prior'],$c['next'])['count'];}
+  catch(Throwable $e){$results[]=$e->getMessage();}
+ }
+ echo json_encode($results);
+ `;
+ const r=spawnSync('php',['-r','require $argv[1]; '+code,file],{input:JSON.stringify(cases),encoding:'utf8'});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stderr);
+ assert.deepEqual(JSON.parse(r.stdout),cases.map(c=>c.expected));
+});

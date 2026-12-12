@@ -532,3 +532,21 @@ test('PHP reviewed coverage rejects duplicate decoded keys in prior and proposed
   }
  }
 });
+
+test('offline merge rejects incomplete candidate sets and never proposes empty metadata writes',()=>{
+ for(const c of ['sa','eg','sd','so','dj','km']){
+  const pageUrl=focus(c).split('?')[0];
+  const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+  const empty={pageUrl,metaKey:'_atn_reviewed_coverage_v1',metaValue:wrap([])};
+  const baseline=[{pageUrl,metaValue:null}];
+  assert.deepEqual(planWordPressCoverageMerge([empty],baseline).updates,[]);
+  const sparse=Array<typeof empty>(1);
+  assert.throws(()=>planWordPressCoverageMerge(sparse,baseline),/wordpress_coverage_merge_conflict/);
+  const block={detailUrl:focus(c),detailTitle:'الأسواق المحلية',country:c,articles:[{url:root+'/archives/123',title:'تقرير الأسواق'}]};
+  const candidate={...empty,metaValue:wrap([block])};
+  const plan=planWordPressCoverageMerge([candidate],baseline);
+  assert.equal(plan.updates.length,1);
+  assert.deepEqual(planWordPressCoverageMerge([empty],[{pageUrl,metaValue:plan.updates[0].metaValue}]).updates,[]);
+  assert.deepEqual(planWordPressCoverageMerge([candidate],[{pageUrl,metaValue:plan.updates[0].metaValue}]).updates,[]);
+ }
+});

@@ -54,7 +54,13 @@ function readBlocks(raw:string,pageUrl:string):Block[]{
  return result;
 }
 export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown){
- if(!Array.isArray(current)||current.length!==pages.length||current.length>80)return fail();
+ if(!Array.isArray(pages)||pages.length>80||!Array.isArray(current)||current.length!==pages.length)return fail();
+ // Validate every candidate before flatMap: sparse arrays otherwise skip
+ // missing pages and leave a supplied baseline silently unused.
+ for(const page of pages){
+  if(!record(page)||!keys(page,['pageUrl','metaKey','metaValue'])||
+     typeof page.pageUrl!=='string'||typeof page.metaValue!=='string')return fail();
+ }
  const old=new Map<string,string|null>();
  for(const entry of current){
   if(!record(entry)||!keys(entry,['pageUrl','metaValue'])||typeof entry.pageUrl!=='string'||!pagePattern.test(entry.pageUrl)||old.has(entry.pageUrl)||!(entry.metaValue===null||typeof entry.metaValue==='string'))return fail();
@@ -97,7 +103,9 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
   const metaValue=JSON.stringify({version:1,scope:SCOPE,blocks});
   if(Buffer.byteLength(metaValue,'utf8')>LIMIT)return fail();
   // Identical semantic state requires no write even if prior JSON formatting differs.
-  if(expected!==null&&JSON.stringify(before)===JSON.stringify(blocks))return [];
+  // The writer returns unchanged when there are no additions, including
+  // an absent baseline and an empty candidate. Never propose that write.
+  if(additions===0)return [];
   return [{pageUrl:page.pageUrl,metaKey:KEY,expectedMetaValue:expected,metaValue}];
  });
  if(updates.length>MAX_CHANGED_PAGES)return fail();

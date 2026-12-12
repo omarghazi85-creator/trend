@@ -64,7 +64,8 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
  }finally{await handle.close();}
 }
 
-export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;rejected:number;digest:string|null;file:string|null};
+/** accepted counts admitted input rows, storedRows counts distinct rows in the file. */
+export type RawSpoolResult={status:'empty'|'stored'|'unchanged';accepted:number;rejected:number;storedRows:number;duplicates:number;digest:string|null;file:string|null};
 
 /** Store one bounded country/day batch without overwriting or deleting earlier batches.
  * No automatic scheduling, cloud calls, raw request logging or production side effects.
@@ -88,8 +89,11 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
   if(makeTrendSnapshot(country,day,[row as TrendRecord]).terms.length===0){rejected++;continue;}
   admitted.push(canonicalJson(row));
  }
- if(admitted.length===0)return {status:'empty',accepted:0,rejected,digest:null,file:null};
- const body='{"country":'+JSON.stringify(country)+',"day":'+JSON.stringify(day)+',"rows":['+[...new Set(admitted)].sort().join(',')+']}\n';
+ if(admitted.length===0)return {status:'empty',accepted:0,rejected,storedRows:0,duplicates:0,digest:null,file:null};
+ const uniqueRows=[...new Set(admitted)].sort();
+ const storedRows=uniqueRows.length;
+ const duplicates=admitted.length-storedRows;
+ const body='{"country":'+JSON.stringify(country)+',"day":'+JSON.stringify(day)+',"rows":['+uniqueRows.join(',')+']}\n';
  // Reject an expanded batch before opening any file. The collector can retry
  // with smaller batches; never acknowledge a file that replay cannot read.
  if(Buffer.byteLength(body,'utf8')>RAW_OBSERVATION_MAX_STORED_BYTES)throw new Error('payload_too_large');
@@ -117,5 +121,5 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
  // that supports directory fsync (the existing spool targets Linux).
  const directoryHandle=await open(directory,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
  try{await directoryHandle.sync();}finally{await directoryHandle.close();}
- return {status,accepted:admitted.length,rejected,digest,file};
+ return {status,accepted:admitted.length,rejected,storedRows,duplicates,digest,file};
 }

@@ -21,8 +21,8 @@ async function main():Promise<void>{
   if(bytes.length)chunks.push(bytes);
  }
  const input=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size));
- const {status,accepted,rejected,digest}=await persistRawObservationBatch(privateDirectory,input);
- console.log(JSON.stringify({status,accepted,rejected,digest}));
+ const {status,accepted,rejected,storedRows,duplicates,digest}=await persistRawObservationBatch(privateDirectory,input);
+ console.log(JSON.stringify({status,accepted,rejected,storedRows,duplicates,digest}));
 }
 try{await main();}catch(error){
  // Do not echo JSON parse exceptions, provider text or filesystem paths.

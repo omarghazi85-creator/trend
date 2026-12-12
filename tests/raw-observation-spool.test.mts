@@ -36,6 +36,7 @@ test('raw spool creates no file for empty or entirely rejected batches',()=>with
  for(const rows of [[],[{...row('sd'),term:'OnlyFans'}]]){
   const r=await persistRawObservationBatch(directory,batch('sd',rows));
   assert.equal(r.status,'empty');assert.equal(r.file,null);assert.equal(r.accepted,0);
+  assert.equal(r.storedRows,0);assert.equal(r.duplicates,0);
  }
  assert.deepEqual(await readdir(directory),[]);
 }));
@@ -48,6 +49,7 @@ test('reordered concurrent retries deduplicate without replacing earlier raw obs
  ]);
  assert.deepEqual(results.map(r=>r.status).sort(),['stored','unchanged']);
  assert.equal(results[0].digest,results[1].digest);
+ assert.deepEqual(results.map(r=>[r.accepted,r.storedRows,r.duplicates]),[[2,2,0],[3,2,1]]);
  assert.equal((await readdir(directory)).length,1);
  assert.equal(JSON.parse(await readFile(results[0].file!,'utf8')).rows.length,2);
  const next=await persistRawObservationBatch(directory,batch('so',[{...first,term:'الطقس اليوم'}]));
@@ -682,4 +684,26 @@ test('canonical expansion cannot acknowledge a batch beyond the offline replay l
  assert.equal(replay.accepted,125);assert.equal(replay.rejected,0);assert.equal(replay.snapshot.terms.length,125);
  await assert.rejects(persistRawObservationBatch(directory,oversized),/payload_too_large/);
  assert.deepEqual(await readdir(directory),[name]);assert.deepEqual(await readFile(result.file!),bytes);
+}));
+
+
+test('raw spool reports distinct stored observations separately from admitted duplicates in six countries',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const first=row(country);
+  const reordered=Object.fromEntries(Object.entries(first).reverse());
+  const other={...first,source:'youtube'};
+  const invalid={...first,observedAt:'2026-12-03T09:00:00Z'};
+  const input=batch(country,[first,reordered,other,first,invalid]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.deepEqual([result.status,result.accepted,result.rejected,result.storedRows,result.duplicates],['stored',4,1,2,2],country);
+  const raw=JSON.parse(await readFile(result.file!,'utf8'));
+  const replay=await replayRawObservationBatch(directory,result.file!.split('/').pop()!);
+  assert.equal(raw.rows.length,result.storedRows,country);
+  assert.equal(replay.accepted,result.storedRows,country);
+  assert.deepEqual(replay.snapshot.terms[0].sources,['google','youtube']);
+  const retry=await persistRawObservationBatch(directory,batch(country,[other,first]));
+  assert.deepEqual([retry.status,retry.accepted,retry.rejected,retry.storedRows,retry.duplicates],['unchanged',2,0,2,0],country);
+  assert.equal(retry.digest,result.digest,country);
+ }
+ assert.equal((await readdir(directory)).length,6);
 }));

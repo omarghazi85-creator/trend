@@ -174,7 +174,9 @@ export function mountOwnerDashboard(root, options = {}) {
   // offers an explicit reload, never an automatic lookup or mutation.
   function onPageHide(){
     if(disposed||mounted.get(root)?.section!==section)return;
-    dispose();
+    try { dispose(); } catch { /* Local data was cleared before transport cleanup. */ }
+    // A host cleanup may synchronously mount a replacement context.
+    if(mounted.has(root))return;
     const notice=node('p','أعد تحميل الصفحة للاستعلام عن عضويتك مجددًا.');
     const reload=button('إعادة تحميل الصفحة');
     reload.addEventListener('click',()=>page.location.reload());

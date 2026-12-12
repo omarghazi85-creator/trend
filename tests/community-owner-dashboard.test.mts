@@ -239,3 +239,30 @@ test('owner view and card are cleared even when transport disposal throws',async
  await assert.rejects(fetch(url));await assert.rejects(f.client.view(),/owner_session_closed/);
  await f.refresh.click();assert.equal(f.calls.length,1);
 });
+
+test('pagehide offers explicit recovery even if transport disposal throws',async()=>{
+ const f=fixture([ok({member,nonces})],testCard,true);
+ await f.refresh.click();const [png,,link]=f.panel.children;await png.click();
+ const url=link.attrs.href;
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.ok(f.details.children.filter(n=>n.tag==='dd').every(n=>n.textContent===''));
+ assert.equal(link.attrs.href,undefined);await assert.rejects(fetch(url));
+ assert.equal(f.root.children.length,2);assert.match(f.root.children[0].textContent,/أعد تحميل الصفحة/);
+ await assert.rejects(f.client.view(),/owner_session_closed/);
+ assert.equal(f.calls.length,1);assert.equal(f.reloads(),0);
+ await f.root.children[1].click();assert.equal(f.reloads(),1);
+});
+test('pagehide does not overwrite a replacement context mounted by host cleanup',()=>{
+ const f=fixture([]),active=fixture([]),next=fixture([]);
+ const client={...active.client,dispose(){
+  active.client.dispose();
+  mountOwnerDashboard(f.root,{client:next.client});
+ }};
+ const old=mountOwnerDashboard(f.root,{client});
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.notEqual(f.root.children[0],old);
+ assert.equal(f.root.children.length,1);
+ assert.equal(f.root.children[0],mountOwnerDashboard(f.root,{client:next.client}));
+ assert.equal(next.calls.length,0);assert.equal(f.reloads(),0);
+ unmountOwnerDashboard(f.root);
+});

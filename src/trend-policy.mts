@@ -722,6 +722,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
     ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry))))return false;
    // Continue recursively: accompanying metadata is not exempt.
   }
+  // JSON Feed uses banner_image for an item illustration. Unlike a caption,
+  // this field must carry a screened absolute destination. Recognize explicit
+  // JSON Feed icon/favicon/image aliases without changing generic icon labels.
+  if(/^bannerimage$/iu.test(compactDestinationKey)||
+     /^jsonfeed:?(?:bannerimage|image|icon|favicon)$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Atom feed icon and logo are IRI destinations. Explicitly namespaced
   // variants must not be retained as free-text relative paths or objects.
   // Leave generic logo/icon labels alone; only screen Atom feed metadata.

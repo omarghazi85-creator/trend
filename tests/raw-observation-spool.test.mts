@@ -484,3 +484,36 @@ test('namespaced podcast transcript and chapter destinations are screened before
   assert.equal(await readFile(historical,'utf8'),input);
  }
 }));
+
+
+test('JSON Feed illustrations are screened before raw persistence and historical replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/banner.jpg';
+ const keys=['banner_image','bannerImage','banner%5fimage','jsonfeed:banner_image','jsonfeed_image','jsonFeedIcon','jsonfeed:favicon','@_jsonfeed:icon'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=keys.flatMap(key=>[safe,null].map(value=>({...clean,extra:{[key]:value}})));
+  valid.push({...clean,extra:{icon:'weather',favicon:'Site symbol'}});
+  const invalid=keys.flatMap(key=>[
+   '/banner.jpg','news.example.com/banner.jpg','http://news.example.com/banner.jpg',
+   'https://pornhub.com/banner.jpg',{url:safe},[safe],false
+  ].map(value=>({...clean,score:999,extra:{[key]:value}})));
+  const input=batch(country,[...valid,...invalid]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,valid.length,country);
+  assert.equal(result.rejected,invalid.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,valid.length,country);
+  for(const item of valid)assert.ok(stored.rows.some((actual:unknown)=>{
+   try{assert.deepEqual(actual,item);return true;}catch{return false;}
+  }),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+}));

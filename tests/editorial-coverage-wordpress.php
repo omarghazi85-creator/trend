@@ -459,6 +459,28 @@ atn_ci_check($nextWindow['status']===200 && $nextWindow['body']===['level'=>'con
 atn_ci_check($store->findForOwner($memberId)===$after && $store->findForOwner($other)===$originalOther && count($captured)===2,'community_public_quota_no_member_mutation_or_mail');
 echo "PASS: real public REST quota, malformed JSON, token rotation, next-window recovery and no membership mutation\n";
 
+// Independently connected WordPress requests must share the same persistent
+// quota, including mapped IPv4 and a request delayed across a window boundary.
+$quotaPeerDb=new wpdb(DB_USER,DB_PASSWORD,DB_NAME,DB_HOST);
+$quotaPeerDb->set_prefix($db->prefix);
+try {
+    $delayed=(new ATN_Community_WordPress($quotaPeerDb,$late))->verification('192.0.2.19')->verify('GET',$after['verification_token']);
+    atn_ci_check($delayed['status']===429 && $delayed['body']===['error'=>'rate_limited'] &&
+        $readHits()===1,'community_real_delayed_quota_cannot_reset_newer_window');
+    $mapped=(new ATN_Community_WordPress($quotaPeerDb,$late+60))->verification('::ffff:192.0.2.19')->verify('GET',$after['verification_token']);
+    atn_ci_check($mapped['status']===200 && $mapped['body']===$nextWindow['body'] &&
+        $readHits()===2,'community_real_mapped_ip_shares_persistent_quota');
+    $peerWindow=(new ATN_Community_WordPress($db,$late+60))->verification('192.0.2.19')->verify('GET',$missingToken);
+    atn_ci_check($peerWindow['status']===404 && $readHits()===3,'community_real_independent_connection_counter_visible');
+    atn_ci_check($store->findForOwner($memberId)===$after &&
+        $store->findForOwner($other)===$originalOther && count($captured)===2,
+        'community_real_independent_quota_no_member_mutation_or_mail');
+} finally {
+    $quotaPeerDb->close();
+}
+echo "PASS: real quota shared across independent WP connections, mapped IP normalization, stale-window denial and no member mutation\n";
+
+
 // Seed an expired membership only in the disposable database. Enrollment
 // proof has already been tested above; this fixture isolates REST renewal.
 $expiredOwner=wp_insert_user(['user_login'=>'atn_ci_expired','user_email'=>'expired@example.invalid',

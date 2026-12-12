@@ -349,3 +349,24 @@ test('malformed evidence rows and href containers isolate only the affected iden
   assert.throws(()=>auditEditorialLinks([d],null as unknown as typeof good[]),/editorial_audit_limit/);
  }
 });
+
+test('malformed individual hrefs quarantine the article identity without suppressing independent coverage',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country),d=detail(url,{country});
+  const good=article([url],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const unrelated={...good,url:root+'/archives/88094',title:'تغطية مستقلة للأسواق'};
+  const expected=[{detailUrl:url,articles:[{url:unrelated.url,title:unrelated.title}]}];
+  for(const href of [null,undefined,42,false,{},[], 'x'.repeat(2049)]){
+   const malformed={...good,hrefs:[url,href]} as unknown as typeof good;
+   assert.deepEqual(auditEditorialLinks([d],[malformed]).reverseLinks,[]);
+   const alias={...malformed,url:good.url+'/'};
+   for(const posts of [[good,alias,unrelated],[alias,unrelated,good]]){
+    assert.deepEqual(auditEditorialLinks([d],posts).reverseLinks,expected);
+    const html=renderReviewedEditorialCoverage(url,[d],posts);
+    assert.ok(!html.includes(good.url));assert.ok(html.includes(unrelated.url));
+   }
+  }
+  // Normal media links remain separate and do not invalidate a reviewed link.
+  assert.equal(auditEditorialLinks([d],[{...good,hrefs:[url,'https://media.example.com/video','']}]).reverseLinks.length,1);
+ }
+});

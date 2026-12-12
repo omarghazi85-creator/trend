@@ -582,3 +582,39 @@ test('namespace-grouped podcast explicit flags cannot bypass raw admission or re
   assert.equal(await readFile(historical,'utf8'),input);
  }
 }));
+
+
+test('Media RSS audience ratings exclude mature or ambiguous classifications before raw storage and replay',()=>withDirectory(async directory=>{
+ const ratingKeys=['media:rating','media_rating','mediaRating','media%3arating','@_media:rating'];
+ const adultKeys=['media:adult','media_adult','mediaAdult'];
+ const validRating=["nonadult"," NONADULT ",null,{"_":"nonadult","$":{"scheme":"urn:simple"}},{"#text":"pg","@_scheme":"urn:mpaa"},{"text":"tv-g","_attributes":{"scheme":"urn:v-chip"}},["nonadult",{"_":"g","scheme":"urn:mpaa"}]];
+ const badRating=["adult","ADULT","unknown",true,{},[],{"_":"adult","$":{"scheme":"urn:simple"}},{"_":"r","scheme":"urn:mpaa"},{"_":"tv-ma","scheme":"urn:v-chip"},{"_":"nonadult","scheme":"urn:unknown"},{"_":"nonadult","scheme":"urn:simple","$":{"scheme":"urn:mpaa"}},{"_":"nonadult","#text":"adult"},{"_":"nonadult","caption":"hidden"},["nonadult","adult"]];
+ const validAdult=[false,"false"," FALSE ",null,{"_":"false"}];
+ const badAdult=[true,"true","yes",1,{},["false",true],{"_":"false","scheme":"urn:simple"}];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=[...ratingKeys.flatMap(key=>validRating.map(value=>({...clean,extra:{[key]:value}}))),
+   ...adultKeys.flatMap(key=>validAdult.map(value=>({...clean,extra:{[key]:value}}))),
+   {...clean,extra:{rating:'Market assessment',adult:false}}];
+  const invalid=[...ratingKeys.flatMap(key=>badRating.map(value=>({...clean,score:999,extra:{[key]:value}}))),
+   ...adultKeys.flatMap(key=>badAdult.map(value=>({...clean,score:999,extra:{[key]:value}})))];
+  const input=batch(country,[...valid,...invalid]);
+  const result=await persistRawObservationBatch(directory,input);
+  assert.equal(result.accepted,valid.length,country);
+  assert.equal(result.rejected,invalid.length,country);
+  const stored=JSON.parse(await readFile(result.file!,'utf8'));
+  assert.equal(stored.rows.length,valid.length,country);
+  for(const item of valid)assert.ok(stored.rows.some((actual:unknown)=>{
+   try{assert.deepEqual(actual,item);return true;}catch{return false;}
+  }),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+}));

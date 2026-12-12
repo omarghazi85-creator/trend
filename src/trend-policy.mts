@@ -519,6 +519,48 @@ function isEditorialRssGuidObjectAllowed(value:unknown):boolean {
  if(/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(probe))return isEditorialSourceUrlAllowed(identifier);
  return true;
 }
+/** Media RSS audience signals; use a bounded, exact scalar/attribute representation. */
+function isEditorialMediaRatingAllowed(value:unknown,legacy:boolean):boolean{
+ if(value===undefined||value===null)return true;
+ const values=Array.isArray(value)?value:[value];
+ if(!values.length||values.length>24)return false;
+ return values.every(item=>{
+  let rating=item,scheme='urn:simple',hasScheme=false;
+  if(item!==null&&typeof item==='object'&&!Array.isArray(item)){
+   let hasText=false;
+   const fields=Object.entries(item);
+   if(fields.length>3)return false;
+   for(const [key,entry] of fields){
+    if(['_','#text','_text','text'].includes(key)){
+     if(hasText)return false;
+     hasText=true;rating=entry;
+    }else if(['scheme','@scheme','@_scheme','$','_attributes'].includes(key)){
+     if(legacy||hasScheme)return false;
+     hasScheme=true;
+     let candidate=entry;
+     if(key==='$'||key==='_attributes'){
+      if(!entry||typeof entry!=='object'||Array.isArray(entry))return false;
+      const attrs=Object.entries(entry);
+      if(attrs.length!==1||!['scheme','@scheme','@_scheme'].includes(attrs[0][0]))return false;
+      candidate=attrs[0][1];
+     }
+     if(typeof candidate!=='string')return false;
+     scheme=candidate.trim().toLowerCase();
+    }else return false;
+   }
+   if(!hasText)return false;
+  }
+  if(legacy&&rating===false)return true;
+  if(typeof rating!=='string')return false;
+  const label=rating.trim().toLowerCase();
+  if(legacy)return label==='false';
+  if(scheme==='urn:simple')return label==='nonadult';
+  if(scheme==='urn:mpaa')return ['g','pg','pg-13'].includes(label);
+  if(scheme==='urn:v-chip')return ['tv-y','tv-y7','tv-y7-fv','tv-g','tv-pg','c','c8','g','pg'].includes(label);
+  // Unknown or mature ratings require review; never assume they are clean.
+  return false;
+ });
+}
 function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
@@ -702,6 +744,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
      :typeof candidate!=='object'||Array.isArray(candidate)||
        (mediaContent&&!isEditorialMediaContentObjectAllowed(candidate)))))return false;
    // Structured media objects still pass through the bounded recursive gate.
+  }
+  // Media RSS audience ratings are distinct from ordinary editorial ratings.
+  // Screen explicit provider classifications before any raw storage or replay.
+  if(/^media:?(?:rating|adult)$/iu.test(compactDestinationKey)){
+   return isEditorialMediaRatingAllowed(entry,/adult$/iu.test(compactDestinationKey));
   }
   // Apple Podcasts content ratings are provider-supplied moderation signals.
   // Reject explicit episodes before raw persistence, not only on display.

@@ -593,10 +593,12 @@ test('Media RSS audience ratings exclude mature or ambiguous classifications bef
  const badAdult=[true,"true","yes",1,{},["false",true],{"_":"false","scheme":"urn:simple"}];
  for(const country of ['sa','eg','sd','so','dj','km']){
   const clean=row(country);
-  const valid=[...ratingKeys.flatMap(key=>validRating.map(value=>({...clean,extra:{[key]:value}}))),
+  const groupedValid=[{media:{rating:'nonadult'}},{media:{adult:false}},{media:{rating:{_:'g',scheme:'urn:mpaa'}}},{media:[{rating:'nonadult'},{adult:'false'}]},{media:{$:{rating:'nonadult'}}},{media:{_attributes:{'@_adult':false}}},{MEDIA:{RATING:'nonadult'}},{editorial:{rating:'Market assessment',adult:true}},{media:{editorial:{rating:'Market assessment'}}}];
+  const groupedInvalid=[{media:{rating:'adult'}},{media:{adult:true}},{media:{rating:{_:'r',scheme:'urn:mpaa'}}},{media:[{rating:'nonadult'},{adult:true}]},{media:{$:{rating:'adult'}}},{media:{_attributes:{'@_adult':true}}},{MEDIA:{RATING:'ADULT'}},{'%6dedia':{rating:'adult'}},{media:{rating:'unknown'}},{media:{rating:['nonadult','adult']}}];
+  const valid=[...groupedValid.map(extra=>({...clean,extra})),...ratingKeys.flatMap(key=>validRating.map(value=>({...clean,extra:{[key]:value}}))),
    ...adultKeys.flatMap(key=>validAdult.map(value=>({...clean,extra:{[key]:value}}))),
    {...clean,extra:{rating:'Market assessment',adult:false}}];
-  const invalid=[...ratingKeys.flatMap(key=>badRating.map(value=>({...clean,score:999,extra:{[key]:value}}))),
+  const invalid=[...groupedInvalid.map(extra=>({...clean,score:999,extra})),...ratingKeys.flatMap(key=>badRating.map(value=>({...clean,score:999,extra:{[key]:value}}))),
    ...adultKeys.flatMap(key=>badAdult.map(value=>({...clean,score:999,extra:{[key]:value}})))];
   const input=batch(country,[...valid,...invalid]);
   const result=await persistRawObservationBatch(directory,input);

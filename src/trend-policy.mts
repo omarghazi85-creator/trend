@@ -561,7 +561,7 @@ function isEditorialMediaRatingAllowed(value:unknown,legacy:boolean):boolean{
   return false;
  });
 }
-function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false):boolean {
+function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false, mediaNamespace=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
  if(typeof value==='string'){
@@ -588,7 +588,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
  if(typeof value==='boolean')return true;
  if(typeof value!=='object')return false;
  if(Array.isArray(value)){
-  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace));
+  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace,mediaNamespace));
  }
  const entries=Object.entries(value);
  return entries.length<=32&&entries.every(([key,entry])=>{
@@ -747,7 +747,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   }
   // Media RSS audience ratings are distinct from ordinary editorial ratings.
   // Screen explicit provider classifications before any raw storage or replay.
-  if(/^media:?(?:rating|adult)$/iu.test(compactDestinationKey)){
+  if(/^media:?(?:rating|adult)$/iu.test(compactDestinationKey)||
+     (mediaNamespace&&/^(?:rating|adult)$/iu.test(compactDestinationKey))){
    return isEditorialMediaRatingAllowed(entry,/adult$/iu.test(compactDestinationKey));
   }
   // Apple Podcasts content ratings are provider-supplied moderation signals.
@@ -846,7 +847,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // and XML attribute dictionaries; ordinary explicit labels remain prose.
   const attributeGroup=key==='$'||key==='_attributes';
   const nextItunesNamespace=/^itunes$/iu.test(compactDestinationKey)||(itunesNamespace&&attributeGroup);
-  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace);
+  // Namespace-grouped Media RSS fields have the same audience semantics as
+  // prefixed keys. Do not propagate context into unrelated editorial objects.
+  const nextMediaNamespace=/^media$/iu.test(compactDestinationKey)||(mediaNamespace&&attributeGroup);
+  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace);
  });
 }
 /** Titles are labels, not documents. Fail closed on hidden or unfinished

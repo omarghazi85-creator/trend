@@ -65,7 +65,18 @@ jobs:
           GRANT ALL ON atn_wp_ci.* TO 'atn_wp_ci'@'localhost';
           SQL
           fixture="$(mktemp -d)"
-          trap 'rm -rf "$fixture"' EXIT
+          # MySQL binary logging may require a privileged account to create
+          # triggers even for the isolated fixture schema. Enable the fixture
+          # temporarily on this disposable hosted runner; never grant SUPER
+          # to the WordPress test user or change a production database.
+          trust_before="$(MYSQL_PWD=root mysql --protocol=socket -uroot --batch --skip-column-names -e 'SELECT @@GLOBAL.log_bin_trust_function_creators')"
+          case "$trust_before" in 0|1) ;; *) exit 1 ;; esac
+          cleanup() {
+            rm -rf "$fixture"
+            MYSQL_PWD=root mysql --protocol=socket -uroot -e "SET GLOBAL log_bin_trust_function_creators = $trust_before"
+          }
+          trap cleanup EXIT
+          MYSQL_PWD=root mysql --protocol=socket -uroot -e 'SET GLOBAL log_bin_trust_function_creators = 1'
           curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 35 \
             https://wordpress.org/wordpress-6.8.3.tar.gz -o "$fixture/core.tar.gz"
           tar -xzf "$fixture/core.tar.gz" -C "$fixture"

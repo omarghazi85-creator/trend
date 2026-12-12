@@ -6,11 +6,9 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
-import {RAW_OBSERVATION_MAX_BYTES,requirePrivateRawDirectory,parseUnambiguousRawJson} from './raw-observation-spool.mts';
+import {RAW_OBSERVATION_MAX_STORED_BYTES,requirePrivateRawDirectory,parseUnambiguousRawJson} from './raw-observation-spool.mts';
 import {makeTrendSnapshot,type TrendRecord,type TrendSnapshot} from './trends.mts';
 
-// Allow headroom for canonical serialization, while bounding allocations.
-const MAX_STORED_BYTES=RAW_OBSERVATION_MAX_BYTES*3;
 const FILE=/^([a-z]{2})-(\d{4}-\d{2}-\d{2})-([a-f0-9]{64})\.json$/u;
 
 export type RawReplayResult={digest:string;accepted:number;rejected:number;snapshot:TrendSnapshot};
@@ -27,7 +25,7 @@ export async function replayRawObservationBatch(directory:string,filename:string
  let body:Buffer;
  try{
   const info=await handle.stat();
-  if(!info.isFile()||info.size<1||info.size>MAX_STORED_BYTES)throw new Error('invalid_raw_batch_size');
+  if(!info.isFile()||info.size<1||info.size>RAW_OBSERVATION_MAX_STORED_BYTES)throw new Error('invalid_raw_batch_size');
   if((info.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
   const bytes=Buffer.alloc(info.size+1);
   let offset=0;

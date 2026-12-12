@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
+import {persistRawObservationBatch,RAW_OBSERVATION_MAX_BYTES,RAW_OBSERVATION_MAX_STORED_BYTES} from '../src/raw-observation-spool.mts';
 import {replayRawObservationBatch} from '../src/raw-observation-replay.mts';
 
 const day='2026-12-04';
@@ -659,4 +659,27 @@ test('Media RSS group and content audience ratings survive adapter namespace gro
   assert.equal(replay.snapshot.terms[0].score,null,country);
   assert.equal(await readFile(historical,'utf8'),input);
  }
+}));
+
+
+test('canonical expansion cannot acknowledge a batch beyond the offline replay limit',()=>withDirectory(async directory=>{
+ const country='sa';
+ const fixture=(count:number)=>batch(country,Array.from({length:count},(_,i)=>({
+  ...row(country),term:'Market report '+i,extra:{a:Array(24).fill(1e20),b:Array(24).fill(1e20),c:Array(24).fill(1e20),d:Array(24).fill(1e20)}
+ }))).replaceAll('100000000000000000000','1e20');
+ const oversized=fixture(140);
+ assert.ok(Buffer.byteLength(oversized)<RAW_OBSERVATION_MAX_BYTES);
+ assert.ok(Buffer.byteLength(JSON.stringify(JSON.parse(oversized)))>RAW_OBSERVATION_MAX_STORED_BYTES);
+ await assert.rejects(persistRawObservationBatch(directory,oversized),/payload_too_large/);
+ assert.deepEqual(await readdir(directory),[]);
+ const smaller=fixture(125);
+ const result=await persistRawObservationBatch(directory,smaller);
+ assert.equal(result.status,'stored');assert.equal(result.accepted,125);assert.equal(result.rejected,0);
+ const bytes=await readFile(result.file!);
+ assert.ok(bytes.length<=RAW_OBSERVATION_MAX_STORED_BYTES);
+ const name=result.file!.split('/').pop()!;
+ const replay=await replayRawObservationBatch(directory,name);
+ assert.equal(replay.accepted,125);assert.equal(replay.rejected,0);assert.equal(replay.snapshot.terms.length,125);
+ await assert.rejects(persistRawObservationBatch(directory,oversized),/payload_too_large/);
+ assert.deepEqual(await readdir(directory),[name]);assert.deepEqual(await readFile(result.file!),bytes);
 }));

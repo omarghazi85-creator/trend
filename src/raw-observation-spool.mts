@@ -9,6 +9,8 @@ import {isAbsolute,join,resolve} from 'node:path';
 import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 
 export const RAW_OBSERVATION_MAX_BYTES=100000;
+// Shared with offline replay: canonical numeric serialization can expand input.
+export const RAW_OBSERVATION_MAX_STORED_BYTES=RAW_OBSERVATION_MAX_BYTES*3;
 const MAX_ROWS=200;
 
 import {parseUnambiguousJson as parseUnambiguousRawJson} from './unambiguous-json.mts';
@@ -88,6 +90,9 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
  }
  if(admitted.length===0)return {status:'empty',accepted:0,rejected,digest:null,file:null};
  const body='{"country":'+JSON.stringify(country)+',"day":'+JSON.stringify(day)+',"rows":['+[...new Set(admitted)].sort().join(',')+']}\n';
+ // Reject an expanded batch before opening any file. The collector can retry
+ // with smaller batches; never acknowledge a file that replay cannot read.
+ if(Buffer.byteLength(body,'utf8')>RAW_OBSERVATION_MAX_STORED_BYTES)throw new Error('payload_too_large');
  const digest=createHash('sha256').update(body).digest('hex');
  const file=join(directory,country+'-'+day+'-'+digest+'.json');
  const temp=join(directory,'.raw-'+randomUUID()+'.tmp');

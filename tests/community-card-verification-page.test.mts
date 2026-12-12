@@ -14,7 +14,7 @@ function fixture(hash='#token='+token, extra={}) {
     removeEventListener(name,listener){if(listeners.get(name)===listener)listeners.delete(name)},
     leave(persisted=false){listeners.get('pagehide')?.({persisted})},
     hasListener(){return listeners.has('pagehide')},
-    changeHash(){listeners.get('hashchange')?.()},
+    changeHash(event?){listeners.get('hashchange')?.(event)},
     hasHashListener(){return listeners.has('hashchange')}
   };
   const doc={defaultView:page,createElement(tag){
@@ -216,4 +216,32 @@ test('abandoned scans cancel client response work without automatic requests or 
    unmountCardVerification(f.root);
   }
  }
+});
+
+test('queued hashchange events cannot abort the newest scan after its fragment is consumed',async()=>{
+ const f=fixture(''), sent=[], signals=[];
+ const second='c'.repeat(64), third='d'.repeat(64);
+ Object.defineProperty(f.location,'href',{get(){return origin+path+f.location.hash}});
+ f.history.replaceState=()=>{f.location.hash=''};
+ let finish;
+ const opts={...f,send:(_url,options)=>{
+   sent.push(JSON.parse(options.body).token);signals.push(options.signal);
+   return new Promise(resolve=>{finish=resolve});
+ }};
+ await mountCardVerification(f.root,opts);
+ f.location.hash='#token='+third;
+ // The earlier event arrives when the browser already points at the third scan.
+ f.page.changeHash({newURL:origin+path+'#token='+second});
+ assert.deepEqual(sent,[]);
+ f.page.changeHash({newURL:origin+path+'#token='+third});
+ assert.deepEqual(sent,[third]);
+ assert.equal(f.location.hash,'');
+ // The duplicate queued event must not clear or cancel the pending latest result.
+ f.page.changeHash({newURL:origin+path+'#token='+third});
+ assert.equal(signals[0].aborted,false);
+ finish(response({...member,status:'suspended'}));
+ await mountCardVerification(f.root,opts);
+ assert.deepEqual(sent,[third]);
+ assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'معلقة');
+ unmountCardVerification(f.root);
 });

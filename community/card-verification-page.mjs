@@ -72,8 +72,12 @@ export function mountCardVerification(root, {location, history, endpoint, send})
   // A new QR scan can navigate within the same document (fragment only).
   // Invalidate the previous view and pending result before consuming the new
   // fragment. replaceState does not emit hashchange; no polling or retries.
-  record.onHashChange = () => {
+  record.onHashChange = event => {
     if (mounted.get(root) !== record) return;
+    // Fragment navigations queue hashchange events. Ignore an event whose
+    // destination has already been superseded or consumed via replaceState.
+    // Otherwise a queued event can abort the newest scan and clear its view.
+    if (typeof event?.newURL === 'string' && event.newURL !== location.href) return;
     unmountCardVerification(root);
     void mountCardVerification(root, {location, history, endpoint, send});
   };

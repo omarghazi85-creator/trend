@@ -708,8 +708,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Require a real screened HTTPS destination; never treat it as caption text.
   // Unqualified image labels and unrelated podcast metadata retain their rules.
   if(/^itunes:?image$/iu.test(compactDestinationKey)){
-   return entry===undefined||entry===null||
-    ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry));
+   if(!(entry===undefined||entry===null||
+    ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry))))return false;
+   // A valid artwork destination does not exempt accompanying captions,
+   // unknown properties or nested XML attributes from the editorial gate.
+   // Continue through the same bounded recursion as other media objects.
   }
   // Atom feed icon and logo are IRI destinations. Explicitly namespaced
   // variants must not be retained as free-text relative paths or objects.

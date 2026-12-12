@@ -77,14 +77,23 @@ export function cardQrMatrix(token) {
 // Canvas rendering is synchronous and local; retain the required four-module
 // white quiet zone and integer pixel scaling. Never include token in DOM text.
 export function drawCardQr(canvas, token, scale=5) {
-  if(!Number.isInteger(scale) || scale<2 || scale>20) throw new RangeError('invalid_qr_scale');
-  const matrix=cardQrMatrix(token);
-  const side=(matrix.length+8)*scale;
-  canvas.width=side; canvas.height=side;
-  const ctx=canvas.getContext('2d');
-  if(!ctx) throw new Error('canvas_unavailable');
-  ctx.fillStyle='#fff'; ctx.fillRect(0,0,side,side);
-  ctx.fillStyle='#000';
-  matrix.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect((x+4)*scale,(y+4)*scale,scale,scale);}));
-  return side;
+  try {
+    if(!Number.isInteger(scale) || scale<2 || scale>20) throw new RangeError('invalid_qr_scale');
+    const matrix=cardQrMatrix(token);
+    const side=(matrix.length+8)*scale;
+    canvas.width=side; canvas.height=side;
+    const ctx=canvas.getContext('2d');
+    if(!ctx) throw new Error('canvas_unavailable');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,side,side);
+    ctx.fillStyle='#000';
+    matrix.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect((x+4)*scale,(y+4)*scale,scale,scale);}));
+    return side;
+  } catch(error) {
+    // A failed standalone QR render must not leave an earlier member's
+    // verification token or a partially painted symbol on the canvas.
+    if(canvas && (canvas.width!==0 || canvas.height!==0)){
+      canvas.width=0; canvas.height=0;
+    }
+    throw error;
+  }
 }

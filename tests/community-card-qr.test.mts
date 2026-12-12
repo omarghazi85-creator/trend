@@ -35,3 +35,22 @@ test('canvas QR has a white four-module quiet zone and integer dark pixels',()=>
   assert.deepEqual(calls.slice(1),expected);
   for(const bad of [0,1,2.5,21,NaN]) assert.throws(()=>drawCardQr(canvas,token,bad),RangeError);
 });
+
+test('standalone QR clears the previous member or partial symbol on every failed render',()=>{
+  let mode='ok', paints=0;
+  const ctx={fillStyle:'',fillRect(){if(mode==='paint'&&++paints===2)throw new Error('paint_failed')}};
+  const canvas={width:0,height:0,getContext(){return mode==='context'?null:ctx}};
+  const token=vectors[0][0];
+  for(const [kind,badToken,scale,error] of [
+    ['ok','invalid',5,/invalid_verification_token/],
+    ['ok',token,1,/invalid_qr_scale/],
+    ['context',token,5,/canvas_unavailable/],
+    ['paint',token,5,/paint_failed/],
+  ] as const){
+    mode='ok';assert.equal(drawCardQr(canvas,token),245);
+    mode=kind;paints=0;
+    assert.throws(()=>drawCardQr(canvas,badToken,scale),error);
+    assert.equal(canvas.width,0);assert.equal(canvas.height,0);
+  }
+  mode='ok';assert.equal(drawCardQr(canvas,vectors[1][0]),245);
+});

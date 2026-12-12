@@ -60,6 +60,10 @@ function validReviewShape(post:PublishedCoverage):boolean {
  if(!Array.isArray(post.hrefs))return false;
  if(post.hrefs.length>100)throw new Error('editorial_href_limit');
  if((reviewedLinks?.length??0)>100||(countries?.length??0)>22)throw new Error('editorial_review_limit');
+ // Match the bounded snapshot input contract for direct audit callers too.
+ // A malformed observation for an article must quarantine its identity,
+ // rather than approve the remaining hrefs or abort unrelated articles as duplicates.
+ for(const href of post.hrefs){if(typeof href!=='string'||href.length>2048)return false;}
  return (countries??[]).every(validCountry)&&(reviewedLinks??[]).every(review=>
   review!==null&&typeof review==='object'&&!Array.isArray(review)&&typeof review.detailUrl==='string');
 }

@@ -18,18 +18,19 @@ async function withDirectory(fn:(directory:string)=>Promise<void>){
 
 test('explicit external collector handoff filters before persistence and returns only counts and digest',()=>withDirectory(async directory=>{
  for(const country of ['sa','eg','sd','so','dj','km']){
-  const clean=row(country),input=JSON.stringify({country,day,rows:[clean,{...clean,description:'OnlyFans'}]});
+  const clean=row(country),input=JSON.stringify({country,day,rows:[clean,{...clean,description:'OnlyFans'},Object.fromEntries(Object.entries(clean).reverse())]});
   const first=run(directory,input);
   assert.equal(first.status,0,first.stderr);
   const result=JSON.parse(first.stdout);
-  assert.deepEqual(Object.keys(result).sort(),['accepted','digest','rejected','status']);
-  assert.equal(result.status,'stored');assert.equal(result.accepted,1);assert.equal(result.rejected,1);
+  assert.deepEqual(Object.keys(result).sort(),['accepted','digest','duplicates','rejected','status','storedRows']);
+  assert.equal(result.status,'stored');assert.equal(result.accepted,2);assert.equal(result.rejected,1);
+  assert.equal(result.storedRows,1);assert.equal(result.duplicates,1);
   assert.match(result.digest,/^[0-9a-f]{64}$/);
   const file=join(directory,country+'-'+day+'-'+result.digest+'.json');
   assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{country,day,rows:[clean]});
-  const retry=run(directory,input);
+  const retry=run(directory,JSON.stringify({country,day,rows:[clean,{...clean,description:'OnlyFans'}]}));
   assert.equal(retry.status,0,retry.stderr);
-  assert.deepEqual(JSON.parse(retry.stdout),{...result,status:'unchanged'});
+  assert.deepEqual(JSON.parse(retry.stdout),{...result,status:'unchanged',accepted:1,duplicates:0});
   assert.equal(first.stdout.includes(directory),false);
   assert.equal(first.stdout.includes('OnlyFans'),false);
  }
@@ -85,4 +86,12 @@ test('external ingest rejects missing or trailing-slash symbolic directories bef
   assert.deepEqual(JSON.parse(result.stderr),{error:'invalid_directory'});
  }
  assert.deepEqual(await readdir(target),[]);
+}));
+
+test('external handoff reports zero stored rows for a fully rejected batch',()=>withDirectory(async directory=>{
+ const country='sd';
+ const result=run(directory,JSON.stringify({country,day,rows:[{...row(country),description:'OnlyFans'}]}));
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),{status:'empty',accepted:0,rejected:1,storedRows:0,duplicates:0,digest:null});
+ assert.deepEqual(await readdir(directory),[]);
 }));

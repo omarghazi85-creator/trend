@@ -6,7 +6,7 @@ const file=fileURLToPath(new URL('../community/schema-readiness.php',import.meta
 const fixture=`
 class CatalogDB {
  public $prefix='wp_'; public $last_error=''; public $calls=[]; public $fail=false;
- public $tables=[]; public $columns=[]; public $indexes=[]; public $foreignKeys=[]; public $checks=[];
+ public $tables=[]; public $columns=[]; public $indexes=[]; public $foreignKeys=[]; public $checks=[]; public $triggers=[];
  function prepare($sql,...$args){$this->calls[]=[$sql,$args];return $sql;}
  function get_results($sql,$mode){
   if($this->fail){$this->last_error='private-db-error';return [];}
@@ -14,6 +14,7 @@ class CatalogDB {
   if(strpos($sql,'information_schema.COLUMNS')!==false)return $this->columns;
   if(strpos($sql,'information_schema.TABLE_CONSTRAINTS')!==false)return array_merge(
    array_map(fn($r)=>$r+['constraint_type'=>'FOREIGN KEY'],$this->foreignKeys),$this->checks);
+  if(strpos($sql,'information_schema.TRIGGERS')!==false)return $this->triggers;
   return $this->indexes;
  }
 }
@@ -41,12 +42,12 @@ function run(body:string){
  const r=spawnSync('php',['-r','require $argv[1]; '+fixture+body,file],{encoding:'utf8'});
  assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
 }
-test('community schema readiness is explicit and inspects only four scoped catalog queries',()=>{
+test('community schema readiness is explicit and inspects only five scoped catalog queries',()=>{
  const [before,result,calls]=run('$before=$db->calls;$result=$check->inspect();echo json_encode([$before,$result,$db->calls]);');
  assert.deepEqual(before,[]);assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
- assert.equal(calls.length,4);
+ assert.equal(calls.length,5);
  for(const [sql,args] of calls){
-  assert.match(sql,/FROM information_schema\./);assert.match(sql,/(?:TABLE|CONSTRAINT)_SCHEMA = DATABASE\(\)/);
+  assert.match(sql,/FROM information_schema\./);assert.match(sql,/(?:TABLE|CONSTRAINT|EVENT_OBJECT)_SCHEMA = DATABASE\(\)/);
   assert.deepEqual(args,['wp_atn_community_members','wp_atn_community_quota','wp_atn_community_audit']);
   assert.doesNotMatch(sql,/\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i);
  }
@@ -142,4 +143,13 @@ test('unrelated CHECK constraints do not block release, but ambiguous scoped met
  const [clean,blocked]=run("$db->checks[]=['table_name'=>'wp_other','constraint_type'=>'CHECK'];$clean=$check->inspect();$db->checks[]=['table_name'=>'wp_atn_community_quota'];echo json_encode([$clean,$check->inspect()]);");
  assert.deepEqual(clean,{ready:true,issues:{members:[],quota:[],audit:[]}});
  assert.deepEqual(blocked,{ready:false,issues:{members:[],quota:['unknown_constraint_type'],audit:[]}});
+});
+
+test('schema readiness blocks triggers on each community table without exposing trigger bodies or duplicate issues',()=>{
+ const result=run("$db->triggers=[['table_name'=>'wp_atn_community_members'],['table_name'=>'wp_atn_community_members'],['table_name'=>'wp_atn_community_quota'],['table_name'=>'wp_atn_community_audit']];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:false,issues:{members:['unexpected_trigger'],quota:['unexpected_trigger'],audit:['unexpected_trigger']}});
+});
+test('triggers attached to unrelated tables do not affect community readiness',()=>{
+ const result=run("$db->triggers=[['table_name'=>'wp_other']];echo json_encode($check->inspect());");
+ assert.deepEqual(result,{ready:true,issues:{members:[],quota:[],audit:[]}});
 });

@@ -204,6 +204,14 @@ $checkReadiness=$readiness->inspect();
 atn_ci_check(!$checkReadiness['ready'] && in_array('unexpected_check_constraint',$checkReadiness['issues']['members'],true),'community_legacy_check_blocks_release');
 atn_ci_check($db->query("ALTER TABLE {$memberTable} DROP CHECK atn_ci_legacy_country")!==false,'community_fixture_drop_legacy_check');
 atn_ci_check($readiness->inspect()['ready'],'community_schema_after_check_removal');
+// Only in the disposable database: a legacy trigger silently changes the
+// country chosen by a reader. No member rows are inserted while it exists.
+atn_ci_check($db->query("CREATE TRIGGER atn_ci_legacy_country_trigger BEFORE INSERT ON {$memberTable} FOR EACH ROW SET NEW.country = 'SA'")!==false,'community_fixture_legacy_trigger');
+$triggerReadiness=$readiness->inspect();
+atn_ci_check(!$triggerReadiness['ready'] && in_array('unexpected_trigger',$triggerReadiness['issues']['members'],true),'community_legacy_trigger_blocks_release');
+atn_ci_check($db->query("DROP TRIGGER atn_ci_legacy_country_trigger")!==false,'community_fixture_drop_legacy_trigger');
+atn_ci_check($readiness->inspect()['ready'],'community_schema_after_trigger_removal');
+echo "PASS: real WordPress schema rejects inherited trigger without changing membership rows\n";
 $captured=[];
 add_filter('pre_wp_mail',static function($previous,$args)use(&$captured){
     $captured[]=$args;

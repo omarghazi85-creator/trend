@@ -69,9 +69,10 @@ final class ATN_Community_Schema_Readiness {
         return $rows;
     }
 
-    /** Exactly four catalog queries. Never queries member records or installs tables.
+    /** Exactly five scoped catalog queries. Never queries member records or installs tables.
      * This checks structural prerequisites, not migrations, data integrity,
      * permissions, actual transaction behavior or production readiness by itself.
+     * The release reviewer must separately confirm visibility of all trigger metadata.
      */
     public function inspect(): array {
         $tables = $this->metadata("SELECT TABLE_NAME AS table_name, ENGINE AS engine, TABLE_TYPE AS table_type
@@ -92,6 +93,13 @@ final class ATN_Community_Schema_Readiness {
             FROM information_schema.TABLE_CONSTRAINTS
             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s,%s,%s)
             AND CONSTRAINT_TYPE IN ('FOREIGN KEY','CHECK')");
+        // A legacy trigger can silently rewrite the permanent number, renewal
+        // expiry, quota or audit history even when columns and indexes match.
+        // Inspect only triggers attached to the three community tables. Never
+        // retrieve trigger bodies or execute, disable or drop existing triggers.
+        $triggers = $this->metadata("SELECT EVENT_OBJECT_TABLE AS table_name
+            FROM information_schema.TRIGGERS
+            WHERE EVENT_OBJECT_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE IN (%s,%s,%s)");
         $results = [];
         foreach (self::CONTRACT as $key => $contract) {
             $name = $this->tables[$key];
@@ -195,6 +203,12 @@ final class ATN_Community_Schema_Readiness {
             }
             foreach (['unexpected_foreign_key','unexpected_check_constraint','unknown_constraint_type'] as $issue) {
                 if (isset($unexpectedConstraints[$issue])) { $issues[] = $issue; }
+            }
+            foreach ($triggers as $row) {
+                if (($row['table_name'] ?? null) === $name) {
+                    $issues[] = 'unexpected_trigger';
+                    break;
+                }
             }
             $results[$key] = $issues;
         }

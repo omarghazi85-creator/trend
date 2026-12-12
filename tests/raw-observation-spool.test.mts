@@ -631,7 +631,7 @@ test('Media RSS group and content audience ratings survive adapter namespace gro
    {'media:content':{url,rating:'nonadult'}},
    {media:{content:{url,rating:'nonadult'}}},
    {media:{group:{content:{url,rating:'nonadult'}}}},
-   {media:{group:{editorial:{rating:'Market assessment'}}}},
+   {'media:group':{editorial:{rating:'Market assessment'}}},
    {editorial:{group:{rating:'Market assessment',adult:true}}}
   ].map(extra=>({...clean,extra}));
   const rejected=[

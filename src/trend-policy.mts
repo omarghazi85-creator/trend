@@ -519,7 +519,7 @@ function isEditorialRssGuidObjectAllowed(value:unknown):boolean {
  if(/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(probe))return isEditorialSourceUrlAllowed(identifier);
  return true;
 }
-function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false):boolean {
+function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
  if(typeof value==='string'){
@@ -546,7 +546,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
  if(typeof value==='boolean')return true;
  if(typeof value!=='object')return false;
  if(Array.isArray(value)){
-  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1));
+  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace));
  }
  const entries=Object.entries(value);
  return entries.length<=32&&entries.every(([key,entry])=>{
@@ -706,7 +706,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Apple Podcasts content ratings are provider-supplied moderation signals.
   // Reject explicit episodes before raw persistence, not only on display.
   // Scope this to the iTunes namespace; generic editorial labels stay intact.
-  if(/^itunes:?explicit$/iu.test(compactDestinationKey)){
+  if(/^itunes:?explicit$/iu.test(compactDestinationKey)||(itunesNamespace&&/^explicit$/iu.test(compactDestinationKey))){
    if(entry===undefined||entry===null||entry===false)return true;
    if(typeof entry!=='string')return false;
    const rating=entry.trim().toLowerCase();
@@ -794,7 +794,89 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // XML attribute dictionaries can add one scalar metadata leaf at depth five.
   // Do not extend object/array nesting or bypass the existing node budget.
   const nextDepth=xmlAttributeGroup&&depth===4&&(entry===null||typeof entry!=='object')?depth:depth+1;
-  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,key==='$'||key==='_attributes');
+  // Some adapters group XML fields by namespace rather than prefixing each key.
+  // Carry iTunes context only through its direct children, repeated elements
+  // and XML attribute dictionaries; ordinary explicit labels remain prose.
+  const attributeGroup=key==='
+ });
+}
+/** Titles are labels, not documents. Fail closed on hidden or unfinished
+ * markup before admitting an observation to any downstream raw-store adapter.
+ * Keep ordinary comparisons such as "5 < 10" and complete inline formatting. */
+function hasUnusableTitleMarkup(value:string):boolean {
+ const decoded=decodeEditorialText(value);
+ if(decoded===null)return true;
+ if(/<\s*\/?\s*(?:style|template|noscript|head|title|textarea|iframe)\b/iu.test(decoded))return true;
+ // A hidden element is not a visible headline. Reject it rather than
+ // flattening its contents into a different label in the public archive.
+ // Consume complete quoted values before examining attribute names.
+ for(const match of decoded.replace(/<!--[\s\S]*?-->/gu,'').matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu)){
+  const attributes=match[0].replace(/^<[a-z][^\s/>]*/iu,'');
+  for(const attr of attributes.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gu)){
+   const name=attr[1].toLowerCase();
+   if(name==='hidden')return true;
+   if(name==='style'){
+    const style=decodeCssEscapes(attr[2]??attr[3]??attr[4]??'').replace(/\/\*[\s\S]*?\*\//gu,'');
+    if(/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden|opacity\s*:\s*[+-]?(?:0+(?:\.0*)?|\.0+)%?)\s*(?:!\s*important\s*)?(?=;|$)/iu.test(style))return true;
+   }
+  }
+ }
+ const stripped=decoded.replace(/<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu,'');
+ return /<\s*(?:[a-z]|\/\s*[a-z]|!|\?)/iu.test(stripped);
+}
+/** Apply the same visible-title and markup admission rule to archive and draft inputs. */
+export function isEditorialTitleAllowed(title:unknown):title is string {
+ return isEditorialTrendAllowed(title)&&!hasUnusableTitleMarkup(title);
+}
+export function isEditorialObservationAllowed(item:EditorialObservation):boolean {
+ if(!item||typeof item!=='object')return false;
+ const title=item.title??item.name??item.term;
+ if(!isEditorialTitleAllowed(title))return false;
+ for(const field of ['title','name','term'] as const){
+  const value=item[field];
+  if(typeof value==='string'&&hasUnusableTitleMarkup(value))return false;
+ }
+ for(const field of ['title','name','term','source','artist','publisher','provider','channel','author','platform','byline'] as const){
+  if(item[field]!==undefined&&!isEditorialTrendAllowed(item[field]))return false;
+ }
+ // Raw feeds often hide excluded source terms in captions, excerpts or bodies
+ // while displaying a harmless title. Check them before any aggregation or
+ // future raw persistence. Blank optional fields mean no supplied text.
+ for(const field of ['description','excerpt','summary','caption','content','subtitle','body','text'] as const){
+  const value=item[field];
+  if(value!==undefined&&value!==null&&value!==''&&!isEditorialTrendAllowed(value))return false;
+ }
+ // Keep external media/source destinations distinct from the local detail URL,
+ // but never admit an unsafe one simply because the headline was legitimate.
+ // Common RSS/JSON feed aliases are screened as well: a clean title must not
+ // allow an excluded source to pass through `permalink` or `thumbnail_url`.
+ for(const field of ['url','sourceUrl','mediaUrl','imageUrl','originalUrl','link',
+   'permalink','canonicalUrl','thumbnailUrl','videoUrl','postUrl',
+   'source_url','media_url','image_url','original_url','video_url','thumbnail_url'] as const){
+  const value=item[field];
+  if(value!==undefined&&!isEditorialSourceUrlAllowed(value)&&
+     !(field==='link'&&isEditorialSingularFeedLinkAllowed(value)))return false;
+ }
+ // Feed libraries expose media links as arrays/objects, not just flat URLs.
+ // Unknown nested markup or source destinations must fail closed as well.
+ const budget={nodes:0};
+ for(const field of ['enclosure','enclosures','links','attachments','media',
+   'media_content','media_thumbnail','image','thumbnail','media:content','media:thumbnail'] as const){
+  if(!isEditorialStructuredFeedFieldAllowed(item[field],budget))return false;
+ }
+ // Fail closed for *every* extra provider field, not only known RSS aliases.
+ // Shadow input may contain arbitrary nested JSON metadata. Validate the full
+ // bounded envelope before a caller can persist an original observation;
+ // this does not itself connect the live WordPress collector.
+ if(!isEditorialStructuredFeedFieldAllowed(item,{nodes:0}))return false;
+ return true;
+}
+export function filterTrendObservations<T extends EditorialObservation>(items:readonly T[]):T[] {
+ return items.filter(isEditorialObservationAllowed);
+}
+||key==='_attributes';
+  const nextItunesNamespace=/^itunes$/iu.test(compactDestinationKey)||(itunesNamespace&&attributeGroup);
+  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace);
  });
 }
 /** Titles are labels, not documents. Fail closed on hidden or unfinished

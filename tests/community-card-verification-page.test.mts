@@ -245,3 +245,26 @@ test('queued hashchange events cannot abort the newest scan after its fragment i
  assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'معلقة');
  unmountCardVerification(f.root);
 });
+
+test('a queued scan abandoned on pagehide never sends a request on cache restore',async()=>{
+ for(const blocked of [false,true]){
+  const f=fixture(''), sent=[];
+  const nextToken='e'.repeat(64), fresh='f'.repeat(64);
+  Object.defineProperty(f.location,'href',{get(){return origin+path+f.location.hash}});
+  f.history.replaceState=()=>{if(blocked&&f.location.hash==='#token='+nextToken)throw Error('history blocked');f.location.hash=''};
+  const opts={...f,send:async(_url,options)=>{sent.push(JSON.parse(options.body).token);return response(member)}};
+  await mountCardVerification(f.root,opts);
+  f.location.hash='#token='+nextToken;
+  f.page.leave(true);
+  const notice=f.root.children[0];
+  f.page.changeHash({newURL:origin+path+'#token='+nextToken});
+  await mountCardVerification(f.root,opts);
+  assert.deepEqual(sent,[]);
+  assert.equal(f.root.children[0],notice);
+  f.location.hash='#token='+(blocked?fresh:nextToken);
+  f.page.changeHash({newURL:f.location.href});
+  await mountCardVerification(f.root,opts);
+  assert.deepEqual(sent,[blocked?fresh:nextToken]);
+  unmountCardVerification(f.root);
+ }
+});

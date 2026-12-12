@@ -49,7 +49,7 @@ function makeView(root) {
 export function mountCardVerification(root, {location, history, endpoint, send}) {
   if (mounted.has(root)) return mounted.get(root).run;
   const page = root.ownerDocument.defaultView;
-  const record = {run:null,view:null,controller:null,page,onPageHide:null,onHashChange:null};
+  const record = {run:null,view:null,controller:null,page,onPageHide:null,onHashChange:null,abandonedHash:null};
   // A restored back/forward-cache page must not show a stale verification
   // result or resend a QR token. A new scan is an explicit user action.
   record.onPageHide = event => {
@@ -57,6 +57,10 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     if (event?.persisted) {
       // Keep the scan listener on a cached document, but discard all results.
       // Restoring the document itself must not resend a verification request.
+      // Discard an unprocessed fragment navigation queued before pagehide.
+      // Never send its token on restore, even if history replacement fails.
+      if (location.hash) consumeCardFragment(location, history);
+      record.abandonedHash = location.hash || null;
       clearView(record);
       record.run = Promise.resolve();
     } else {
@@ -78,6 +82,7 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     // destination has already been superseded or consumed via replaceState.
     // Otherwise a queued event can abort the newest scan and clear its view.
     if (typeof event?.newURL === 'string' && event.newURL !== location.href) return;
+    if (record.abandonedHash && location.hash === record.abandonedHash) return;
     unmountCardVerification(root);
     void mountCardVerification(root, {location, history, endpoint, send});
   };

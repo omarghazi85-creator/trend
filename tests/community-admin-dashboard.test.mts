@@ -186,3 +186,31 @@ test('administrator records and prepared decisions are cleared even when transpo
  await f.apply.click();await f.first.click();assert.equal(f.calls.length,3);
  await assert.rejects(f.client.list(),/admin_session_closed/);
 });
+
+test('pagehide offers explicit admin recovery even if transport disposal throws',async()=>{
+ const f=fixture([listing,found],true);
+ await f.first.click();await f.list.children[0].children[0].click();
+ f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.equal(f.query.value,'');assert.equal(f.list.children.length,0);
+ assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+ assert.ok(f.details.children.filter((x:any)=>x.tag==='dd').every((x:any)=>x.textContent===''));
+ assert.equal(f.root.children.length,2);assert.match(f.root.children[0].textContent,/أعد تحميل الصفحة/);
+ await assert.rejects(f.client.list(),/admin_session_closed/);
+ await f.apply.click();await f.first.click();assert.equal(f.calls.length,2);
+ assert.equal(f.reloads(),0);await f.root.children[1].click();assert.equal(f.reloads(),1);
+});
+test('admin pagehide does not overwrite a replacement context mounted during cleanup',()=>{
+ const f=fixture([]),active=fixture([]),next=fixture([]);
+ const client={...active.client,dispose(){
+  active.client.dispose();
+  mountAdminDashboard(f.root,{client:next.client});
+ }};
+ const old=mountAdminDashboard(f.root,{client});
+ f.page.dispatchEvent(new Event('pagehide'));
+ assert.notEqual(f.root.children[0],old);
+ assert.equal(f.root.children.length,1);
+ assert.equal(f.root.children[0],mountAdminDashboard(f.root,{client:next.client}));
+ assert.equal(next.calls.length,0);assert.equal(f.reloads(),0);
+ unmountAdminDashboard(f.root);
+});

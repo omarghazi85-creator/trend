@@ -125,7 +125,9 @@ export function mountAdminDashboard(root,options={}){
  // Never perform a lookup or repeat a mutation automatically on restoration.
  function onPageHide(){
   if(disposed||mounted.get(root)?.section!==section)return;
-  dispose();
+  try { dispose(); } catch { /* Local records were cleared before transport cleanup. */ }
+  // A host cleanup may synchronously mount a replacement context.
+  if(mounted.has(root))return;
   const notice=n('p','أعد تحميل الصفحة لاستئناف إدارة العضويات.');
   const reload=button('إعادة تحميل الصفحة');
   reload.addEventListener('click',()=>page.location.reload());

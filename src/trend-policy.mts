@@ -714,6 +714,14 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
    // unknown properties or nested XML attributes from the editorial gate.
    // Continue through the same bounded recursion as other media objects.
   }
+  // Podcasting 2.0 transcript and chapter documents are external destinations.
+  // Require a real screened URL in flattened or structured representations;
+  // an ordinary transcript or chapters field can still be editorial text.
+  if(/^podcast:?(?:transcript|chapters)$/iu.test(compactDestinationKey)){
+   if(!(entry===undefined||entry===null||
+    ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry))))return false;
+   // Continue recursively: accompanying metadata is not exempt.
+  }
   // Atom feed icon and logo are IRI destinations. Explicitly namespaced
   // variants must not be retained as free-text relative paths or objects.
   // Leave generic logo/icon labels alone; only screen Atom feed metadata.

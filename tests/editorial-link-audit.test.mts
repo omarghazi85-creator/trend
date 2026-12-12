@@ -370,3 +370,29 @@ test('malformed individual hrefs quarantine the article identity without suppres
   assert.equal(auditEditorialLinks([d],[{...good,hrefs:[url,'https://media.example.com/video','']}]).reverseLinks.length,1);
  }
 });
+
+
+test('sparse runtime evidence quarantines the affected identity without interrupting independent coverage',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country),d=detail(url,{country});
+  const good=article([url],{countries:[country],reviewedLinks:[{detailUrl:url,country,topicMatch:true}]});
+  const other={...good,url:root+'/archives/88094',title:'تغطية مستقلة للأسواق'};
+  const expected=[{detailUrl:url,articles:[{url:other.url,title:other.title}]}];
+  // Runtime arrays can contain holes even though JSON round trips turn them into nulls.
+  for(const slot of [0,1]){
+   const countries=Array<string>(2);
+   countries[slot]=country;
+   const reviewedLinks=Array<(typeof good.reviewedLinks)[number]>(2);
+   reviewedLinks[slot]=good.reviewedLinks[0];
+   for(const bad of [{...good,countries},{...good,reviewedLinks}]){
+    assert.deepEqual(auditEditorialLinks([d],[bad]).reverseLinks,[]);
+    for(const posts of [[good,{...bad,url:good.url+'/'},other],[bad,other,good]]){
+     assert.deepEqual(auditEditorialLinks([d],posts).reverseLinks,expected);
+     const html=renderReviewedEditorialCoverage(url,[d],posts);
+     assert.ok(!html.includes(good.url));assert.ok(html.includes(other.url));
+    }
+   }
+  }
+  assert.equal(auditEditorialLinks([d],[good]).reverseLinks.length,1);
+ }
+});

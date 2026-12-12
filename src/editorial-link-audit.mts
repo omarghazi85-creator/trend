@@ -64,8 +64,14 @@ function validReviewShape(post:PublishedCoverage):boolean {
  // A malformed observation for an article must quarantine its identity,
  // rather than approve the remaining hrefs or abort unrelated articles as duplicates.
  for(const href of post.hrefs){if(typeof href!=='string'||href.length>2048)return false;}
- return (countries??[]).every(validCountry)&&(reviewedLinks??[]).every(review=>
-  review!==null&&typeof review==='object'&&!Array.isArray(review)&&typeof review.detailUrl==='string');
+ // Array.every skips sparse slots, but the later for-of review loop visits
+ // them as undefined. Reject holes at the evidence boundary instead of
+ // throwing during rendering or treating an incomplete country list as valid.
+ for(const country of countries??[]){if(!validCountry(country))return false;}
+ for(const review of reviewedLinks??[]){
+  if(!review||typeof review!=='object'||Array.isArray(review)||typeof review.detailUrl!=='string')return false;
+ }
+ return true;
 }
 export function auditEditorialLinks(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
  if(!Array.isArray(details)||!Array.isArray(coverage)||details.length>80||coverage.length>5)throw new Error('editorial_audit_limit');

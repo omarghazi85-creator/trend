@@ -703,6 +703,15 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
        (mediaContent&&!isEditorialMediaContentObjectAllowed(candidate)))))return false;
    // Structured media objects still pass through the bounded recursive gate.
   }
+  // Apple Podcasts content ratings are provider-supplied moderation signals.
+  // Reject explicit episodes before raw persistence, not only on display.
+  // Scope this to the iTunes namespace; generic editorial labels stay intact.
+  if(/^itunes:?explicit$/iu.test(compactDestinationKey)){
+   if(entry===undefined||entry===null||entry===false)return true;
+   if(typeof entry!=='string')return false;
+   const rating=entry.trim().toLowerCase();
+   return rating==='false'||rating==='no'||rating==='clean';
+  }
   // Apple Podcasts RSS artwork is an explicit destination even when an XML
   // adapter flattens the itunes:image element into a scalar or attribute object.
   // Require a real screened HTTPS destination; never treat it as caption text.

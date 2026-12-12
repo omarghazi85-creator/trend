@@ -620,3 +620,43 @@ test('Media RSS audience ratings exclude mature or ambiguous classifications bef
   assert.equal(await readFile(historical,'utf8'),input);
  }
 }));
+
+
+test('Media RSS group and content audience ratings survive adapter namespace grouping at storage and replay boundaries',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country),url='https://example.com/media.mp4';
+  const accepted=[
+   {'media:group':{rating:'nonadult'}},
+   {media:{group:{rating:'nonadult'}}},
+   {'media:content':{url,rating:'nonadult'}},
+   {media:{content:{url,rating:'nonadult'}}},
+   {media:{group:{content:{url,rating:'nonadult'}}}},
+   {media:{group:{editorial:{rating:'Market assessment'}}}},
+   {editorial:{group:{rating:'Market assessment',adult:true}}}
+  ].map(extra=>({...clean,extra}));
+  const rejected=[
+   {'media:group':{rating:'adult'}},
+   {media:{group:{rating:'adult'}}},
+   {media:{group:{adult:true}}},
+   {'media:content':{url,rating:'adult'}},
+   {media:{content:{url,rating:'adult'}}},
+   {media:{group:{content:{url,rating:{_:'r',scheme:'urn:mpaa'}}}}},
+   {'media:group':{_attributes:{rating:'adult'}}},
+   {media:{group:{rating:'unknown'}}}
+  ].map(extra=>({...clean,score:999,extra}));
+  const input=batch(country,[...accepted,...rejected]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,accepted.length,country);
+  assert.equal(stored.rejected,rejected.length,country);
+  assert.equal(JSON.parse(await readFile(stored.file!,'utf8')).rows.length,accepted.length,country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,accepted.length,country);
+  assert.equal(replay.rejected,rejected.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input);
+ }
+}));

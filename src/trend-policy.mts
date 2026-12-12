@@ -849,7 +849,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextItunesNamespace=/^itunes$/iu.test(compactDestinationKey)||(itunesNamespace&&attributeGroup);
   // Namespace-grouped Media RSS fields have the same audience semantics as
   // prefixed keys. Do not propagate context into unrelated editorial objects.
-  const nextMediaNamespace=/^media$/iu.test(compactDestinationKey)||(mediaNamespace&&attributeGroup);
+  // Media RSS permits audience ratings on media:group and media:content.
+  // Keep namespace context along these explicit structural elements, including
+  // namespace-grouped adapters, but not arbitrary editorial descendants.
+  const nextMediaNamespace=/^media(?::?(?:group|content))?$/iu.test(compactDestinationKey)||
+   (mediaNamespace&&(attributeGroup||/^(?:group|content)$/iu.test(compactDestinationKey)));
   return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace);
  });
 }

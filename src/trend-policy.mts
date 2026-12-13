@@ -561,7 +561,7 @@ function isEditorialMediaRatingAllowed(value:unknown,legacy:boolean):boolean{
   return false;
  });
 }
-function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false, mediaNamespace=false, podcastNamespace=false):boolean {
+function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false, mediaNamespace=false, podcastNamespace=false, feedNamespace=''):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
  if(typeof value==='string'){
@@ -588,7 +588,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
  if(typeof value==='boolean')return true;
  if(typeof value!=='object')return false;
  if(Array.isArray(value)){
-  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace,mediaNamespace,podcastNamespace));
+  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace,mediaNamespace,podcastNamespace,feedNamespace));
  }
  const entries=Object.entries(value);
  return entries.length<=32&&entries.every(([key,entry])=>{
@@ -790,13 +790,15 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // this field must carry a screened absolute destination. Recognize explicit
   // JSON Feed icon/favicon/image aliases without changing generic icon labels.
   if(/^bannerimage$/iu.test(compactDestinationKey)||
-     /^jsonfeed:?(?:bannerimage|image|icon|favicon)$/iu.test(compactDestinationKey)){
+     /^jsonfeed:?(?:bannerimage|image|icon|favicon)$/iu.test(compactDestinationKey)||
+     (feedNamespace==='jsonfeed'&&/^(?:bannerimage|image|icon|favicon)$/iu.test(compactDestinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // Atom feed icon and logo are IRI destinations. Explicitly namespaced
   // variants must not be retained as free-text relative paths or objects.
   // Leave generic logo/icon labels alone; only screen Atom feed metadata.
-  if(/^atom:?(?:icon|logo)$/iu.test(compactDestinationKey)){
+  if(/^atom:?(?:icon|logo)$/iu.test(compactDestinationKey)||
+     (feedNamespace==='atom'&&/^(?:icon|logo)$/iu.test(compactDestinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // RSS comments and the Well-Formed Web comment feed/API elements
@@ -837,7 +839,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // without a destination previously passed generic metadata validation.
   // Keep absent or empty attachment lists valid and recurse over metadata.
   if((/^jsonfeed:?attachments$/iu.test(compactDestinationKey)||
-      (depth===0&&/^attachments$/iu.test(compactDestinationKey)))&&
+      ((depth===0||feedNamespace==='jsonfeed')&&/^attachments$/iu.test(compactDestinationKey)))&&
      !isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
@@ -871,7 +873,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextMediaNamespace=/^media(?::?(?:group|content))?$/iu.test(compactDestinationKey)||
    (mediaNamespace&&(attributeGroup||/^(?:group|content)$/iu.test(compactDestinationKey)));
   const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
-  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace,nextPodcastNamespace);
+  // Preserve explicit JSON Feed/Atom grouping only through direct children,
+  // repeated elements and attribute dictionaries, not unrelated metadata.
+  const nextFeedNamespace=/^(?:jsonfeed|atom)$/iu.test(compactDestinationKey)
+   ?compactDestinationKey.toLowerCase():attributeGroup?feedNamespace:'';
+  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace,nextPodcastNamespace,nextFeedNamespace);
  });
 }
 /** Titles are labels, not documents. Fail closed on hidden or unfinished

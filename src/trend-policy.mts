@@ -734,7 +734,12 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // represented as arrays of bare destinations instead of URL objects.
   // Validate every scalar candidate before recursion; keep ordinary
   // article content as prose and structured media captions unchanged.
-  const mediaContent=/^media:?content$/iu.test(compactDestinationKey);
+  // Namespace-grouped XML adapters omit the repeated media prefix.
+  // Apply the same destination contract to direct children of media/group/content,
+  // without reinterpreting ordinary editorial fields or XML attribute labels.
+  const groupedMedia=mediaNamespace&&!xmlAttributeGroup;
+  const mediaContent=/^media:?content$/iu.test(compactDestinationKey)||
+   (groupedMedia&&/^content$/iu.test(compactDestinationKey));
   if(/^(?:image|thumbnail)$/iu.test(pluralDestinationKey)||mediaContent){
    const candidates=Array.isArray(entry)?entry:[entry];
    if(candidates.length>24||candidates.some(candidate=>
@@ -816,11 +821,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Media RSS player elements point to an external player, not descriptive
   // prose. Screen scalar, repeated and XML attribute representations before
   // raw persistence. Do not reinterpret ordinary fields such as player names.
-  if(/^media:?player$/iu.test(compactDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
+  if((/^media:?player$/iu.test(compactDestinationKey)||
+     (groupedMedia&&/^player$/iu.test(compactDestinationKey)))&&!isEditorialEnclosuresAllowed(entry))return false;
   // An absent optional thumbnail can be represented by blank scalar text.
   // Nonempty thumbnail entries must have real destinations; metadata-only
   // objects and malformed mixed arrays still fail closed before storage.
-  if(/^media:?thumbnail$/iu.test(compactDestinationKey)&&
+  if((/^media:?thumbnail$/iu.test(compactDestinationKey)||
+      (groupedMedia&&/^thumbnail$/iu.test(compactDestinationKey)))&&
      !(typeof entry==='string'&&entry.trim()==='')&&
      !isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;

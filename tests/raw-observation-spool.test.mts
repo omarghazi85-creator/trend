@@ -737,3 +737,50 @@ test('verified raw retries avoid temporary writes but still require durable file
  assert.deepEqual(await readdir(directory),[stored.file!.split('/').pop()!]);
  assert.deepEqual(await readFile(stored.file!),before);
 }));
+
+test('namespace-grouped Media RSS destinations obey the same raw and replay admission as prefixed fields',()=>withDirectory(async directory=>{
+ const url='https://news.example.com/media.mp4';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const accepted=[
+   {media:{player:url}},
+   {media:{thumbnail:{url}}},
+   {media:{content:{url}}},
+   {'media:group':{player:{url}}},
+   {'media:group':{thumbnail:{url}}},
+   {media:{group:{content:{url}}}},
+   {editorial:{player:'Football player',content:{text:'Market report'}}}
+  ].map(extra=>({...clean,extra}));
+  const rejected=[
+   {media:{player:'/relative-player'}},
+   {media:{player:{width:640}}},
+   {media:{thumbnail:{width:640}}},
+   {media:{content:{width:640}}},
+   {media:{content:'/relative-media'}},
+   {'media:group':{player:'/relative-player'}},
+   {'media:group':{thumbnail:{width:640}}},
+   {'media:group':{content:{width:640}}},
+   {media:{group:{player:'/relative-player'}}},
+   {media:{group:{thumbnail:{width:640}}}},
+   {media:{group:{content:{}}}}
+  ].map(extra=>({...clean,score:999,extra}));
+  const input=batch(country,[...accepted,...rejected]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,accepted.length,country);
+  assert.equal(stored.rejected,rejected.length,country);
+  assert.equal(stored.storedRows,accepted.length,country);
+  const raw=await readFile(stored.file!,'utf8');
+  assert.equal(raw.includes('relative-player'),false,country);
+  assert.equal(raw.includes('relative-media'),false,country);
+  assert.ok(JSON.parse(raw).rows.every((record:{score?:number})=>record.score!==999),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,accepted.length,country);
+  assert.equal(replay.rejected,rejected.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

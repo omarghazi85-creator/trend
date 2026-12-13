@@ -11,9 +11,9 @@ class AdminDB {
  function get_charset_collate(){return 'DEFAULT CHARACTER SET utf8mb4';}
  function query($sql){$this->calls[]=$sql;if($sql==='START TRANSACTION')$this->snapshot=[$this->row,$this->audit];if($sql==='ROLLBACK')[$this->row,$this->audit]=$this->snapshot;return 0;}
  function prepare($sql,...$args){$this->calls[]=[$sql,$args];return json_encode($args);}
- function get_row($sql,$mode){return json_decode($sql,true)[0]==='7'?$this->row:null;}
- function update($table,$data,$where,$formats,$whereFormats){$this->calls[]=['update',$where];if($this->race)return 0;$this->row=array_merge($this->row,$data);return 1;}
- function insert($table,$data,$formats){if($this->failAudit)return false;$this->audit[]=$data;return 1;}
+ function get_row($sql,$mode){return in_array(json_decode($sql,true)[0],['7','9007199254740993'],true)?$this->row:null;}
+ function update($table,$data,$where,$formats,$whereFormats){$this->calls[]=['update',$where,$whereFormats];if($this->race)return 0;$this->row=array_merge($this->row,$data);return 1;}
+ function insert($table,$data,$formats){if($this->failAudit)return false;$this->audit[]=$data;$this->calls[]=['insert_formats',$formats];return 1;}
 }
 $db=new AdminDB();$actor=9;$csrf=true;$logged=true;$session='cookie';$cap=true;
 function is_user_logged_in(){return $GLOBALS['logged'];}
@@ -100,4 +100,14 @@ test('valid expired or suspended records remain manageable and use the Riyadh jo
  $sameDay=$b->decide('POST','ok','AT-000007',3,'suspend');
  echo json_encode([$expired,$suspended,$sameDay]);`);
  assert.equal(expired.level,'participant');assert.equal(suspended.suspended,false);assert.equal(sameDay.suspended,true);
+});
+
+test('admin binds the full permanent BIGINT ID as an integer for lock, update and audit',()=>{
+ const [result,calls,audit]=run("$result=$a->decide('POST','ok','AT-9007199254740993',1,'suspend');echo json_encode([$result,$db->calls,$db->audit]);");
+ assert.equal(result.number,'AT-9007199254740993');
+ const lock=calls.find((x:any)=>Array.isArray(x)&&String(x[0]).includes('FOR UPDATE'));
+ assert.match(lock[0],/WHERE id = %d LIMIT 1/);assert.deepEqual(lock[1],['9007199254740993']);
+ const update=calls.find((x:any)=>Array.isArray(x)&&x[0]==='update');
+ assert.equal(update[1].id,'9007199254740993');assert.deepEqual(update[2],['%d','%d']);
+ assert.equal(audit[0].member_id,'9007199254740993');assert.equal(calls.find((x:any)=>Array.isArray(x)&&x[0]==='insert_formats')[1][0],'%d');
 });

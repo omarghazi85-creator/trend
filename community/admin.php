@@ -76,8 +76,10 @@ final class ATN_Community_Admin {
         if (!preg_match('/^AT-[0-9]{6,18}$/D', $number) || $revision < 1 || $revision > 9007199254740991) {
             throw new InvalidArgumentException('invalid_membership_identity');
         }
+        // Bind numeric IDs as exact integers, never as quoted strings or floats.
+        // Reject a platform overflow before querying (18 digits fit on 64-bit PHP).
         $id = ltrim(substr($number, 3), '0');
-        if ($id === '' || 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT) !== $number) {
+        if ($id === '' || (string) (int) $id !== $id || 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT) !== $number) {
             throw new InvalidArgumentException('invalid_membership_identity');
         }
         if (!in_array($action, ['level','suspend','reactivate'], true) ||
@@ -89,7 +91,7 @@ final class ATN_Community_Admin {
         $this->command('START TRANSACTION');
         try {
             $sql = $this->db->prepare("SELECT level,joined_on,expires_on,suspended,revision FROM {$this->members}
-                WHERE id = %s LIMIT 1 FOR UPDATE", $id);
+                WHERE id = %d LIMIT 1 FOR UPDATE", $id);
             if (!is_string($sql) || $sql === '') { throw new RuntimeException('membership_storage_error'); }
             $row = $this->db->get_row($sql, 'ARRAY_A');
             if ($this->db->last_error !== '') { throw new RuntimeException('membership_storage_error'); }
@@ -130,14 +132,14 @@ final class ATN_Community_Admin {
             if ($changed) {
                 $result = $this->db->update($this->members,
                     ['level'=>$newLevel,'suspended'=>$newSuspended,'revision'=>$next],
-                    ['id'=>$id,'revision'=>$revision], ['%s','%d','%d'], ['%s','%d']);
+                    ['id'=>$id,'revision'=>$revision], ['%s','%d','%d'], ['%d','%d']);
                 if ($result === false) { throw new RuntimeException('membership_storage_error'); }
                 if ($result !== 1) { throw new DomainException('stale_revision'); }
                 $logged = $this->db->insert($this->audit, [
                     'member_id'=>$id,'actor_user_id'=>$actor,'old_level'=>$oldLevel,'new_level'=>$newLevel,
                     'old_suspended'=>$oldSuspended,'new_suspended'=>$newSuspended,'revision'=>$next,
                     'changed_at'=>gmdate('Y-m-d H:i:s', $now),
-                ], ['%s','%d','%s','%s','%d','%d','%d','%s']);
+                ], ['%d','%d','%s','%s','%d','%d','%d','%s']);
                 if ($logged !== 1) { throw new RuntimeException('membership_audit_error'); }
             }
             $this->command('COMMIT');

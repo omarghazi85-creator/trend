@@ -38,13 +38,13 @@ test('exact membership lookup reports on-demand status without account secrets',
  const [a,b,c,calls]=run("$a=$r->find('AT-000007');$b=$r->find('AT-000009');$c=$r->find('AT-000008');echo json_encode([$a,$b,$c,$db->calls]);");
  assert.deepEqual(a,{number:'AT-000007',country:'SA',level:'reader',joined_on:'2026-12-05',expires_on:'2027-12-05',suspended:false,revision:4,status:'expired'});
  assert.equal(b.status,'suspended');assert.equal(c,null);
- assert.match(calls[0][0],/WHERE id = %s LIMIT 1/);assert.ok(!/verification_token|email|user_id/.test(calls[0][0]));
+ assert.match(calls[0][0],/WHERE id = %d LIMIT 1/);assert.ok(!/verification_token|email|user_id/.test(calls[0][0]));
 });
 test('member list uses bounded keyset pagination without counting or offset scanning',()=>{
  const [a,b,calls]=run("$a=$r->members(null,2);$b=$r->members($a['next'],2);echo json_encode([$a,$b,$db->calls]);");
  assert.deepEqual(a.items.map((x:any)=>x.number),['AT-000007','AT-000009']);assert.equal(a.next,'AT-000009');
  assert.deepEqual(b.items.map((x:any)=>x.number),['AT-000012']);assert.equal(b.next,null);
- assert.match(calls[0][0],/WHERE id > %s ORDER BY id ASC LIMIT %d/);assert.deepEqual(calls.map((x:any)=>x[1]),[['0',3],['9',3]]);
+ assert.match(calls[0][0],/WHERE id > %d ORDER BY id ASC LIMIT %d/);assert.deepEqual(calls.map((x:any)=>x[1]),[['0',3],['9',3]]);
  const unboundedClause=/\b(?:COUNT\s*\(|OFFSET\b)/i;
  // The selected country column is not a COUNT aggregate.
  assert.equal(unboundedClause.test('SELECT country FROM members'),false);
@@ -56,7 +56,7 @@ test('audit history uses existing member revision index and private bounded proj
  const [a,b,calls]=run("$a=$r->history('AT-000007',0,2);$b=$r->history('AT-000007',$a['next'],2);echo json_encode([$a,$b,$db->calls]);");
  assert.deepEqual(a.items.map((x:any)=>x.revision),[2,4]);assert.equal(a.next,4);assert.equal(b.items[0].revision,7);assert.equal(b.next,null);
  assert.equal(a.items[0].changed_at_utc,'2026-12-05 01:00:00');assert.equal(a.items[0].actor_user_id,10);
- assert.ok(!JSON.stringify(a).includes('secret'));assert.match(calls[0][0],/WHERE member_id = %s AND revision > %d ORDER BY revision ASC LIMIT %d/);
+ assert.ok(!JSON.stringify(a).includes('secret'));assert.match(calls[0][0],/WHERE member_id = %d AND revision > %d ORDER BY revision ASC LIMIT %d/);
 });
 test('invalid cursors, excessive limits and storage errors fail closed',()=>{
  const [errors,calls]=run("$out=[];foreach([fn()=>$r->find('AT-0000007'),fn()=>$r->members(null,21),fn()=>$r->members('AT-000000',1),fn()=>$r->history('AT-000007',-1)] as $f)$out[]=failure($f);$before=$db->calls;$db->last_error='private SQL';$out[]=failure(fn()=>$r->members());echo json_encode([$out,$before]);");
@@ -95,4 +95,11 @@ test('audit history refuses malformed actor identities and UTC timestamps before
  const [bad,good]=run("$original=$db->audit[0];$bad=[];foreach([null,true,0,'01','1e2','1.5',1.0,'9007199254740992',[]] as $v){$db->audit[0]=$original;$db->audit[0]['actor_user_id']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach([null,true,123,'2027-02-29 00:00:00','2026-12-05 24:00:00','2026-12-05 00:60:00','2026-12-05 00:00:60','2026-12-05T01:00:00Z',[]] as $v){$db->audit[0]=$original;$db->audit[0]['changed_at']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}$db->audit[0]=$original;$db->audit[0]['actor_user_id']='9007199254740991';$db->audit[0]['changed_at']='2028-02-29 23:59:59';$good=$r->history('AT-000007',0,1);echo json_encode([$bad,$good]);");
  assert.deepEqual(bad,Array(18).fill('membership_storage_error'));
  assert.equal(good.items[0].actor_user_id,Number.MAX_SAFE_INTEGER);assert.equal(good.items[0].changed_at_utc,'2028-02-29 23:59:59');assert.equal(good.next,2);
+});
+
+test('large adjacent permanent IDs retain exact read and history cursors',()=>{
+ const [a,b,c,h,calls]=run("$db->members[0]['id']='9007199254740992';$db->members[1]['id']='9007199254740993';$db->members[2]['id']='9007199254740994';$db->audit[0]['member_id']='9007199254740993';$a=$r->find('AT-9007199254740992');$b=$r->find('AT-9007199254740993');$c=$r->members('AT-9007199254740992',2);$h=$r->history('AT-9007199254740993');echo json_encode([$a,$b,$c,$h,$db->calls]);");
+ assert.equal(a.number,'AT-9007199254740992');assert.equal(b.number,'AT-9007199254740993');
+ assert.deepEqual(c.items.map((m:any)=>m.number),['AT-9007199254740993','AT-9007199254740994']);
+ assert.equal(h.items.length,1);assert.deepEqual(calls.map((x:any)=>x[1][0]),['9007199254740992','9007199254740993','9007199254740992','9007199254740993']);
 });

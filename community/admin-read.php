@@ -41,8 +41,10 @@ final class ATN_Community_Admin_Read {
         if (!preg_match('/^AT-[0-9]{6,18}$/D', $number)) {
             throw new InvalidArgumentException('invalid_membership_identity');
         }
+        // Keep exact BIGINT comparisons for IDs above the browser-safe integer limit.
+        // Fail closed on platforms where the integer cannot round-trip.
         $id = ltrim(substr($number, 3), '0');
-        if ($id === '' || 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT) !== $number) {
+        if ($id === '' || (string) (int) $id !== $id || 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT) !== $number) {
             throw new InvalidArgumentException('invalid_membership_identity');
         }
         return $id;
@@ -134,7 +136,7 @@ final class ATN_Community_Admin_Read {
         $id = $this->id($number);
         $today = $this->today();
         $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
-            FROM {$this->members} WHERE id = %s LIMIT 1", $id);
+            FROM {$this->members} WHERE id = %d LIMIT 1", $id);
         return isset($rows[0]) ? $this->member($rows[0], $today) : null;
     }
     // A cursor is the last displayed permanent number; one extra row signals
@@ -145,7 +147,7 @@ final class ATN_Community_Admin_Read {
         $id = $after === null ? '0' : $this->id($after);
         $today = $this->today();
         $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
-            FROM {$this->members} WHERE id > %s ORDER BY id ASC LIMIT %d", $id, $limit + 1);
+            FROM {$this->members} WHERE id > %d ORDER BY id ASC LIMIT %d", $id, $limit + 1);
         $more = count($rows) > $limit;
         $items = array_map(fn(array $r): array => $this->member($r, $today), array_slice($rows, 0, $limit));
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['number'] : null];
@@ -158,7 +160,7 @@ final class ATN_Community_Admin_Read {
         $this->pageSize($limit);
         if ($afterRevision < 0 || $afterRevision > 9007199254740991) { throw new InvalidArgumentException('invalid_revision'); }
         $rows = $this->rows("SELECT actor_user_id,old_level,new_level,old_suspended,new_suspended,revision,changed_at
-            FROM {$this->audit} WHERE member_id = %s AND revision > %d ORDER BY revision ASC LIMIT %d",
+            FROM {$this->audit} WHERE member_id = %d AND revision > %d ORDER BY revision ASC LIMIT %d",
             $id, $afterRevision, $limit + 1);
         $more = count($rows) > $limit;
         $items = [];

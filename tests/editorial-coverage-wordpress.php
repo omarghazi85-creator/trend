@@ -522,3 +522,34 @@ atn_ci_check($stacked->get_status()===409 && $stacked->get_data()===['error'=>'r
     'community_rest_renewal_no_stacking_or_cross_owner_mutation');
 atn_ci_private_response($stacked);
 echo "PASS: real REST expired membership renewal from current date, fresh-revision stacking rejected, identity and other owners preserved\n";
+
+// Exact permanent numbers can be larger than JavaScript's safe integer range.
+// Exercise adjacent IDs in the real disposable MySQL database, including the
+// administrator's lock, update, audit association and keyset cursor.
+require_once __DIR__.'/../community/admin-read.php';
+atn_ci_login($admin);
+$largeIds=['9007199254740992','9007199254740993','9007199254740994'];
+foreach($largeIds as $i=>$largeId){
+    atn_ci_check($db->insert($db->prefix.'atn_community_members',[
+        'id'=>$largeId,'user_id'=>9900001+$i,'country'=>'DJ','level'=>'reader',
+        'joined_on'=>'2026-12-05','expires_on'=>'2027-12-05','suspended'=>0,
+        'verification_token'=>hash('sha256','fixture-large-id-'.$largeId),'revision'=>1
+    ],['%d','%d','%s','%s','%s','%s','%d','%s','%d'])===1,'community_large_id_fixture');
+}
+$largeReader=ATN_Community_Admin_Read::wordpress($db,$late);
+foreach($largeIds as $largeId){
+    atn_ci_check($largeReader->find('AT-'.$largeId)['number']==='AT-'.$largeId,'community_large_exact_lookup');
+}
+$largePage=$largeReader->members('AT-'.$largeIds[0],2);
+atn_ci_check(array_column($largePage['items'],'number')===['AT-'.$largeIds[1],'AT-'.$largeIds[2]],
+    'community_large_exact_keyset');
+$largeManager=ATN_Community_Admin::wordpress($db,$late);
+$largeDecision=$largeManager->decide('POST',wp_create_nonce('atn_community_admin_decision'),'AT-'.$largeIds[1],1,'suspend');
+atn_ci_check($largeDecision['number']==='AT-'.$largeIds[1] && $largeDecision['revision']===2,'community_large_exact_decision');
+foreach($largeIds as $i=>$largeId){
+    $largeMember=$largeReader->find('AT-'.$largeId);
+    $largeHistory=$largeReader->history('AT-'.$largeId);
+    atn_ci_check($largeMember['suspended']===($i===1) && $largeMember['revision']===($i===1?2:1) &&
+        count($largeHistory['items'])===($i===1?1:0),'community_large_neighbor_isolation');
+}
+echo "PASS: real BIGINT membership lookup, keyset pagination, decision and audit isolate adjacent IDs\n";

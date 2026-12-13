@@ -1211,3 +1211,39 @@ test('parsed executable HTML elements cannot bypass the markup policy during per
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('parsed HTML meta and link elements obey the same admission gate as markup',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,extra:{html:{meta:null,link:null}}},
+   {...base,extra:{metadata:{meta:'market report',link:'https://example.com/news'}}},
+   {...base,extra:{html:{a:{href:'https://example.com/news'}}}},
+   {...base,extra:{html:{div:{style:'color: red'}}}},
+  ];
+  const invalid=[
+   {...base,extra:{html:{meta:{name:'description',content:'Market report'}}}},
+   {...base,extra:{'html:meta':''}},
+   {...base,extra:{html:{head:{meta:{name:'description',content:'Market report'}}}}},
+   {...base,extra:{html:{link:{href:'https://example.com/style.css',rel:'stylesheet'}}}},
+   {...base,extra:{'html:link':'https://example.com/style.css'}},
+   {...base,extra:{html:{head:{link:{href:'https://example.com/style.css'}}}}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

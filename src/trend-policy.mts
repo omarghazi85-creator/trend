@@ -687,7 +687,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const htmlElementName=eventName.replace(/^html[:_.-]/iu,'');
   const explicitHtmlElement=!xmlAttributeGroup&&!/^@/u.test(destinationKey)&&
    (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
-  if(explicitHtmlElement&&/^(?:script|object|embed|base|iframe|frame|frameset|fencedframe|portal|animate|set)$/iu.test(htmlElementName)){
+  if(explicitHtmlElement&&/^(?:script|object|embed|base|meta|link|iframe|frame|frameset|fencedframe|portal|animate|set)$/iu.test(htmlElementName)){
    return entry===undefined||entry===null;
   }
   const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);

@@ -784,3 +784,42 @@ test('namespace-grouped Media RSS destinations obey the same raw and replay admi
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('grouped iTunes artwork requires a real destination before raw storage and replay',()=>withDirectory(async directory=>{
+ const url='https://news.example.com/artwork.jpg';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const accepted=[
+   {itunes:{image:url}},
+   {itunes:{image:{href:url,caption:'Market report'}}},
+   {itunes:{image:{$:{href:url}}}},
+   {itunes:{image:[url,'https://news.example.com/second.jpg']}},
+   {editorial:{image:{width:640}}}
+  ].map(extra=>({...clean,extra}));
+  const rejected=[
+   {itunes:{image:{width:640}}},
+   {itunes:{image:{}}},
+   {itunes:{image:[]}},
+   {itunes:{image:''}},
+   {itunes:{image:[url,{width:640}]}},
+   {itunes:{image:{href:url,caption:'OnlyFans'}}},
+   {itunes:[{image:{width:640}}]}
+  ].map(extra=>({...clean,score:999,extra}));
+  const input=batch(country,[...accepted,...rejected]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,accepted.length,country);
+  assert.equal(stored.rejected,rejected.length,country);
+  assert.equal(stored.storedRows,accepted.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.ok(raw.rows.every((record:{score?:number})=>record.score!==999),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,accepted.length,country);
+  assert.equal(replay.rejected,rejected.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

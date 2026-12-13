@@ -769,7 +769,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // adapter flattens the itunes:image element into a scalar or attribute object.
   // Require a real screened HTTPS destination; never treat it as caption text.
   // Unqualified image labels and unrelated podcast metadata retain their rules.
-  if(/^itunes:?image$/iu.test(compactDestinationKey)){
+  if(/^itunes:?image$/iu.test(compactDestinationKey)||
+     (itunesNamespace&&!xmlAttributeGroup&&/^image$/iu.test(compactDestinationKey))){
    if(!(entry===undefined||entry===null||
     ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry))))return false;
    // A valid artwork destination does not exempt accompanying captions,

@@ -707,3 +707,33 @@ test('raw spool reports distinct stored observations separately from admitted du
  }
  assert.equal((await readdir(directory)).length,6);
 }));
+
+test('verified raw retries avoid temporary writes but still require durable file and directory sync',t=>withDirectory(async directory=>{
+ const input=batch('sd',[row('sd')]);
+ const stored=await persistRawObservationBatch(directory,input);
+ const before=await readFile(stored.file!);
+ const probe=await open(directory,'r');
+ const prototype=Object.getPrototypeOf(probe);
+ const originalSync=prototype.sync;
+ await probe.close();
+ let writes=0;
+ const syncs:string[]=[];
+ t.mock.method(prototype,'writeFile',async function(){
+  writes++;
+  throw Object.assign(new Error('injected_disk_full'),{code:'ENOSPC'});
+ });
+ t.mock.method(prototype,'sync',async function(this:FileHandle){
+  syncs.push((await this.stat()).isDirectory()?'directory':'file');
+  return originalSync.call(this);
+ });
+ const retry=await persistRawObservationBatch(directory,input);
+ assert.equal(retry.status,'unchanged');
+ assert.equal(retry.digest,stored.digest);
+ assert.equal(writes,0);
+ assert.deepEqual(syncs,['file','directory']);
+ assert.deepEqual(await readFile(stored.file!),before);
+ await assert.rejects(persistRawObservationBatch(directory,batch('sd',[{...row('sd'),term:'Market report'}])),/injected_disk_full/);
+ assert.equal(writes,1);
+ assert.deepEqual(await readdir(directory),[stored.file!.split('/').pop()!]);
+ assert.deepEqual(await readFile(stored.file!),before);
+}));

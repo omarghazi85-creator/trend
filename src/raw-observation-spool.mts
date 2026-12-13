@@ -60,7 +60,10 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
    if(bytesRead===0)break;
    offset+=bytesRead;
   }
-  return offset===expected.length&&actual.subarray(0,offset).equals(expected);
+  const matches=offset===expected.length&&actual.subarray(0,offset).equals(expected);
+  // An existing matching file must itself be durable before acknowledging a retry.
+  if(matches)await handle.sync();
+  return matches;
  }finally{await handle.close();}
 }
 
@@ -99,21 +102,26 @@ export async function persistRawObservationBatch(directory:string,inputJson:stri
  if(Buffer.byteLength(body,'utf8')>RAW_OBSERVATION_MAX_STORED_BYTES)throw new Error('payload_too_large');
  const digest=createHash('sha256').update(body).digest('hex');
  const file=join(directory,country+'-'+day+'-'+digest+'.json');
- const temp=join(directory,'.raw-'+randomUUID()+'.tmp');
- // Exclusive temporary file and same-directory hard link: no partial final
- // file is visible, and concurrent retries cannot replace an existing batch.
+ // Avoid a second temporary write for a verified retry. This also permits
+ // an idempotent acknowledgement when a new write would fail for lack of space.
  let status:'stored'|'unchanged'='stored';
- const handle=await open(temp,'wx',0o600);
- try{
-  try{await handle.writeFile(body,'utf8');await handle.sync();}
-  finally{await handle.close();}
-  try{await link(temp,file);}
-  catch(error){
-   if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-   if(!await matchesStoredBatch(file,body))throw new Error('raw_spool_digest_conflict');
-   status='unchanged';
-  }
- }finally{await unlink(temp);}
+ if(await matchesStoredBatch(file,body))status='unchanged';
+ else{
+  const temp=join(directory,'.raw-'+randomUUID()+'.tmp');
+  // Exclusive temporary file and same-directory hard link: no partial final
+  // file is visible, and concurrent retries cannot replace an existing batch.
+  const handle=await open(temp,'wx',0o600);
+  try{
+   try{await handle.writeFile(body,'utf8');await handle.sync();}
+   finally{await handle.close();}
+   try{await link(temp,file);}
+   catch(error){
+    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+    if(!await matchesStoredBatch(file,body))throw new Error('raw_spool_digest_conflict');
+    status='unchanged';
+   }
+  }finally{await unlink(temp);}
+ }
  // File sync alone does not make the directory entry durable. Acknowledge
  // only after syncing the containing directory, including successful retries.
  // If this fails, the final file may already exist; a retry verifies it

@@ -561,7 +561,7 @@ function isEditorialMediaRatingAllowed(value:unknown,legacy:boolean):boolean{
   return false;
  });
 }
-function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false, mediaNamespace=false):boolean {
+function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:number}, depth=0, allowLabelPrefix=false, xmlAttributeGroup=false, itunesNamespace=false, mediaNamespace=false, podcastNamespace=false):boolean {
  if(++budget.nodes>128||depth>4)return false;
  if(value===undefined||value===null)return true;
  if(typeof value==='string'){
@@ -588,7 +588,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
  if(typeof value==='boolean')return true;
  if(typeof value!=='object')return false;
  if(Array.isArray(value)){
-  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace,mediaNamespace));
+  return value.length<=24 && value.every(entry=>isEditorialStructuredFeedFieldAllowed(entry,budget,depth+1,false,false,itunesNamespace,mediaNamespace,podcastNamespace));
  }
  const entries=Object.entries(value);
  return entries.length<=32&&entries.every(([key,entry])=>{
@@ -780,7 +780,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Podcasting 2.0 transcript and chapter documents are external destinations.
   // Require a real screened URL in flattened or structured representations;
   // an ordinary transcript or chapters field can still be editorial text.
-  if(/^podcast:?(?:transcript|chapters)$/iu.test(compactDestinationKey)){
+  if(/^podcast:?(?:transcript|chapters)$/iu.test(compactDestinationKey)||
+     (podcastNamespace&&!xmlAttributeGroup&&/^(?:transcript|chapters)$/iu.test(compactDestinationKey))){
    if(!(entry===undefined||entry===null||
     ((!Array.isArray(entry)||entry.length>0)&&isEditorialEnclosuresAllowed(entry))))return false;
    // Continue recursively: accompanying metadata is not exempt.
@@ -862,7 +863,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // namespace-grouped adapters, but not arbitrary editorial descendants.
   const nextMediaNamespace=/^media(?::?(?:group|content))?$/iu.test(compactDestinationKey)||
    (mediaNamespace&&(attributeGroup||/^(?:group|content)$/iu.test(compactDestinationKey)));
-  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace);
+  const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
+  return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace,nextPodcastNamespace);
  });
 }
 /** Titles are labels, not documents. Fail closed on hidden or unfinished

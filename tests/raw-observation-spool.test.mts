@@ -823,3 +823,43 @@ test('grouped iTunes artwork requires a real destination before raw storage and 
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('grouped Podcasting 2.0 document destinations cannot bypass raw admission or replay',()=>withDirectory(async directory=>{
+ const url='https://news.example.com/podcast.json';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const valid=[
+   {podcast:{transcript:url}},
+   {podcast:{chapters:{url,language:'ar'}}},
+   {podcast:{transcript:{$:{url}}}},
+   {podcast:{transcript:[url,{href:url,caption:'Market report'}]}},
+   {transcript:'Market report',chapters:'Local news'},
+   {podcast:{editorial:{transcript:'Market report'}}}
+  ].map(extra=>({...clean,extra}));
+  const invalid=[
+   {podcast:{transcript:'/relative.json'}},
+   {podcast:{chapters:'news.example.com/podcast.json'}},
+   {podcast:{transcript:{language:'ar'}}},
+   {podcast:{chapters:[]}},
+   {podcast:{transcript:[url,'/relative.json']}},
+   {podcast:{chapters:{url,caption:'OnlyFans'}}},
+   {podcast:[{chapters:{language:'ar'}}]}
+  ].map(extra=>({...clean,score:999,extra}));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.ok(raw.rows.every((record:{score?:number})=>record.score!==999),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(replay.snapshot.terms.length,1,country);
+  assert.equal(replay.snapshot.terms[0].score,null,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

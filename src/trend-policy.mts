@@ -665,7 +665,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^(?:rss:?)?guid$/iu.test(compactDestinationKey)){
    if(entry===undefined||entry===null)return true;
    if(typeof entry==='object')return isEditorialRssGuidObjectAllowed(entry);
-   if(/^rss:?guid$/iu.test(compactDestinationKey))return isEditorialSourceUrlAllowed(entry);
+   if(/^rss:?guid$/iu.test(compactDestinationKey)||(feedNamespace==='rss'&&/^guid$/iu.test(compactDestinationKey)))return isEditorialSourceUrlAllowed(entry);
    // Bare unqualified GUIDs may have lost isPermaLink during parsing.
   }
   // RSS 1.0/RDF adapters expose item identity and linked resources through

@@ -991,3 +991,40 @@ test('grouped RDF resource and RSS comment destinations are screened before stor
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('grouped RSS GUIDs retain explicit permalink semantics before storage and replay',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,extra:{rss:{guid:'https://example.com/item'}}},
+   {...base,extra:{rss:{guid:{_:'https://example.com/item',$:{isPermaLink:'true'}}}}},
+   {...base,extra:{rss:{guid:{_:'opaque-id',$:{isPermaLink:'false'}}}}},
+   {...base,extra:{metadata:{guid:'opaque-id'}}},
+   {...base,extra:{rss:{metadata:{guid:'opaque-id'}}}},
+  ];
+  const invalid=[
+   {...base,extra:{rss:{guid:'/relative-item'}}},
+   {...base,extra:{rss:{guid:'opaque-id'}}},
+   {...base,extra:{rss:{guid:''}}},
+   {...base,extra:{rss:{guid:123}}},
+   {...base,extra:{rss:{guid:{_:'/relative-item',$:{isPermaLink:'true'}}}}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  assert.ok(raw.rows.every((record:typeof base)=>isEditorialObservationAllowed(record)),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

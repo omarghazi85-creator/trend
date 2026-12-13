@@ -1,6 +1,7 @@
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -1269,7 +1270,10 @@ test('SVG mutation variants cannot bypass raw admission as markup or parsed HTML
   assert.equal(stored.accepted,valid.length,country);
   assert.equal(stored.rejected,invalid.length,country);
   assert.equal(stored.storedRows,valid.length,country);
-  assert.deepEqual(JSON.parse(await readFile(stored.file!,'utf8')).rows,valid,country);
+  // Raw spool canonicalizes row order; verify the exact admitted set instead.
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  for(const expected of valid)assert.ok(raw.rows.some((record:unknown)=>isDeepStrictEqual(record,expected)),country);
   const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
   const historical=join(directory,name);
   await writeFile(historical,input,{mode:0o600});

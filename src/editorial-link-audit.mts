@@ -69,7 +69,12 @@ function validReviewShape(post:PublishedCoverage):boolean {
  // throwing during rendering or treating an incomplete country list as valid.
  for(const country of countries??[]){if(!validCountry(country))return false;}
  for(const review of reviewedLinks??[]){
-  if(!review||typeof review!=='object'||Array.isArray(review)||typeof review.detailUrl!=='string')return false;
+  // A malformed review for an unrelated href must not be silently ignored.
+  // Match snapshot bounds and scalar types before accepting any pair. A
+  // valid negative review or a geographic mismatch remains pair-specific.
+  if(!review||typeof review!=='object'||Array.isArray(review)||
+     typeof review.detailUrl!=='string'||review.detailUrl.length>240||
+     !validCountry(review.country)||typeof review.topicMatch!=='boolean')return false;
  }
  return true;
 }

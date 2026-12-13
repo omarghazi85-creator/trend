@@ -396,3 +396,33 @@ test('sparse runtime evidence quarantines the affected identity without interrup
   assert.equal(auditEditorialLinks([d],[good]).reverseLinks.length,1);
  }
 });
+
+test('malformed unrelated review evidence cannot authorize a reverse link in any of the six countries',()=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const url=focused(country),d=detail(url,{country});
+  const pair={detailUrl:url,country,topicMatch:true};
+  const otherPair={detailUrl:'https://media.example.com/video',country,topicMatch:true};
+  const good=article([url],{countries:[country],reviewedLinks:[pair]});
+  const independent={...good,url:root+'/archives/88094',title:'تغطية مستقلة للأسواق'};
+  const expected=[{detailUrl:url,articles:[{url:independent.url,title:independent.title}]}];
+  for(const malformed of [
+   {...otherPair,detailUrl:'x'.repeat(241)},
+   {...otherPair,country:'xx'},
+   {...otherPair,country:undefined},
+   {...otherPair,topicMatch:'true'},
+   {...otherPair,topicMatch:undefined}
+  ]){
+   const bad={...good,reviewedLinks:[pair,malformed]} as unknown as typeof good;
+   assert.deepEqual(auditEditorialLinks([d],[bad]).reverseLinks,[]);
+   for(const posts of [[good,{...bad,url:good.url+'/'},independent],[bad,independent,good]]){
+    assert.deepEqual(auditEditorialLinks([d],posts).reverseLinks,expected);
+    const html=renderReviewedEditorialCoverage(url,[d],posts);
+    assert.ok(!html.includes(good.url));
+    assert.ok(html.includes(independent.url));
+   }
+  }
+  assert.equal(auditEditorialLinks([d],[good]).reverseLinks.length,1);
+  assert.equal(auditEditorialLinks([d],[{...good,reviewedLinks:[pair,otherPair]}]).reverseLinks.length,1);
+  assert.equal(auditEditorialLinks([d],[{...good,reviewedLinks:[{...pair,topicMatch:false}]}]).articles[0].state,'unverified_detail');
+ }
+});

@@ -683,8 +683,11 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const htmlEvent=/^(?:@_?)?html[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
   const eventName=destinationKey.replace(/^@_?/u,'');
   const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);
-  // Grouped HTML adapters omit the explicit html: prefix on attributes.
-  if(htmlEvent||((feedNamespace==='html'||xmlAttributeGroup||/^@/u.test(destinationKey))&&knownEvent)){
+  // Explicit HTML groups follow the same open-ended on* rule as markup and
+  // namespaced attributes. The finite known-event list is only for ambiguous
+  // XML attributes, where ordinary labels must not be mistaken for handlers.
+  const groupedHtmlEvent=feedNamespace==='html'&&/^on[a-z][a-z0-9_-]*$/iu.test(eventName);
+  if(htmlEvent||groupedHtmlEvent||((xmlAttributeGroup||/^@/u.test(destinationKey))&&knownEvent)){
    return entry===undefined||entry===null;
   }
   // Flattened HTML adapters may preserve embedded documents and per-button

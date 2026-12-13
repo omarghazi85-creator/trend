@@ -832,6 +832,13 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
       (groupedMedia&&/^thumbnail$/iu.test(compactDestinationKey)))&&
      !(typeof entry==='string'&&entry.trim()==='')&&
      !isEditorialEnclosuresAllowed(entry))return false;
+  // JSON Feed attachments (and the top-level observation attachment alias)
+  // represent media destinations, not prose. Relative strings and objects
+  // without a destination previously passed generic metadata validation.
+  // Keep absent or empty attachment lists valid and recurse over metadata.
+  if((/^jsonfeed:?attachments$/iu.test(compactDestinationKey)||
+      (depth===0&&/^attachments$/iu.test(compactDestinationKey)))&&
+     !isEditorialEnclosuresAllowed(entry))return false;
   if(/^enclosures?$/iu.test(pluralDestinationKey)&&!isEditorialEnclosuresAllowed(entry))return false;
   if(/^(?:source|media|image|original|canonical|thumbnail|video|post|target|external|alternate|article|feed|audio|photo|attachment|enclosure)?(?:urls|hrefs|srcs|links|uris|permalinks)$/iu.test(pluralDestinationKey)&&
      !(/srcs$/iu.test(pluralDestinationKey)?isEditorialEnclosuresAllowed(entry):isEditorialFeedLinksAllowed(entry)))return false;

@@ -876,3 +876,40 @@ test('grouped Podcasting 2.0 document destinations cannot bypass raw admission o
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('raw spool screens attachment destinations and rechecks historical batches',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,attachments:[]},
+   {...base,attachments:[{url:'https://example.com/audio.mp3',title:'Local report',mime_type:'audio/mpeg'}]},
+   {...base,attachments:['https://example.com/document.pdf']},
+   {...base,extra:{'jsonfeed:attachments':[{url:'https://example.com/video.mp4'}]}},
+  ];
+  const invalid=[
+   {...base,attachments:['/relative.mp3']},
+   {...base,attachments:[{title:'Local report',mime_type:'audio/mpeg'}]},
+   {...base,attachments:['https://example.com/audio.mp3','relative.mp3']},
+   {...base,attachments:[{url:'https://example.com/audio.mp3',title:'OnlyFans'}]},
+   {...base,extra:{'jsonfeed:attachments':['/relative.mp3']}},
+   {...base,extra:{'jsonfeed:attachments':[{title:'Local report'}]}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  assert.ok(raw.rows.every((record:typeof base)=>isEditorialObservationAllowed(record)),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

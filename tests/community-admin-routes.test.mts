@@ -9,7 +9,7 @@ class DB {
  public $row=['id'=>'7','country'=>'SA','level'=>'reader','joined_on'=>'2026-12-05','expires_on'=>'2027-12-05','suspended'=>'0','revision'=>'1','verification_token'=>'secret','email'=>'private@example.com'];
  function prepare($q,...$a){$this->calls[]=[$q,$a];return json_encode([$q,$a]);}
  function get_results($p,$mode){[$q,$a]=json_decode($p,true);if(strpos($q,'community_audit')!==false)return $this->audit;
-  if(strpos($q,'WHERE id =')!==false)return $a[0]==='7'?[$this->row]:[];
+  if(strpos($q,'WHERE id =')!==false)return $a[0]===$this->row['id']?[$this->row]:[];
   return $a[0]==='0'?[$this->row]:[];}
  function get_row($p,$mode){[$q,$a]=json_decode($p,true);return $a[0]==='7'?$this->row:null;}
  function query($q){$this->calls[]=$q;if($q==='START TRANSACTION')$this->snapshot=[$this->row,$this->audit];if($q==='ROLLBACK')[$this->row,$this->audit]=$this->snapshot;return 0;}
@@ -111,5 +111,13 @@ test('admin decision on a corrupt stored validity period fails privately without
 
 test('exact administrator lookup alone returns a decision nonce and uses one indexed member query',()=>{
  const [r,calls]=run("$r=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-000007']));echo json_encode([$r,$db->calls]);");
- assert.equal(r.status,200);assert.equal(r.data.decision_nonce,'atn_community_admin_decision-nonce');assert.equal(calls.length,1);assert.match(calls[0][0],/WHERE id = %s LIMIT 1/);assert.deepEqual(calls[0][1],['7']);
+ assert.equal(r.status,200);assert.equal(r.data.decision_nonce,'atn_community_admin_decision-nonce');assert.equal(calls.length,1);assert.match(calls[0][0],/WHERE id = %d LIMIT 1/);assert.deepEqual(calls[0][1],['7']);
+});
+
+test('administrator route preserves adjacent large permanent identities and grants a nonce only for an exact match',()=>{
+ const [found,missing,calls]=run("$db->row['id']='9007199254740993';$found=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-9007199254740993']));$missing=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-9007199254740992']));echo json_encode([$found,$missing,$db->calls]);");
+ assert.equal(found.status,200);assert.equal(found.data.member.number,'AT-9007199254740993');assert.equal(found.data.decision_nonce,'atn_community_admin_decision-nonce');
+ assert.equal(missing.status,404);assert.equal('decision_nonce' in missing.data,false);
+ assert.equal(calls.length,2);for(const [sql] of calls)assert.match(sql,/WHERE id = %d LIMIT 1/);
+ assert.deepEqual(calls.map((call:any)=>call[1]),[['9007199254740993'],['9007199254740992']]);
 });

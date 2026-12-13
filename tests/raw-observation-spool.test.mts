@@ -952,3 +952,42 @@ test('namespace-grouped JSON Feed and Atom destinations are screened before raw 
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('grouped RDF resource and RSS comment destinations are screened before storage and replay',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,extra:{rdf:{about:'https://example.com/item'}}},
+   {...base,extra:{rdf:{$:{resource:'https://example.com/resource'}}}},
+   {...base,extra:{rss:{comments:'https://example.com/comments'}}},
+   {...base,extra:{wfw:{commentRss:'https://example.com/comment-feed'}}},
+   {...base,extra:{metadata:{about:'Local report',resource:'Local reference',comments:12}}},
+   {...base,extra:{rdf:{metadata:{resource:'Local reference'}}}},
+  ];
+  const invalid=[
+   {...base,extra:{rdf:{about:'/relative'}}},
+   {...base,extra:{rdf:{$:{resource:'relative'}}}},
+   {...base,extra:{rdf:{resource:{caption:'Local report'}}}},
+   {...base,extra:{rss:{comments:'relative'}}},
+   {...base,extra:{wfw:{comment:'/relative'}}},
+   {...base,extra:{wfw:{commentRss:'relative'}}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  assert.ok(raw.rows.every((record:typeof base)=>isEditorialObservationAllowed(record)),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

@@ -672,7 +672,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // rdf:about and rdf:resource rather than href. Never retain a relative,
   // excluded or non-HTTPS destination as ordinary feed prose. Keep generic
   // about/resource labels and rdf:ID (an identifier, not a URL) unchanged.
-  if(/^rdf:?(?:about|resource)$/iu.test(compactDestinationKey)){
+  if(/^rdf:?(?:about|resource)$/iu.test(compactDestinationKey)||
+     (feedNamespace==='rdf'&&/^(?:about|resource)$/iu.test(compactDestinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // Parsed HTML can lose its tag wrapper while retaining executable event
@@ -805,7 +806,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // carry destinations, not counts or prose. Require a screened absolute
   // URL for explicit namespace aliases; preserve generic comments and
   // slash:comments (a numeric count) without changing their semantics.
-  if(/^(?:rss:?comments|wfw:?comment(?:rss)?)$/iu.test(compactDestinationKey)){
+  if(/^(?:rss:?comments|wfw:?comment(?:rss)?)$/iu.test(compactDestinationKey)||
+     (feedNamespace==='rss'&&/^comments$/iu.test(compactDestinationKey))||
+     (feedNamespace==='wfw'&&/^comment(?:rss)?$/iu.test(compactDestinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // Open Graph and Twitter Card adapters flatten media properties into
@@ -873,9 +876,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextMediaNamespace=/^media(?::?(?:group|content))?$/iu.test(compactDestinationKey)||
    (mediaNamespace&&(attributeGroup||/^(?:group|content)$/iu.test(compactDestinationKey)));
   const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
-  // Preserve explicit JSON Feed/Atom grouping only through direct children,
+  // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=/^(?:jsonfeed|atom)$/iu.test(compactDestinationKey)
+  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw)$/iu.test(compactDestinationKey)
    ?compactDestinationKey.toLowerCase():attributeGroup?feedNamespace:'';
   return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace,nextPodcastNamespace,nextFeedNamespace);
  });

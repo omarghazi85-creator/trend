@@ -1174,3 +1174,40 @@ test('HTML element wrappers retain attribute screening before raw persistence an
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('parsed executable HTML elements cannot bypass the markup policy during persistence or replay',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,extra:{html:{script:null}}},
+   {...base,extra:{metadata:{script:'market report',frame:'weekly summary'}}},
+   {...base,extra:{html:{section:{title:'Market report'}}}},
+   {...base,extra:{html:{svg:{g:'Market illustration'}}}},
+  ];
+  const invalid=[
+   {...base,extra:{html:{script:'market report'}}},
+   {...base,extra:{'html:iframe':{src:'https://example.com/frame'}}},
+   {...base,extra:{html:{object:{data:'https://example.com/file'}}}},
+   {...base,extra:{html:{base:{href:'https://example.com/'}}}},
+   {...base,extra:{html:{svg:{animate:'ready'}}}},
+   {...base,extra:{html:{section:{onbeforetoggle:'ready'}}}},
+   {...base,extra:{'html:embed':''}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

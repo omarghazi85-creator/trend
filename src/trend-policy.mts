@@ -682,6 +682,14 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // such as online, onboarding or a caption mentioning an event.
   const htmlEvent=/^(?:@_?)?html[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
   const eventName=destinationKey.replace(/^@_?/u,'');
+  // Explicit parsed HTML elements must not bypass the equivalent markup gate.
+  // A null field represents absence; even an empty serialized element exists.
+  const htmlElementName=eventName.replace(/^html[:_.-]/iu,'');
+  const explicitHtmlElement=!xmlAttributeGroup&&!/^@/u.test(destinationKey)&&
+   (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
+  if(explicitHtmlElement&&/^(?:script|object|embed|base|iframe|frame|frameset|fencedframe|portal|animate|set)$/iu.test(htmlElementName)){
+   return entry===undefined||entry===null;
+  }
   const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);
   // Explicit HTML groups follow the same open-ended on* rule as markup and
   // namespaced attributes. The finite known-event list is only for ambiguous
@@ -895,7 +903,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // HTML adapters may retain a real element wrapper around its attributes
   // (html.img._attributes or html:img). Keep HTML context through those
   // explicit wrappers, not through arbitrary provider metadata.
-  const htmlElement=/^(?:a|area|audio|base|blockquote|body|button|canvas|details|dialog|div|embed|form|head|iframe|img|input|ins|label|link|meta|object|p|picture|q|script|select|source|span|table|td|textarea|track|video)$/iu;
+  const htmlElement=/^(?:a|area|article|aside|audio|base|blockquote|body|button|canvas|details|dialog|div|embed|figcaption|figure|footer|form|g|head|header|iframe|img|input|ins|label|li|link|main|meta|nav|object|ol|p|picture|q|script|section|select|source|span|svg|table|tbody|td|textarea|th|thead|tr|track|ul|video)$/iu;
   const htmlElementWrapper=htmlElement.test(eventName.replace(/^html[:_.-]/iu,''))&&
    (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
   // Preserve explicit feed namespace grouping only through direct children,

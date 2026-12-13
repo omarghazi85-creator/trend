@@ -106,6 +106,12 @@ export function mountAdminDashboard(root,options={}){
   // Never reveal the previous member's audit trail after that invalidation.
   if(disposed||member!==target)return;
   if(query.value.trim()!==target.number){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';return;}
+  // The transport has revoked the decision nonce when the audit proves the
+  // displayed member is stale. Mirror that state before offering confirmation.
+  if(p.items.some(e=>e.revision>target.revision)){
+   authorized=false;
+   message.textContent='تغيرت بيانات العضوية. أعد الاستعلام قبل اتخاذ القرار.';
+  }
   historyCursor=p.next;
   for(const e of p.items){audit.append(n('li','مراجعة '+e.revision+' — '+e.changed_at_utc+' UTC — '+levels[e.old_level]+' ← '+levels[e.new_level]+' — '+(e.new_suspended?'معلقة':'غير معلقة')+' — المسؤول '+e.actor_user_id));}
   if(!p.items.length)audit.append(n('li','لا توجد قرارات في هذه الصفحة.'));

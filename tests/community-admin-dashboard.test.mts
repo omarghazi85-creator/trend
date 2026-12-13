@@ -122,7 +122,7 @@ test('silent lookup changes also discard in-flight history and clear the selecte
 
 test('pagehide clears admin records, audit and prepared decisions without a network request',async()=>{
  const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
- const f=fixture([listing,found,{items:[row],next:null}]);
+ const f=fixture([listing,{...found,member:{...m,revision:2}},{items:[row],next:null}]);
  await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
  f.page.dispatchEvent(new Event('pagehide'));
@@ -149,7 +149,7 @@ test('pagehide ignores late history responses and detached dashboards cannot rep
 test('invalid replacement admin context clears records, audit and prepared decisions',async()=>{
  for(const invalid of [null,{}, {client:null},{client:{list(){}}}]){
   const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
-  const f=fixture([listing,found,{items:[row],next:null}]);
+  const f=fixture([listing,{...found,member:{...m,revision:2}},{items:[row],next:null}]);
   await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
   f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
   assert.throws(()=>mountAdminDashboard(f.root,invalid as any),/invalid_admin_dashboard/);
@@ -175,7 +175,7 @@ test('invalid replacement admin context discards late history response',async()=
 
 test('administrator records and prepared decisions are cleared even when transport disposal throws',async()=>{
  const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
- const f=fixture([listing,found,{items:[row],next:null}],true);
+ const f=fixture([listing,{...found,member:{...m,revision:2}},{items:[row],next:null}],true);
  await f.first.click();await f.list.children[0].children[0].click();await f.history.click();
  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
  assert.throws(()=>unmountAdminDashboard(f.root),/dispose_failed/);
@@ -213,4 +213,31 @@ test('admin pagehide does not overwrite a replacement context mounted during cle
  assert.equal(f.root.children[0],mountAdminDashboard(f.root,{client:next.client}));
  assert.equal(next.calls.length,0);assert.equal(f.reloads(),0);
  unmountAdminDashboard(f.root);
+});
+
+
+test('newer audit revision disables dashboard confirmation until a fresh exact lookup',async()=>{
+ const current={...m,revision:2};
+ const row={actor_user_id:2,revision:3,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const newer={...current,revision:3,level:'participant'};
+ const f=fixture([{member:current,decision_nonce:'old'},{items:[row],next:null},{member:newer,decision_nonce:'fresh'},{number:m.number,level:'participant',suspended:true,revision:4,changed:true}]);
+ f.query.value=m.number;await f.find.click();
+ f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ await f.history.click();
+ assert.equal(f.prepare.disabled,true);assert.equal(f.apply.hidden,true);
+ assert.match(f.message.textContent,/أعد الاستعلام/);assert.match(f.audit.children[0].textContent,/مراجعة 3/);
+ await f.prepare.click();await f.apply.click();assert.equal(f.calls.length,2);
+ await f.find.click();assert.equal(f.prepare.disabled,false);
+ f.action.value='suspend';await f.prepare.click();await f.apply.click();
+ assert.equal(f.calls.length,4);
+ assert.deepEqual(JSON.parse(f.calls[3].opts.body),{nonce:'fresh',number:m.number,revision:3,action:'suspend'});
+});
+test('audit at the displayed revision does not unnecessarily revoke the dashboard decision',async()=>{
+ const current={...m,revision:2};
+ const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const f=fixture([{member:current,decision_nonce:'current'},{items:[row],next:null},{number:m.number,level:'reader',suspended:true,revision:3,changed:true}]);
+ f.query.value=m.number;await f.find.click();await f.history.click();
+ assert.equal(f.prepare.disabled,false);
+ f.action.value='suspend';await f.prepare.click();await f.apply.click();
+ assert.equal(f.calls.length,3);assert.equal(JSON.parse(f.calls[2].opts.body).nonce,'current');
 });

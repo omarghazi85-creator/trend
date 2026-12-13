@@ -100,7 +100,13 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
    async history(n,after=0,limit=20){
      return exclusive(async()=>{
        limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
-       return page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after);
+       const result=page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after);
+       // A different audit target or a newer revision invalidates a previously
+       // confirmed selection. Require a fresh exact lookup before any write.
+       if(selected&&(selected.number!==n||result.items.some(e=>e.revision>selected.revision))){
+         selected=null;decisionNonce=null;
+       }
+       return result;
      });
    },
    async decide(action,level,expected){

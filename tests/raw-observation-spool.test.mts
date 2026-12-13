@@ -1247,3 +1247,35 @@ test('parsed HTML meta and link elements obey the same admission gate as markup'
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('SVG mutation variants cannot bypass raw admission as markup or parsed HTML',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,description:'<svg><path d="M0 0 L5 5"/></svg> تقرير الأسواق'},
+   {...base,extra:{metadata:{animateMotion:'market report',discard:'weekly review'}}},
+   {...base,extra:{html:{svg:{g:'Market illustration'}}}},
+   {...base,extra:{'html:animateMotion':null}},
+  ];
+  const invalid=['animateMotion','animateTransform','animateColor','discard'].flatMap(tag=>[
+   {...base,description:'<svg><'+tag+'/></svg> تقرير الأسواق'},
+   {...base,extra:{html:{svg:{[tag]:'ready'}}}},
+   {...base,extra:{['html:'+tag]:''}},
+  ]);
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  assert.deepEqual(JSON.parse(await readFile(stored.file!,'utf8')).rows,valid,country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

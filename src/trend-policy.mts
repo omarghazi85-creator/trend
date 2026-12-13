@@ -233,9 +233,9 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // conceals an event handler, srcdoc document, or active-content element.
  // Inspect only markup tags: ordinary text such as "onload=ready" is allowed.
  if(/<\s*\/?\s*(?:script|object|embed|base|meta)\b/iu.test(inspected))return true;
- // SVG SMIL can mutate a previously safe href after the markup is admitted.
- // Reject the active mutation elements; static SVG paths and links stay valid.
- if(/<\s*\/?\s*(?:animate|set)(?=[\s/>])/iu.test(inspected))return true;
+ // SVG SMIL can mutate or remove previously screened content after admission.
+ // Block animation variants and discard, not static SVG paths or prose labels.
+ if(/<\s*\/?\s*(?:animate(?:motion|transform|color)?|set|discard)(?=[\s/>])/iu.test(inspected))return true;
  // Stylesheet elements can fetch remote resources and change visible content
  // after admission; allow screened inline style attributes, not active stylesheets.
  if(/<\s*\/?\s*(?:style|link)(?=[\s/>])/iu.test(inspected))return true;
@@ -687,7 +687,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const htmlElementName=eventName.replace(/^html[:_.-]/iu,'');
   const explicitHtmlElement=!xmlAttributeGroup&&!/^@/u.test(destinationKey)&&
    (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
-  if(explicitHtmlElement&&/^(?:script|object|embed|base|meta|link|iframe|frame|frameset|fencedframe|portal|animate|set)$/iu.test(htmlElementName)){
+  if(explicitHtmlElement&&/^(?:script|object|embed|base|meta|link|iframe|frame|frameset|fencedframe|portal|animate(?:motion|transform|color)?|set|discard)$/iu.test(htmlElementName)){
    return entry===undefined||entry===null;
   }
   const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);

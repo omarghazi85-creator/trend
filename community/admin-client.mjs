@@ -77,8 +77,8 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
  return Object.freeze({
    dispose,
    async list(after=null,limit=20){
-     limitValue(limit);if(after!==null&&!number(after))throw new TypeError('invalid_membership_number');
      return exclusive(async()=>{
+       limitValue(limit);if(after!==null&&!number(after))throw new TypeError('invalid_membership_number');
        selected=null;decisionNonce=null;
        const data=await request('members',after===null?{limit}:{after,limit});
        const result=page(data,limit,member,m=>id(m.number),after===null?0n:id(after));
@@ -88,8 +88,8 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      });
    },
    async find(n){
-     if(!number(n))throw new TypeError('invalid_membership_number');
      return exclusive(async()=>{
+       if(!number(n))throw new TypeError('invalid_membership_number');
        selected=null;decisionNonce=null;
        const data=await request('members/'+n);
        const m=member(data?.member);
@@ -98,13 +98,14 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      });
    },
    async history(n,after=0,limit=20){
-     limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
-     return exclusive(async()=>page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after));
+     return exclusive(async()=>{
+       limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
+       return page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after);
+     });
    },
    async decide(action,level,expected){
-     open();
-     if(!['level','suspend','reactivate'].includes(action)||(action==='level'?!levels.has(level):level!==undefined))throw new TypeError('invalid_admin_decision');
      return exclusive(async()=>{
+       if(!['level','suspend','reactivate'].includes(action)||(action==='level'?!levels.has(level):level!==undefined))throw new TypeError('invalid_admin_decision');
        // Bind the mutation to the membership and revision shown in the explicit
        // confirmation, not merely to the transport's latest selection. A shared
        // client can be queried by another view between preparation and apply.

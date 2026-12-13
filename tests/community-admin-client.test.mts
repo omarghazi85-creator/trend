@@ -172,3 +172,28 @@ test('exact lookup authorizes one decision without listing, and missing or malfo
   await assert.rejects(g.client.decide('suspend',undefined,expected),/refresh_required/);assert.equal(g.calls.length,3);
  }
 });
+
+test('invalid administrator input clears previous decision authorization without issuing requests',async()=>{
+ const expected={number:m.number,revision:m.revision};
+ const invalid:[(c:ReturnType<typeof createAdminClient>)=>Promise<unknown>,RegExp][]=[
+  [c=>c.find('AT-000000'),/invalid_membership_number/],
+  [c=>c.list('bad'),/invalid_membership_number/],
+  [c=>c.list(null,21),/invalid_page_size/],
+  [c=>c.history('bad'),/invalid_history_query/],
+  [c=>c.history(m.number,-1),/invalid_history_query/],
+  [c=>c.history(m.number,0,21),/invalid_page_size/],
+  [c=>c.decide('suspend','reader',expected),/invalid_admin_decision/],
+  [c=>c.decide('level','invalid',expected),/invalid_admin_decision/],
+ ];
+ for(const [invoke,error] of invalid){
+  const f=fixture([{data:{member:m,decision_nonce:'old'}},{data:{member:m,decision_nonce:'fresh'}},{data:{number:m.number,level:m.level,suspended:true,revision:2,changed:true}}]);
+  await f.client.find(m.number);
+  await assert.rejects(invoke(f.client),error);
+  await assert.rejects(f.client.decide('suspend',undefined,expected),/refresh_required/);
+  assert.equal(f.calls.length,1);
+  await f.client.find(m.number);
+  await f.client.decide('suspend',undefined,expected);
+  assert.equal(f.calls.length,3);
+  assert.equal(JSON.parse(f.calls[2].options.body).nonce,'fresh');
+ }
+});

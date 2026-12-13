@@ -892,9 +892,15 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextMediaNamespace=/^media(?::?(?:group|content))?$/iu.test(compactDestinationKey)||
    (mediaNamespace&&(attributeGroup||/^(?:group|content)$/iu.test(compactDestinationKey)));
   const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
+  // HTML adapters may retain a real element wrapper around its attributes
+  // (html.img._attributes or html:img). Keep HTML context through those
+  // explicit wrappers, not through arbitrary provider metadata.
+  const htmlElement=/^(?:a|area|audio|base|blockquote|body|button|canvas|details|dialog|div|embed|form|head|iframe|img|input|ins|label|link|meta|object|p|picture|q|script|select|source|span|table|td|textarea|track|video)$/iu;
+  const htmlElementWrapper=htmlElement.test(eventName.replace(/^html[:_.-]/iu,''))&&
+   (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
+  const nextFeedNamespace=htmlElementWrapper?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
    ?compactDestinationKey.toLowerCase()
    :feedNamespace==='twitter'&&/^player$/iu.test(compactDestinationKey)?'twitterplayer'
    :attributeGroup?feedNamespace:'';

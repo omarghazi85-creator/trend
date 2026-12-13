@@ -37,9 +37,10 @@ export function mountAdminDashboard(root,options={}){
  const history=button('عرض سجل القرارات'),more=button('السجل التالي'),audit=n('ul');
  section.append(n('h1','إدارة مجتمع الترند العربي'),message,first,next,list,label,find,details,decision,history,more,audit);
  let member=null,pending=null,cursor=null,historyCursor=null,busy=false,disposed=false,authorized=false;
+ let lookupAttempt=null;
  const countries=new Intl.DisplayNames(['ar'],{type:'region'});
  function clearDecision(){pending=null;confirmation.textContent='';}
- function clearMember(){member=null;clearDecision();historyCursor=null;audit.replaceChildren();action.value='';for(const f of Object.values(fields))f.textContent='';}
+ function clearMember(){member=null;authorized=false;clearDecision();historyCursor=null;audit.replaceChildren();action.value='';for(const f of Object.values(fields))f.textContent='';}
  function update(){
   first.disabled=find.disabled=busy;next.disabled=busy||cursor===null;
   details.hidden=decision.hidden=history.hidden=!member;
@@ -72,8 +73,16 @@ export function mountAdminDashboard(root,options={}){
  function lookup(number){
   if(busy||disposed)return;
   if(!validNumber(number)){clearMember();message.textContent='أدخل رقم عضوية صالحًا.';update();return;}
-  return run(async()=>{clearMember();authorized=false;const m=await client.find(number);if(!disposed&&query.value.trim()===number){authorized=true;show(m);}
-   else if(!disposed){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';}});
+  return run(async()=>{
+   clearMember();const attempt={number,invalidated:false};lookupAttempt=attempt;
+   try{
+    const m=await client.find(number);
+    // An edit away from the requested number invalidates this lookup even
+    // if the administrator returns to that number before the response arrives.
+    if(!disposed&&!attempt.invalidated&&query.value.trim()===number){show(m);authorized=true;}
+    else if(!disposed){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';}
+   }finally{if(lookupAttempt===attempt)lookupAttempt=null;}
+  });
  }
  first.addEventListener('click',()=>run(()=>load(null)));
  next.addEventListener('click',()=>{if(cursor!==null)return run(()=>load(cursor));});
@@ -82,6 +91,7 @@ export function mountAdminDashboard(root,options={}){
  // decision. Never leave a confirmation for an older membership on screen.
  query.addEventListener('input',()=>{
   if(disposed)return;
+  if(lookupAttempt&&query.value.trim()!==lookupAttempt.number)lookupAttempt.invalidated=true;
   if(member&&query.value.trim()!==member.number){clearMember();message.textContent='أعد البحث عن رقم العضوية قبل اتخاذ القرار.';update();}
  });
  for(const el of [action,level])el.addEventListener('change',()=>{clearDecision();update();});

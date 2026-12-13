@@ -241,3 +241,28 @@ test('audit at the displayed revision does not unnecessarily revoke the dashboar
  f.action.value='suspend';await f.prepare.click();await f.apply.click();
  assert.equal(f.calls.length,3);assert.equal(JSON.parse(f.calls[2].opts.body).nonce,'current');
 });
+
+test('editing away and back during an exact lookup requires a new lookup before an admin decision',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const f=fixture([waiting,{member:m,decision_nonce:'fresh'},{number:m.number,level:'reader',suspended:true,revision:2,changed:true}]);
+ f.query.value=m.number;const request=f.find.click();
+ f.query.value='AT-000002';f.query.handlers.input();
+ f.query.value=m.number;f.query.handlers.input();
+ release(found);await request;
+ assert.equal(f.details.hidden,true);assert.equal(f.prepare.disabled,true);
+ assert.match(f.message.textContent,/أعد الاستعلام/);
+ f.action.value='suspend';await f.prepare.click();await f.apply.click();
+ assert.equal(f.calls.length,1);
+ await f.find.click();assert.equal(f.details.hidden,false);assert.equal(f.prepare.disabled,false);
+ f.action.value='suspend';await f.prepare.click();await f.apply.click();
+ assert.equal(f.calls.length,3);assert.equal(JSON.parse(f.calls[2].opts.body).nonce,'fresh');
+});
+test('whitespace-only edits do not invalidate an in-flight exact member lookup',async()=>{
+ let release!:(value:any)=>void;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ const f=fixture([waiting]);f.query.value=m.number;const request=f.find.click();
+ f.query.value=' '+m.number+' ';f.query.handlers.input();
+ release(found);await request;
+ assert.equal(f.details.hidden,false);assert.equal(f.prepare.disabled,false);assert.equal(f.calls.length,1);
+});

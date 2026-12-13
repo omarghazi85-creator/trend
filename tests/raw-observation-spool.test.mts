@@ -1028,3 +1028,44 @@ test('grouped RSS GUIDs retain explicit permalink semantics before storage and r
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+test('grouped social media destinations are screened before raw storage and replay',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base=row(country);
+  const valid=[
+   {...base,extra:{og:{video:'https://example.com/video.mp4'}}},
+   {...base,extra:{open_graph:{audio:{url:'https://example.com/audio.mp3',type:'audio/mpeg'}}}},
+   {...base,extra:{og:{image:{url:'https://example.com/photo.jpg',alt:'صورة توضيحية'}}}},
+   {...base,extra:{twitter:{player:'https://example.com/player',player_stream:'https://example.com/video.mp4'}}},
+   {...base,extra:{twitter:{player:{url:'https://example.com/player',stream:'https://example.com/video.mp4'}}}},
+   {...base,extra:{metadata:{video:'تقرير مصور',audio:'تسجيل صوتي',player:'لاعب كرة قدم'}}},
+  ];
+  const invalid=[
+   {...base,extra:{og:{video:'/relative-video'}}},
+   {...base,extra:{open_graph:{audio:'audio.mp3'}}},
+   {...base,extra:{og:{video:['https://example.com/video.mp4','/relative-video']}}},
+   {...base,extra:{og:{audio:{type:'audio/mpeg'}}}},
+   {...base,extra:{twitter:{player:'/player'}}},
+   {...base,extra:{twitter:{player_stream:'stream.mp4'}}},
+   {...base,extra:{twitter:{player:{url:'https://example.com/player',stream:'/stream'}}}},
+   {...base,extra:{twitter:{player:{url:'https://example.com/player',stream:'http://example.com/video.mp4'}}}},
+  ];
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  assert.equal(stored.storedRows,valid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  assert.ok(raw.rows.every((record:typeof base)=>isEditorialObservationAllowed(record)),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  const historical=join(directory,name);
+  await writeFile(historical,input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(historical,'utf8'),input,country);
+ }
+}));

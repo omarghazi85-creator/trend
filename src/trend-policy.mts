@@ -817,6 +817,18 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   if(/^(?:(?:og|opengraph):?(?:image|video|audio)|twitter:?(?:image|player)(?::?stream)?)$/iu.test(compactDestinationKey)){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
+  // Namespace-grouped social metadata can carry the same destinations as
+  // flattened Open Graph and Twitter Card properties. Validate explicit
+  // media/player values, including structured URL objects, without treating
+  // generic video/audio/player labels outside these namespaces as links.
+  const groupedSocialMedia=((feedNamespace==='og'||feedNamespace==='opengraph')&&
+    /^(?:image|video|audio)$/iu.test(compactDestinationKey))||
+   (feedNamespace==='twitter'&&/^(?:image|player|player:?stream)$/iu.test(compactDestinationKey));
+  if(groupedSocialMedia&&entry!==undefined&&entry!==null&&
+     ((Array.isArray(entry)&&entry.length===0)||!isEditorialEnclosuresAllowed(entry)))return false;
+  if(feedNamespace==='twitterplayer'&&/^stream$/iu.test(compactDestinationKey)){
+   return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
+  }
   // Responsive-image aliases can contain multiple external URLs. Do not
   // let a relative or unsafe later candidate pass as generic text.
   if(/^(?:(?:data)?(?:lazy|original)?|image)srcset$/iu.test(pluralDestinationKey)){
@@ -878,8 +890,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw)$/iu.test(compactDestinationKey)
-   ?compactDestinationKey.toLowerCase():attributeGroup?feedNamespace:'';
+  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter)$/iu.test(compactDestinationKey)
+   ?compactDestinationKey.toLowerCase()
+   :feedNamespace==='twitter'&&/^player$/iu.test(compactDestinationKey)?'twitterplayer'
+   :attributeGroup?feedNamespace:'';
   return isEditorialStructuredFeedFieldAllowed(entry,budget,nextDepth,isRootLabel,attributeGroup,nextItunesNamespace,nextMediaNamespace,nextPodcastNamespace,nextFeedNamespace);
  });
 }

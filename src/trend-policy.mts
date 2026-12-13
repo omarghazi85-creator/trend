@@ -683,7 +683,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const htmlEvent=/^(?:@_?)?html[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
   const eventName=destinationKey.replace(/^@_?/u,'');
   const knownEvent=/^on(?:abort|animation(?:start|end|iteration|cancel)|beforeinput|beforeunload|blur|change|click|contextmenu|copy|cut|dblclick|drag(?:start|end|enter|leave|over)?|drop|error|focus(?:in|out)?|input|key(?:down|up|press)|load|message|mouse(?:down|up|move|over|out|enter|leave)|paste|pointer(?:down|up|move|over|out|enter|leave|cancel)|reset|resize|scroll|submit|touch(?:start|end|move|cancel)|transition(?:start|end|run|cancel)|unload|wheel)$/iu.test(eventName);
-  if(htmlEvent||((xmlAttributeGroup||/^@/u.test(destinationKey))&&knownEvent)){
+  // Grouped HTML adapters omit the explicit html: prefix on attributes.
+  if(htmlEvent||((feedNamespace==='html'||xmlAttributeGroup||/^@/u.test(destinationKey))&&knownEvent)){
    return entry===undefined||entry===null;
   }
   // Flattened HTML adapters may preserve embedded documents and per-button
@@ -700,7 +701,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Use the same executable-destination scanner as HTML markup. Do not
   // reinterpret an ordinary editorial field named style as CSS.
   const explicitStyle=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)style$/iu.test(destinationKey);
-  if(explicitStyle||(xmlAttributeGroup&&/^style$/iu.test(destinationKey))){
+  if(explicitStyle||((feedNamespace==='html'||xmlAttributeGroup)&&/^style$/iu.test(destinationKey))){
    if(entry===undefined||entry===null||entry==='')return true;
    if(typeof entry!=='string'||entry.length>4096)return false;
    const decodedStyle=decodeEditorialText(entry);
@@ -711,7 +712,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // can also be ordinary editorial metadata. Require a screened absolute URL
   // only when the adapter explicitly identifies an attribute or HTML field.
   const explicitHtmlDestination=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)(?:action|cite|background)$/iu.test(destinationKey);
-  if(explicitHtmlDestination||(xmlAttributeGroup&&/^(?:action|cite|background)$/iu.test(destinationKey))){
+  if(explicitHtmlDestination||((feedNamespace==='html'||xmlAttributeGroup)&&/^(?:action|cite|background)$/iu.test(destinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // HTML-derived feed adapters may preserve video poster or image longdesc
@@ -890,7 +891,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const nextPodcastNamespace=/^podcast$/iu.test(compactDestinationKey)||(podcastNamespace&&attributeGroup);
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter)$/iu.test(compactDestinationKey)
+  const nextFeedNamespace=/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
    ?compactDestinationKey.toLowerCase()
    :feedNamespace==='twitter'&&/^player$/iu.test(compactDestinationKey)?'twitterplayer'
    :attributeGroup?feedNamespace:'';

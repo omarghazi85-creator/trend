@@ -4,7 +4,7 @@ import {mountAdminDashboard,unmountAdminDashboard} from '../community/admin-dash
 import {createAdminClient} from '../community/admin-client.mjs';
 const m={number:'AT-000001',country:'SA',level:'reader',status:'active',joined_on:'2026-12-06',expires_on:'2027-12-06',suspended:false,revision:1,email:'hidden@example.invalid',verification_token:'hidden-token'};
 const listing={items:[m],next:null,decision_nonce:'private-nonce'};
-const found={member:m};
+const found={member:m,decision_nonce:'private-nonce'};
 function fixture(responses:any[],failDispose=false){
  const page=new EventTarget();let reloads=0;
  Object.defineProperty(page,'location',{value:{reload(){reloads++;}}});
@@ -29,13 +29,13 @@ test('admin view mounts without requests, lists and selects explicitly and never
  assert.ok(!JSON.stringify(f.section).includes('private-nonce'));
 });
 test('exact lookup and two-step confirmation use one revision-safe decision and no retry',async()=>{
- const f=fixture([listing,found,{number:m.number,level:'participant',suspended:false,revision:2,changed:true}]);
- f.query.value=m.number;await f.find.click();assert.equal(f.calls.length,2);
- f.action.value='level';f.level.value='participant';await f.apply.click();assert.equal(f.calls.length,2);
+ const f=fixture([found,{number:m.number,level:'participant',suspended:false,revision:2,changed:true}]);
+ f.query.value=m.number;await f.find.click();assert.equal(f.calls.length,1);
+ f.action.value='level';f.level.value='participant';await f.apply.click();assert.equal(f.calls.length,1);
  await f.prepare.click();assert.equal(f.apply.hidden,false);
- await f.apply.click();assert.equal(f.calls.length,3);assert.equal(f.details.hidden,true);
- assert.deepEqual(JSON.parse(f.calls[2].opts.body),{nonce:'private-nonce',number:m.number,revision:1,action:'level',level:'participant'});
- await f.apply.click();assert.equal(f.calls.length,3);
+ await f.apply.click();assert.equal(f.calls.length,2);assert.equal(f.details.hidden,true);
+ assert.deepEqual(JSON.parse(f.calls[1].opts.body),{nonce:'private-nonce',number:m.number,revision:1,action:'level',level:'participant'});
+ await f.apply.click();assert.equal(f.calls.length,2);
 });
 test('changed choice invalidates confirmation and stale revision clears view without retry',async()=>{
  const f=fixture([listing,found,{status:409}]);await f.first.click();f.query.value=m.number;await f.find.click();
@@ -55,21 +55,21 @@ test('history is bounded and explicit; leaving clears private view and disposes 
 
 
 test('editing lookup invalidates the selected membership and any prepared decision',async()=>{
- const f=fixture([listing,found,found]);f.query.value=m.number;await f.find.click();
+ const f=fixture([found,found]);f.query.value=m.number;await f.find.click();
  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
  f.query.value='AT-000002';f.query.handlers.input();
  assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);
- await f.apply.click();await f.prepare.click();assert.equal(f.calls.length,2);
+ await f.apply.click();await f.prepare.click();assert.equal(f.calls.length,1);
  f.query.value=m.number;f.query.handlers.input();await f.find.click();
- assert.equal(f.details.hidden,false);assert.equal(f.apply.hidden,true);assert.equal(f.calls.length,3);
+ assert.equal(f.details.hidden,false);assert.equal(f.apply.hidden,true);assert.equal(f.calls.length,2);
 });
 test('invalid lookup and silent input changes cannot execute the old decision',async()=>{
- const f=fixture([listing,found]);f.query.value=m.number;await f.find.click();
+ const f=fixture([found]);f.query.value=m.number;await f.find.click();
  f.action.value='suspend';await f.prepare.click();
- f.query.value='AT-000002';await f.apply.click();assert.equal(f.calls.length,2);
+ f.query.value='AT-000002';await f.apply.click();assert.equal(f.calls.length,1);
  f.query.value='invalid';await f.find.click();
  assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);
- await f.apply.click();assert.equal(f.calls.length,2);
+ await f.apply.click();assert.equal(f.calls.length,1);
 });
 test('mount with no administrator client fails explicitly',()=>{
  const f=fixture([]);unmountAdminDashboard(f.root);
@@ -80,10 +80,10 @@ test('in-flight history does not reveal a previous membership after a lookup edi
  let release!:(value:any)=>void;
  const waiting=new Promise(resolve=>{release=resolve;});
  const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
- const f=fixture([listing,found,waiting,found]);
+ const f=fixture([found,waiting,found]);
  f.query.value=m.number;await f.find.click();
  const request=f.history.click();
- assert.equal(f.calls.length,3);
+ assert.equal(f.calls.length,2);
  f.query.value='AT-000002';f.query.handlers.input();
  // A non-null cursor is valid only for a complete page of 20 ascending revisions.
  release({items:Array.from({length:20},(_,i)=>({...row,revision:i+2})),next:21});await request;
@@ -91,7 +91,7 @@ test('in-flight history does not reveal a previous membership after a lookup edi
  assert.equal(f.details.hidden,true);
  assert.equal(f.more.hidden,true);
  f.query.value=m.number;await f.find.click();
- assert.equal(f.calls.length,4);
+ assert.equal(f.calls.length,3);
  assert.equal(f.details.hidden,false);
  assert.equal(f.audit.children.length,0);
  assert.equal(f.more.hidden,true);
@@ -99,7 +99,7 @@ test('in-flight history does not reveal a previous membership after a lookup edi
 test('silent lookup changes also discard in-flight history and clear the selected member',async()=>{
  let release!:(value:any)=>void;
  const waiting=new Promise(resolve=>{release=resolve;});
- const f=fixture([listing,found,waiting]);
+ const f=fixture([found,waiting]);
  f.query.value=m.number;await f.find.click();
  const request=f.history.click();
  f.query.value='AT-000002';
@@ -112,10 +112,10 @@ test('silent lookup changes also discard in-flight history and clear the selecte
 
  test('a separate lookup on the same client cannot redirect an already prepared dashboard decision',async()=>{
  for(const replacement of [{...m,number:'AT-000002'},{...m,revision:2}]){
-  const f=fixture([listing,found,{member:replacement}]);f.query.value=m.number;await f.find.click();
+  const f=fixture([found,{member:replacement,decision_nonce:'private-nonce'}]);f.query.value=m.number;await f.find.click();
   f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
   await f.client.find(replacement.number);await f.apply.click();
-  assert.equal(f.calls.length,3);assert.ok(f.calls.every(x=>x.opts.method==='GET'));
+  assert.equal(f.calls.length,2);assert.ok(f.calls.every(x=>x.opts.method==='GET'));
   assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);assert.match(f.message.textContent,/أعد الاستعلام/);
  }
 });
@@ -137,8 +137,8 @@ test('pagehide clears admin records, audit and prepared decisions without a netw
 test('pagehide ignores late history responses and detached dashboards cannot replace the active view',async()=>{
  let release!:(value:any)=>void;
  const waiting=new Promise(resolve=>{release=resolve;});
- const f=fixture([listing,found,waiting]);f.query.value=m.number;await f.find.click();
- const request=f.history.click();assert.equal(f.calls.length,3);
+ const f=fixture([found,waiting]);f.query.value=m.number;await f.find.click();
+ const request=f.history.click();assert.equal(f.calls.length,2);
  f.page.dispatchEvent(new Event('pagehide'));const notice=f.root.children[0];
  release({items:[],next:null});await request;
  assert.equal(f.root.children[0],notice);assert.equal(f.audit.children.length,0);assert.equal(f.details.hidden,true);
@@ -164,12 +164,12 @@ test('invalid replacement admin context clears records, audit and prepared decis
 test('invalid replacement admin context discards late history response',async()=>{
  let release!:(value:any)=>void;
  const waiting=new Promise(resolve=>{release=resolve;});
- const f=fixture([listing,found,waiting]);f.query.value=m.number;await f.find.click();
- const request=f.history.click();assert.equal(f.calls.length,3);
+ const f=fixture([found,waiting]);f.query.value=m.number;await f.find.click();
+ const request=f.history.click();assert.equal(f.calls.length,2);
  assert.throws(()=>mountAdminDashboard(f.root,null as any),/invalid_admin_dashboard/);
  release({items:[],next:null});await request;
  assert.equal(f.root.children.length,0);assert.equal(f.audit.children.length,0);
- assert.equal(f.details.hidden,true);assert.equal(f.calls.length,3);
+ assert.equal(f.details.hidden,true);assert.equal(f.calls.length,2);
  await assert.rejects(f.client.list(),/admin_session_closed/);
 });
 

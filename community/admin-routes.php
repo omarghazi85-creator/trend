@@ -85,7 +85,8 @@ final class ATN_Community_Admin_Routes {
         }
         $member = $this->read->find($number);
         if ($member === null) { throw new DomainException('membership_not_found'); }
-        return ['member'=>$member];
+        // Exact authorized lookup can prepare a decision without listing other members.
+        return ['member'=>$member,'decision_nonce'=>wp_create_nonce('atn_community_admin_decision')];
     }
 
     // Refuse duplicate or escaped aliases of decision fields before any write.

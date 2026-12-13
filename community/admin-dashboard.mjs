@@ -65,14 +65,14 @@ export function mountAdminDashboard(root,options={}){
  async function load(after){
   clearMember();authorized=false;cursor=null;list.replaceChildren();
   const p=await client.list(after,20);if(disposed)return;
-  cursor=p.next;authorized=true;
+  cursor=p.next;
   for(const m of p.items){const item=n('li'),b=button(m.number+' — '+levels[m.level]);b.addEventListener('click',()=>{if(busy||disposed)return;query.value=m.number;return lookup(m.number);});item.append(b);list.append(item);}
   message.textContent=p.items.length?'تم استرجاع صفحة العضويات.':'لا توجد عضويات في هذه الصفحة.';
  }
  function lookup(number){
   if(busy||disposed)return;
   if(!validNumber(number)){clearMember();message.textContent='أدخل رقم عضوية صالحًا.';update();return;}
-  return run(async()=>{clearMember();if(!authorized){await client.list(null,1);if(disposed)return;authorized=true;}const m=await client.find(number);if(!disposed&&query.value.trim()===number)show(m);
+  return run(async()=>{clearMember();authorized=false;const m=await client.find(number);if(!disposed&&query.value.trim()===number){authorized=true;show(m);}
    else if(!disposed){clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';}});
  }
  first.addEventListener('click',()=>run(()=>load(null)));

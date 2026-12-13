@@ -55,7 +55,7 @@ test('administrator routes are opt-in and enforce REST nonce, cookie and existin
 });
 test('bounded member list and exact lookup expose only administrative projection and no-store headers',()=>{
  const [a,b,missing,calls]=run("$a=$c->handle('members',new WP_REST_Request('GET',['limit'=>'2']));$b=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-000007']));$missing=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-000008']));echo json_encode([$a,$b,$missing,$db->calls]);");
- assert.equal(a.status,200);assert.equal(a.data.items[0].number,'AT-000007');assert.equal(a.data.decision_nonce,'atn_community_admin_decision-nonce');assert.deepEqual(calls[0][1],['0',3]);assert.equal(b.data.member.status,'active');assert.equal(missing.status,404);
+ assert.equal(a.status,200);assert.equal(a.data.items[0].number,'AT-000007');assert.equal(a.data.decision_nonce,'atn_community_admin_decision-nonce');assert.deepEqual(calls[0][1],['0',3]);assert.equal(b.data.member.status,'active');assert.equal(b.data.decision_nonce,'atn_community_admin_decision-nonce');assert.equal(missing.status,404);assert.equal('decision_nonce' in missing.data,false);
  for(const r of [a,b,missing])assert.equal(r.headers['Cache-Control'],'private, no-store, max-age=0');
  assert.doesNotMatch(JSON.stringify([a,b]),/secret|private@example|verification_token/);
 });
@@ -107,4 +107,9 @@ test('admin decision on a corrupt stored validity period fails privately without
  assert.equal(r.status,503);assert.deepEqual(r.data,{error:'community_unavailable'});
  assert.equal(row.revision,'1');assert.equal(row.suspended,'0');assert.deepEqual(audit,[]);
  assert.ok(calls.includes('ROLLBACK'));assert.ok(!calls.includes('COMMIT'));
+});
+
+test('exact administrator lookup alone returns a decision nonce and uses one indexed member query',()=>{
+ const [r,calls]=run("$r=$c->handle('find',new WP_REST_Request('GET',[],['number'=>'AT-000007']));echo json_encode([$r,$db->calls]);");
+ assert.equal(r.status,200);assert.equal(r.data.decision_nonce,'atn_community_admin_decision-nonce');assert.equal(calls.length,1);assert.match(calls[0][0],/WHERE id = %s LIMIT 1/);assert.deepEqual(calls[0][1],['7']);
 });

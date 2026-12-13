@@ -83,15 +83,18 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        const data=await request('members',after===null?{limit}:{after,limit});
        const result=page(data,limit,member,m=>id(m.number),after===null?0n:id(after));
        if(!nonce(data.decision_nonce))bad();
-       decisionNonce=data.decision_nonce;return result;
+       // A list response never authorizes a decision for a selected member.
+       return result;
      });
    },
    async find(n){
      if(!number(n))throw new TypeError('invalid_membership_number');
      return exclusive(async()=>{
-       selected=null;
-       const m=member((await request('members/'+n))?.member);
-       if(m.number!==n)bad();return selected=m;
+       selected=null;decisionNonce=null;
+       const data=await request('members/'+n);
+       const m=member(data?.member);
+       if(m.number!==n||!nonce(data.decision_nonce))bad();
+       decisionNonce=data.decision_nonce;return selected=m;
      });
    },
    async history(n,after=0,limit=20){
@@ -117,7 +120,7 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        const d=await request('decision',{},payload);
        if(!d||d.number!==prior.number||d.level!==expectedLevel||d.suspended!==expectedSuspended||
           d.changed!==changed||!integer(d.revision)||d.revision!==prior.revision+Number(changed))bad();
-       // Require a fresh list and exact member lookup before any further decision.
+       // Require a fresh exact member lookup before any further decision.
        return Object.freeze({number:d.number,level:d.level,suspended:d.suspended,revision:d.revision,changed:d.changed});
      });
    }

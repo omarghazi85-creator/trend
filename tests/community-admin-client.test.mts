@@ -14,7 +14,7 @@ function fixture(responses:any[],plainPermalinks=false){
 const listing={data:{items:[m],next:null,decision_nonce:'decision'}};
 test('administrator transport requires trusted same origin and explicit requests; projects no private fields',async()=>{
  assert.throws(()=>createAdminClient({siteOrigin:'https://evil.example',restNonce:'rest'}));
- const {client,calls}=fixture([listing,{data:{member:m}}]);
+ const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}}]);
  assert.equal(calls.length,0);
  const p=await client.list();assert.equal(p.items.length,1);assert.equal('email' in p.items[0],false);
  assert.equal('verification_token' in p.items[0],false);
@@ -23,8 +23,8 @@ test('administrator transport requires trusted same origin and explicit requests
  assert.equal(calls[0].options.credentials,'same-origin');assert.equal(calls[0].options.cache,'no-store');
  assert.equal(calls[0].options.redirect,'error');assert.equal(calls[0].options.headers['X-WP-Nonce'],'rest');
 });
-test('decisions require a list nonce and exact lookup, use selected revision once, and do not retry',async()=>{
- const {client,calls}=fixture([listing,{data:{member:m}},{data:{number:m.number,level:'participant',suspended:false,revision:2,changed:true}}]);
+test('decisions require an exact lookup nonce, use selected revision once, and do not retry',async()=>{
+ const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{number:m.number,level:'participant',suspended:false,revision:2,changed:true}}]);
  await assert.rejects(client.decide('level','participant',{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,0);
  await client.list();await client.find(m.number);
  const result=await client.decide('level','participant',{number:m.number,revision:m.revision});assert.equal(result.revision,2);
@@ -34,7 +34,7 @@ test('decisions require a list nonce and exact lookup, use selected revision onc
  await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
 });
 test('stale administrator decision clears authorization without retry or leaking response',async()=>{
- const {client,calls}=fixture([listing,{data:{member:m}},{status:409,data:{error:'private details'}}]);
+ const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{status:409,data:{error:'private details'}}]);
  await client.list();await client.find(m.number);
  await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);
  await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
@@ -62,7 +62,7 @@ test('disposed session rejects a late response and never issues further requests
  await assert.rejects(c.find(m.number),/admin_session_closed/);
 });
 test('unexpected mutation result fails closed',async()=>{
- const {client,calls}=fixture([listing,{data:{member:m}},{data:{number:m.number,level:'honorary',suspended:false,revision:2,changed:true}}]);
+ const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{number:m.number,level:'honorary',suspended:false,revision:2,changed:true}}]);
  await client.list();await client.find(m.number);
  await assert.rejects(client.decide('level','participant',{number:m.number,revision:m.revision}),/invalid_admin_response/);
  await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
@@ -72,7 +72,7 @@ test('unexpected mutation result fails closed',async()=>{
 for(const status of [401,403]) test(`WordPress ${status} closes admin session and discards any decision authorization`,async()=>{
  for(const action of ['list','decide'] as const){
   const denial={status,data:{error:'private server message'}};
-  const f=fixture(action==='decide'?[listing,{data:{member:m}},denial]:[denial]);
+  const f=fixture(action==='decide'?[listing,{data:{member:m,decision_nonce:'decision'}},denial]:[denial]);
   if(action==='decide'){await f.client.list();await f.client.find(m.number);}
   if(action==='decide')await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/^Error: administrator_required$/);
   else await assert.rejects(f.client.list(),/^Error: administrator_required$/);
@@ -86,14 +86,14 @@ for(const status of [401,403]) test(`WordPress ${status} closes admin session an
  test('administrator decision cannot use a changed transport selection or revision instead of the confirmed target',async()=>{
  const expected={number:m.number,revision:m.revision};
  for(const replacement of [{...m,number:'AT-000002'},{...m,revision:2}]){
-  const f=fixture([listing,{data:{member:m}},{data:{member:replacement}}]);
+  const f=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{member:replacement,decision_nonce:'decision'}}]);
   await f.client.list();await f.client.find(m.number);await f.client.find(replacement.number);
   await assert.rejects(f.client.decide('suspend',undefined,expected),/refresh_required/);
   await assert.rejects(f.client.decide('suspend',undefined,{number:replacement.number,revision:replacement.revision}),/refresh_required/);
   assert.equal(f.calls.length,3);
  }
  for(const invalid of [undefined,null,{number:m.number,revision:0},{number:m.number,revision:'1'}]){
-  const f=fixture([listing,{data:{member:m}}]);await f.client.list();await f.client.find(m.number);
+  const f=fixture([listing,{data:{member:m,decision_nonce:'decision'}}]);await f.client.list();await f.client.find(m.number);
   await assert.rejects(f.client.decide('suspend',undefined,invalid as any),/refresh_required/);
   assert.equal(f.calls.length,2);
  }
@@ -146,7 +146,7 @@ test('closing admin session does not abort completed reads or an in-flight decis
   calls++;
   if(calls<=2){
    assert.ok(options.signal instanceof AbortSignal);reads.push(options.signal);
-   return {ok:true,status:200,json:async()=>calls===1?listing.data:{member:m}};
+   return {ok:true,status:200,json:async()=>calls===1?listing.data:{member:m,decision_nonce:'decision'}};
   }
   assert.equal(options.method,'POST');assert.equal(options.signal,undefined);
   return new Promise(resolve=>{finish=resolve;});
@@ -158,4 +158,17 @@ test('closing admin session does not abort completed reads or an in-flight decis
  await assert.rejects(pending,/admin_session_closed/);
  await assert.rejects(client.list(),/admin_session_closed/);
  assert.equal(calls,3);
+});
+
+test('exact lookup authorizes one decision without listing, and missing or malformed lookup nonce invalidates prior authorization',async()=>{
+ const expected={number:m.number,revision:m.revision};
+ const f=fixture([{data:{member:m,decision_nonce:'fresh'}},{data:{number:m.number,level:'reader',suspended:true,revision:2,changed:true}}]);
+ await f.client.find(m.number);await f.client.decide('suspend',undefined,expected);
+ assert.equal(f.calls.length,2);assert.equal(f.calls[0].url,'https://arabiatrend.com/wp-json/atn-community/v1/admin/members/'+m.number);
+ assert.equal(JSON.parse(f.calls[1].options.body).nonce,'fresh');
+ for(const decision_nonce of [undefined,null,'','bad nonce']){
+  const g=fixture([listing,{data:{member:m,decision_nonce:'prior'}},{data:{member:m,decision_nonce}}]);
+  await g.client.list();await g.client.find(m.number);await assert.rejects(g.client.find(m.number),/invalid_admin_response/);
+  await assert.rejects(g.client.decide('suspend',undefined,expected),/refresh_required/);assert.equal(g.calls.length,3);
+ }
 });

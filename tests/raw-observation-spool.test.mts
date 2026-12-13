@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch,RAW_OBSERVATION_MAX_BYTES,RAW_OBSERVATION_MAX_STORED_BYTES} from '../src/raw-observation-spool.mts';
 import {replayRawObservationBatch} from '../src/raw-observation-replay.mts';
+import {isEditorialObservationAllowed} from '../src/trend-policy.mts';
 
 const day='2026-12-04';
 const row=(country:string)=>({country,term:'أخبار الأسواق المحلية',source:'google',observedAt:day+'T09:00:00Z',sourceUrl:'https://example.com/news',mediaUrl:'https://example.com/image.jpg'});
@@ -832,7 +833,8 @@ test('grouped Podcasting 2.0 document destinations cannot bypass raw admission o
    {podcast:{transcript:url}},
    {podcast:{chapters:{url,language:'ar'}}},
    {podcast:{transcript:{$:{url}}}},
-   {podcast:{transcript:[url,{href:url,caption:'Market report'}]}},
+   {podcast:{transcript:[url,{href:url}]}},
+   {podcast:{transcript:{href:url,caption:'Market report'}}},
    {transcript:'Market report',chapters:'Local news'},
    {podcast:{editorial:{transcript:'Market report'}}}
   ].map(extra=>({...clean,extra}));
@@ -842,9 +844,20 @@ test('grouped Podcasting 2.0 document destinations cannot bypass raw admission o
    {podcast:{transcript:{language:'ar'}}},
    {podcast:{chapters:[]}},
    {podcast:{transcript:[url,'/relative.json']}},
+   // A repeated element at depth four cannot add a free-text leaf at
+   // depth five. Preserve the existing bounded traversal contract.
+   {podcast:{transcript:[url,{href:url,caption:'Market report'}]}},
+   {podcast:{transcript:{href:url,caption:'OnlyFans'}}},
    {podcast:{chapters:{url,caption:'OnlyFans'}}},
    {podcast:[{chapters:{language:'ar'}}]}
   ].map(extra=>({...clean,score:999,extra}));
+  // Identify the individual adapter representation if admission regresses.
+  for(const candidate of valid){
+   assert.equal(isEditorialObservationAllowed(candidate),true, country+': '+JSON.stringify(candidate.extra));
+  }
+  for(const candidate of invalid){
+   assert.equal(isEditorialObservationAllowed(candidate),false, country+': '+JSON.stringify(candidate.extra));
+  }
   const input=batch(country,[...valid,...invalid]);
   const stored=await persistRawObservationBatch(directory,input);
   assert.equal(stored.accepted,valid.length,country);

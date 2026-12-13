@@ -13,6 +13,7 @@ const KEY='_atn_reviewed_coverage_v1';
 const SCOPE='offline_reviewed_coverage_only';
 const LIMIT=262144;
 const MAX_CHANGED_PAGES=5;
+const MAX_NEW_ARTICLES=5;
 // Match ATN_Reviewed_Coverage_Write::additions: each page can add at most
 // five article/detail relationships, including links on newly added blocks.
 const MAX_ADDITIONS_PER_PAGE=5;
@@ -67,6 +68,10 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
   old.set(entry.pageUrl,entry.metaValue as string|null);
  }
  const seenPages=new Set<string>();
+ // A direct caller must not bypass the shared five-article editorial budget
+ // by spreading distinct additions across several archive pages. Count only
+ // new relationships and deduplicate the existing trailing-slash article alias.
+ const newArticles=new Map<string,string>();
  const updates=pages.flatMap(page=>{
   if(page.metaKey!==KEY||!old.has(page.pageUrl)||seenPages.has(page.pageUrl))return fail();
   seenPages.add(page.pageUrl);
@@ -75,14 +80,21 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
   const incoming=readBlocks(page.metaValue,page.pageUrl);
   const merged=new Map(before.map(b=>[b.detailUrl.split('=')[1],b]));
   let additions=0;
-  const countAdditions=(count:number)=>{
-   additions+=count;
+  const countAdditions=(articles:readonly Article[])=>{
+   additions+=articles.length;
    if(additions>MAX_ADDITIONS_PER_PAGE)return fail();
+   for(const article of articles){
+    const identity=article.url.replace(/\/$/u,'');
+    const previousTitle=newArticles.get(identity);
+    if(previousTitle!==undefined&&previousTitle!==article.title)return fail();
+    newArticles.set(identity,article.title);
+    if(newArticles.size>MAX_NEW_ARTICLES)return fail();
+   }
   };
   for(const b of incoming){
    const id=b.detailUrl.split('=')[1];
    const previous=merged.get(id);
-   if(!previous){countAdditions(b.articles.length);merged.set(id,b);continue;}
+   if(!previous){countAdditions(b.articles);merged.set(id,b);continue;}
    // readBlocks already validates the exact parent and unique focus ID.
    // The only allowed URL alias is the trailing slash before atn_item;
    // preserve the previously reviewed URL rather than replacing it.
@@ -93,7 +105,7 @@ export function planWordPressCoverageMerge(pages:readonly Page[],current:unknown
     const key=a.url.replace(/\/$/u,'');
     const prior=articles.get(key);
     if(prior&&prior.title!==a.title)return fail();
-    if(!prior){countAdditions(1);articles.set(key,a);}
+    if(!prior){countAdditions([a]);articles.set(key,a);}
    }
    if(articles.size>5)return fail();
    merged.set(id,{...previous,articles:[...articles.values()]});

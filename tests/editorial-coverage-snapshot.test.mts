@@ -550,3 +550,34 @@ test('offline merge rejects incomplete candidate sets and never proposes empty m
   assert.deepEqual(planWordPressCoverageMerge([candidate],[{pageUrl,metaValue:plan.updates[0].metaValue}]).updates,[]);
  }
 });
+
+test('offline merge caps distinct new articles across archive pages, preserves aliases and prior metadata',()=>{
+ const countries=['sa','eg','sd','so','dj','km'];
+ const makeArticle=(id:number)=>({url:root+'/archives/'+id,title:'تقرير الأسواق '+id});
+ const wrap=(blocks:unknown[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks});
+ const candidate=(country:string,articles:ReturnType<typeof makeArticle>[])=>({
+  pageUrl:focus(country).split('?')[0],metaKey:'_atn_reviewed_coverage_v1',
+  metaValue:wrap([{detailUrl:focus(country),detailTitle:'الأسواق المحلية',country,articles}])
+ });
+ for(const [i,country] of countries.entries()){
+  const other=countries[(i+1)%countries.length];
+  const first=candidate(country,[101,102,103].map(makeArticle));
+  const baseline=[{pageUrl:first.pageUrl,metaValue:null},{pageUrl:focus(other).split('?')[0],metaValue:null}];
+  const five=candidate(other,[104,105].map(makeArticle));
+  const six=candidate(other,[104,105,106].map(makeArticle));
+  assert.equal(planWordPressCoverageMerge([first,five],baseline).updates.length,2);
+  for(const pages of [[first,six],[six,first]]){
+   assert.throws(()=>planWordPressCoverageMerge(pages,baseline),/wordpress_coverage_merge_conflict/);
+  }
+  const shared=makeArticle(103);
+  const alias=candidate(other,[{...shared,url:shared.url+'/'},makeArticle(104),makeArticle(105)]);
+  assert.equal(planWordPressCoverageMerge([first,alias],baseline).updates.length,2);
+  const conflict=candidate(other,[{...shared,url:shared.url+'/',title:'عنوان مختلف'},makeArticle(104)]);
+  assert.throws(()=>planWordPressCoverageMerge([first,conflict],baseline),/wordpress_coverage_merge_conflict/);
+  // Existing reviewed articles outside the budget are not deleted or counted
+  // as new work, and an unchanged six-article historical plan is a no-op.
+  const historical=[{pageUrl:first.pageUrl,metaValue:first.metaValue},{pageUrl:six.pageUrl,metaValue:six.metaValue}];
+  assert.deepEqual(planWordPressCoverageMerge([first,six],historical).updates,[]);
+  assert.equal(planWordPressCoverageMerge([first,six],[historical[0],baseline[1]]).updates.length,1);
+ }
+});

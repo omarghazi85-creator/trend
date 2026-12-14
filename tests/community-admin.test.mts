@@ -111,3 +111,15 @@ test('admin binds the full permanent BIGINT ID as an integer for lock, update an
  assert.equal(update[1].id,'9007199254740993');assert.deepEqual(update[2],['%d','%d']);
  assert.equal(audit[0].member_id,'9007199254740993');assert.equal(calls.find((x:any)=>Array.isArray(x)&&x[0]==='insert_formats')[1][0],'%d');
 });
+
+test('administrator decisions cannot persist an audit actor outside the exact browser integer range',()=>{
+ const [errors,before,result,audit]=run(String.raw`
+ $errors=[];foreach([9007199254740992,PHP_INT_MAX] as $actor){
+ $errors[]=failure(fn()=>$a->decide('POST','ok','AT-000007',1,'suspend'));}
+ $before=$db->calls;$actor=9007199254740991;
+ $result=$a->decide('POST','ok','AT-000007',1,'suspend');
+ echo json_encode([$errors,$before,$result,$db->audit]);`);
+ assert.deepEqual(errors,['administrator_required','administrator_required']);
+ assert.deepEqual(before,[]);assert.equal(result.changed,true);
+ assert.equal(audit[0].actor_user_id,Number.MAX_SAFE_INTEGER);
+});

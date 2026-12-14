@@ -137,7 +137,11 @@ final class ATN_Community_Admin_Read {
         $today = $this->today();
         $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
             FROM {$this->members} WHERE id = %d LIMIT 1", $id);
-        return isset($rows[0]) ? $this->member($rows[0], $today) : null;
+        if ($rows === []) { return null; }
+        if (count($rows) !== 1 || $this->storedId($rows[0]['id'] ?? null) !== $id) {
+            throw new RuntimeException('membership_storage_error');
+        }
+        return $this->member($rows[0], $today);
     }
     // A cursor is the last displayed permanent number; one extra row signals
     // more results. No user IDs, emails, verification tokens, or total counts.
@@ -149,7 +153,19 @@ final class ATN_Community_Admin_Read {
         $rows = $this->rows("SELECT id,country,level,joined_on,expires_on,suspended,revision
             FROM {$this->members} WHERE id > %d ORDER BY id ASC LIMIT %d", $id, $limit + 1);
         $more = count($rows) > $limit;
-        $items = array_map(fn(array $r): array => $this->member($r, $today), array_slice($rows, 0, $limit));
+        if (count($rows) > $limit + 1) { throw new RuntimeException('membership_storage_error'); }
+        $items = [];
+        $last = $id;
+        foreach (array_slice($rows, 0, $limit) as $row) {
+            $current = $this->storedId($row['id'] ?? null);
+            // Compare canonical decimal strings exactly, never via floating point.
+            if (strlen($current) < strlen($last) ||
+                (strlen($current) === strlen($last) && strcmp($current, $last) <= 0)) {
+                throw new RuntimeException('membership_storage_error');
+            }
+            $items[] = $this->member($row, $today);
+            $last = $current;
+        }
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['number'] : null];
     }
     // Uses the existing unique (member_id,revision) audit index. Gaps in
@@ -163,12 +179,24 @@ final class ATN_Community_Admin_Read {
             FROM {$this->audit} WHERE member_id = %d AND revision > %d ORDER BY revision ASC LIMIT %d",
             $id, $afterRevision, $limit + 1);
         $more = count($rows) > $limit;
+        if (count($rows) > $limit + 1) { throw new RuntimeException('membership_storage_error'); }
         $items = [];
+        $last = max(1, $afterRevision);
         foreach (array_slice($rows, 0, $limit) as $r) {
-            $items[] = ['actor_user_id'=>$this->positiveSafeInteger($r['actor_user_id'] ?? null),'old_level'=>$this->level($r['old_level'] ?? null),
+            $entry = ['actor_user_id'=>$this->positiveSafeInteger($r['actor_user_id'] ?? null),'old_level'=>$this->level($r['old_level'] ?? null),
                 'new_level'=>$this->level($r['new_level'] ?? null),'old_suspended'=>$this->suspension($r['old_suspended'] ?? null),
                 'new_suspended'=>$this->suspension($r['new_suspended'] ?? null),'revision'=>$this->positiveSafeInteger($r['revision'] ?? null),
                 'changed_at_utc'=>$this->auditTime($r['changed_at'] ?? null)];
+            // Enrollment starts at revision 1. The writer only audits real
+            // changes; renewal gaps are allowed. Reject invalid cursor data
+            // before returning a partial or misleading administration history.
+            if ($entry['revision'] <= $last ||
+                ($entry['old_level'] === $entry['new_level'] &&
+                 $entry['old_suspended'] === $entry['new_suspended'])) {
+                throw new RuntimeException('membership_storage_error');
+            }
+            $items[] = $entry;
+            $last = $entry['revision'];
         }
         return ['items'=>$items,'next'=>$more ? $items[count($items)-1]['revision'] : null];
     }

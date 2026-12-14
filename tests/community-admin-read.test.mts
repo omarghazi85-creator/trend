@@ -80,7 +80,7 @@ test('admin projections reject corrupt suspension flags in membership and audit 
  assert.deepEqual(valid,[...Array(3).fill([false,'expired',false,false]),...Array(3).fill([true,'suspended',true,true])]);
 });
 test('admin projections reject unknown levels and countries without widening membership privileges',()=>{
- const [bad,valid]=run("$bad=[];$valid=[];foreach([null,'Reader','admin','',true,1,[]] as $v){$db->members[0]['level']=$v;$db->audit[0]['old_level']=$v;$db->audit[0]['new_level']='reader';$bad[]=failure(fn()=>$r->find('AT-000007'));$bad[]=failure(fn()=>$r->history('AT-000007',0,1));$db->audit[0]['old_level']='reader';$db->audit[0]['new_level']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach(ATN_Community_Membership::LEVELS as $level){$db->members[0]['level']=$level;$db->audit[0]['old_level']=$level;$db->audit[0]['new_level']=$level;$valid[]=$r->find('AT-000007')['level'];$valid[]=$r->history('AT-000007',0,1)['items'][0]['new_level'];}foreach([null,'ZZ','sa','SA ',true,1,[]] as $v){$db->members[0]['country']=$v;$bad[]=failure(fn()=>$r->find('AT-000007'));}foreach(['SA','EG','SD','SO','DJ','KM'] as $v){$db->members[0]['country']=$v;$valid[]=$r->find('AT-000007')['country'];}echo json_encode([$bad,$valid]);");
+ const [bad,valid]=run("$bad=[];$valid=[];foreach([null,'Reader','admin','',true,1,[]] as $v){$db->members[0]['level']=$v;$db->audit[0]['old_level']=$v;$db->audit[0]['new_level']='reader';$bad[]=failure(fn()=>$r->find('AT-000007'));$bad[]=failure(fn()=>$r->history('AT-000007',0,1));$db->audit[0]['old_level']='reader';$db->audit[0]['new_level']=$v;$bad[]=failure(fn()=>$r->history('AT-000007',0,1));}foreach(ATN_Community_Membership::LEVELS as $level){$db->members[0]['level']=$level;$db->audit[0]['old_level']=$level==='reader'?'participant':'reader';$db->audit[0]['new_level']=$level;$valid[]=$r->find('AT-000007')['level'];$valid[]=$r->history('AT-000007',0,1)['items'][0]['new_level'];}foreach([null,'ZZ','sa','SA ',true,1,[]] as $v){$db->members[0]['country']=$v;$bad[]=failure(fn()=>$r->find('AT-000007'));}foreach(['SA','EG','SD','SO','DJ','KM'] as $v){$db->members[0]['country']=$v;$valid[]=$r->find('AT-000007')['country'];}echo json_encode([$bad,$valid]);");
  assert.deepEqual(bad,Array(28).fill('membership_storage_error'));
  assert.deepEqual(valid,['reader','reader','participant','participant','contributor','contributor','distinguished','distinguished','honorary','honorary','SA','EG','SD','SO','DJ','KM']);
 });
@@ -102,4 +102,40 @@ test('large adjacent permanent IDs retain exact read and history cursors',()=>{
  assert.equal(a.number,'AT-9007199254740992');assert.equal(b.number,'AT-9007199254740993');
  assert.deepEqual(c.items.map((m:any)=>m.number),['AT-9007199254740993','AT-9007199254740994']);
  assert.equal(h.items.length,1);assert.deepEqual(calls.map((x:any)=>x[1][0]),['9007199254740992','9007199254740993','9007199254740992','9007199254740993']);
+});
+
+test('admin lookup and member pagination reject mismatched identities or nonadvancing rows',()=>{
+ const [bad,good]=run(String.raw`
+ $forced=new class extends ReadDB{function get_results($sql,$mode){return $this->members;}};
+ $reader=new ATN_Community_Admin_Read($forced,fn()=>10,fn()=>$now);
+ $forced->members=[$db->members[1]];
+ $bad=[failure(fn()=>$reader->find('AT-000007')),failure(fn()=>$reader->members('AT-000009'))];
+ $forced->members=[$db->members[0],$db->members[0]];
+ $bad[]=failure(fn()=>$reader->find('AT-000007'));
+ $bad[]=failure(fn()=>$reader->members());
+ $forced->members=[$db->members[1],$db->members[0]];
+ $bad[]=failure(fn()=>$reader->members());
+ $forced->members=[$db->members[0],$db->members[1],$db->members[2]];
+ $bad[]=failure(fn()=>$reader->members(null,1));
+ $good=$reader->members(null,2);
+ echo json_encode([$bad,$good]);`);
+ assert.deepEqual(bad,Array(6).fill('membership_storage_error'));
+ assert.equal(good.next,'AT-000009');
+});
+test('audit history rejects no-op events and invalid revision order, preserving genuine revision gaps',()=>{
+ const [bad,good]=run(String.raw`
+ $forced=new class extends ReadDB{function get_results($sql,$mode){return $this->audit;}};
+ $reader=new ATN_Community_Admin_Read($forced,fn()=>10,fn()=>$now);
+ $original=$db->audit[0];$second=$db->audit[1];$bad=[];
+ foreach([1,0,2] as $revision){$forced->audit=[$original];$forced->audit[0]['revision']=$revision;
+ $bad[]=failure(fn()=>$reader->history('AT-000007',2));}
+ $forced->audit=[$original,$original];$bad[]=failure(fn()=>$reader->history('AT-000007'));
+ $forced->audit=[$second,$original];$bad[]=failure(fn()=>$reader->history('AT-000007'));
+ $forced->audit=[$original];$forced->audit[0]['new_level']='reader';
+ $bad[]=failure(fn()=>$reader->history('AT-000007'));
+ $forced->audit=[$original,$second];$good=$reader->history('AT-000007');
+ echo json_encode([$bad,$good]);`);
+ assert.deepEqual(bad,Array(6).fill('membership_storage_error'));
+ assert.deepEqual(good.items.map((x:any)=>x.revision),[2,4]);
+ assert.equal(good.next,null);
 });

@@ -69,7 +69,9 @@ final class ATN_Community_Admin {
         string $action, ?string $level = null): array {
         if ($method !== 'POST') { throw new DomainException('method_not_allowed'); }
         $actor = ($this->authorizedActor)();
-        if (!is_int($actor) || $actor < 1) { throw new DomainException('administrator_required'); }
+        if (!is_int($actor) || $actor < 1 || $actor > 9007199254740991) {
+            throw new DomainException('administrator_required');
+        }
         if ($nonce === '' || strlen($nonce) > 256 || ($this->csrf)($nonce) !== true) {
             throw new DomainException('invalid_csrf');
         }

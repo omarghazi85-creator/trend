@@ -1283,3 +1283,32 @@ test('SVG mutation variants cannot bypass raw admission as markup or parsed HTML
   assert.equal(await readFile(historical,'utf8'),input,country);
  }
 }));
+
+
+test('inline XML Base cannot bypass raw observation admission or historical replay in six countries',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean={...row(country),description:'<svg xml:base="https://news.example.com/section/"><g>الأسواق المحلية</g></svg>'};
+  const quoted={...row(country),description:'<span title=\'xml:base="/relative"\'>الأسواق المحلية</span>'};
+  const blocked=['/relative','//news.example.com/path','http://news.example.com/path','https://localhost/path','javascript:void(0)'].map(base=>({...row(country),description:'<svg xml:base="'+base+'"><g>الأسواق المحلية</g></svg>'}));
+  const missing={...row(country),description:'<svg xml:base><g>الأسواق المحلية</g></svg>'};
+  const bad=[...blocked,missing];
+  assert.equal(isEditorialObservationAllowed(clean),true);
+  assert.equal(isEditorialObservationAllowed(quoted),true);
+  for(const observation of bad)assert.equal(isEditorialObservationAllowed(observation),false,observation.description);
+  const stored=await persistRawObservationBatch(directory,batch(country,[clean,quoted,...bad]));
+  assert.equal(stored.accepted,2);
+  assert.equal(stored.rejected,bad.length);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,2);
+  assert.ok(raw.rows.every((observation:typeof clean)=>[clean.description,quoted.description].includes(observation.description)));
+  const historical=batch(country,[clean,...bad]);
+  const digest=createHash('sha256').update(historical).digest('hex');
+  const name=country+'-'+day+'-'+digest+'.json';
+  await writeFile(join(directory,name),historical,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,1);
+  assert.equal(replay.rejected,bad.length);
+  assert.equal(replay.snapshot.terms.length,1);
+  assert.equal(await readFile(join(directory,name),'utf8'),historical);
+ }
+}));

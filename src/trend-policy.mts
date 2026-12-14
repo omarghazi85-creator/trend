@@ -253,6 +253,16 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
   // Ignore quoted values: `/onload=` inside a legitimate URL is not an event.
   const attributeNames=tag[0].replace(/"[^"]*"|'[^']*'/gu,'""');
   if(/[\s/](?:on[a-z][a-z0-9_-]*|srcdoc)\s*=/iu.test(attributeNames))return true;
+  // XML Base changes how descendants resolve relative destinations. Apply
+  // the same absolute HTTPS policy as structured XML metadata, including
+  // inline SVG. Consume complete attribute values so a quoted editorial
+  // label mentioning xml:base is not mistaken for a real attribute.
+  const markupAttributes=tag[0].replace(/^<\s*[a-z][^\s/>]*/iu,'');
+  for(const attr of markupAttributes.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gu)){
+   if(attr[1].toLowerCase()!=='xml:base')continue;
+   const base=attr[2]??attr[3]??attr[4];
+   if(typeof base!=='string'||/[<>]/u.test(base)||!isEditorialSourceUrlAllowed(base))return true;
+  }
  }
  // A source can be embedded in responsive-image candidates, lazy-loading
  // attributes, a poster, or inline CSS without appearing in href/src.

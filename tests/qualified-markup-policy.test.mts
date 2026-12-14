@@ -24,6 +24,9 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'xhtml:div':{title:'Market report'}}},
     {...base,extra:{'svg:onbegin':null,'xhtml:srcdoc':''}},
     {...base,extra:{metadata:{onbegin:'market opens',onbeforetoggle:'report'}}},
+    {...base,extra:{'xhtml:poster':'https://example.com/poster.jpg','@_svg:style':'fill: red','xhtml:formaction':'https://example.com/form'}},
+    {...base,extra:{'xhtml:srcset':'https://example.com/image.jpg 1x, https://example.com/image2.jpg 2x','svg:background':'https://example.com/market.jpg'}},
+    {...base,extra:{metadata:{svgposter:'market illustration',xhtmlstyle:'editorial style'}}},
    ];
    const invalid=[
     {...base,description:'<svg:animate/> تقرير الأسواق'},
@@ -41,6 +44,13 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'xhtml:div':{onbeforetoggle:'ready'}}},
     {...base,extra:{'xhtml:srcdoc':'Market report'}},
     {...base,extra:{'@svg:srcdoc':'Market report'}},
+    {...base,extra:{'xhtml:poster':'/relative/poster.jpg'}},
+    {...base,extra:{'xhtml:srcset':'https://example.com/image.jpg 1x, /relative/image.jpg 2x'}},
+    {...base,extra:{'@_svg:style':7}},
+    {...base,extra:{'xhtml:formaction':'/relative/form'}},
+    {...base,extra:{'svg:background':'/relative/background.jpg'}},
+    {...base,extra:{'xhtml:ping':'/relative/ping'}},
+    {...base,extra:{'@_xhtml:cite':'/relative/cite'}},
    ];
    for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
    for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));

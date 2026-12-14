@@ -662,7 +662,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // HTML-to-JSON adapters may preserve the namespace on the same attributes.
   // Apply the existing exact attribute rules after stripping that prefix too;
   // e.g. html:srcset, html:ping, html:poster and html:srcdoc are not prose.
-  const pluralDestinationKey=compactDestinationKey.replace(/^(?:atom|rss|media|html):?/iu,'');
+  const qualifiedAttribute=/^(?:@_?)?(?:svg|xhtml)[:_.-]/iu.test(destinationKey);
+  const pluralDestinationKey=qualifiedAttribute
+   ?destinationKey.replace(/^(?:@_?)?(?:svg|xhtml)[:_.-]/iu,'').replace(/[_.-]/gu,'')
+   :compactDestinationKey.replace(/^(?:atom|rss|media|html):?/iu,'');
   // HTML adapters may flatten a meta refresh into http-equiv and content.
   // The markup gate already excludes meta elements; reject the equivalent
   // redirect directive before it can enter raw storage or historical replay.
@@ -723,7 +726,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // submission destinations outside markup. The markup guard cannot see those
   // attributes once parsed into JSON. Never admit an embedded document;
   // require a screened absolute URL for an explicit formaction destination.
-  if(/^srcdoc$/iu.test(pluralDestinationKey)||/^(?:@_?)?(?:svg|xhtml)[:_.-]srcdoc$/iu.test(destinationKey)){
+  if(/^srcdoc$/iu.test(pluralDestinationKey)){
    return entry===undefined||entry===null||entry==='';
   }
   if(/^formaction$/iu.test(pluralDestinationKey)){
@@ -733,7 +736,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Use the same executable-destination scanner as HTML markup. Do not
   // reinterpret an ordinary editorial field named style as CSS.
   const explicitStyle=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)style$/iu.test(destinationKey);
-  if(explicitStyle||((feedNamespace==='html'||xmlAttributeGroup)&&/^style$/iu.test(destinationKey))){
+  if(explicitStyle||(qualifiedAttribute&&/^style$/iu.test(pluralDestinationKey))||((feedNamespace==='html'||xmlAttributeGroup)&&/^style$/iu.test(destinationKey))){
    if(entry===undefined||entry===null||entry==='')return true;
    if(typeof entry!=='string'||entry.length>4096)return false;
    const decodedStyle=decodeEditorialText(entry);
@@ -744,7 +747,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // can also be ordinary editorial metadata. Require a screened absolute URL
   // only when the adapter explicitly identifies an attribute or HTML field.
   const explicitHtmlDestination=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)(?:action|cite|background)$/iu.test(destinationKey);
-  if(explicitHtmlDestination||((feedNamespace==='html'||xmlAttributeGroup)&&/^(?:action|cite|background)$/iu.test(destinationKey))){
+  if(explicitHtmlDestination||(qualifiedAttribute&&/^(?:action|cite|background)$/iu.test(pluralDestinationKey))||((feedNamespace==='html'||xmlAttributeGroup)&&/^(?:action|cite|background)$/iu.test(destinationKey))){
    return entry===undefined||entry===null||isEditorialSourceUrlAllowed(entry);
   }
   // HTML-derived feed adapters may preserve video poster or image longdesc

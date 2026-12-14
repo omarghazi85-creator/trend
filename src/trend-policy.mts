@@ -693,7 +693,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // attributes. Match explicit HTML namespace fields and common event
   // attributes in XML attribute representations, not ordinary feed labels
   // such as online, onboarding or a caption mentioning an event.
-  const htmlEvent=/^(?:@_?)?html[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
+  const htmlEvent=/^(?:@_?)?(?:html|svg|xhtml)[:_.-]on[a-z][a-z0-9_-]*$/iu.test(destinationKey);
   const eventName=destinationKey.replace(/^@_?/u,'');
   // Explicit parsed HTML elements must not bypass the equivalent markup gate.
   // A null field represents absence; even an empty serialized element exists.
@@ -723,7 +723,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // submission destinations outside markup. The markup guard cannot see those
   // attributes once parsed into JSON. Never admit an embedded document;
   // require a screened absolute URL for an explicit formaction destination.
-  if(/^srcdoc$/iu.test(pluralDestinationKey)){
+  if(/^srcdoc$/iu.test(pluralDestinationKey)||/^(?:@_?)?(?:svg|xhtml)[:_.-]srcdoc$/iu.test(destinationKey)){
    return entry===undefined||entry===null||entry==='';
   }
   if(/^formaction$/iu.test(pluralDestinationKey)){
@@ -925,8 +925,10 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // (html.img._attributes or html:img). Keep HTML context through those
   // explicit wrappers, not through arbitrary provider metadata.
   const htmlElement=/^(?:a|area|article|aside|audio|base|blockquote|body|button|canvas|details|dialog|div|embed|figcaption|figure|footer|form|g|head|header|iframe|img|input|ins|label|li|link|main|meta|nav|object|ol|p|picture|q|script|section|select|source|span|svg|table|tbody|td|textarea|th|thead|tr|track|ul|video)$/iu;
-  const htmlElementWrapper=htmlElement.test(eventName.replace(/^html[:_.-]/iu,''))&&
-   (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
+  const markupElementName=eventName.replace(/^(?:html|svg|xhtml)[:_.-]/iu,'');
+  const markupContext=feedNamespace==='html'||/^(?:html|svg|xhtml)[:_.-]/iu.test(eventName);
+  const staticSvgElement=/^(?:path|rect|circle|ellipse|line|polyline|polygon|text|tspan|defs|symbol|use|image|foreignObject)$/iu;
+  const htmlElementWrapper=(htmlElement.test(markupElementName)||staticSvgElement.test(markupElementName))&&markupContext;
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
   const nextFeedNamespace=(htmlElementWrapper||/^(?:svg|xhtml)$/iu.test(compactDestinationKey))?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)

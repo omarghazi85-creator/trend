@@ -20,6 +20,10 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{svg:{g:'Market illustration'}}},
     {...base,extra:{'svg:animate':null}},
     {...base,extra:{metadata:{script:'market report',animate:'weekly review'}}},
+    {...base,extra:{'svg:path':{_attributes:{d:'M0 0 L5 5'}}}},
+    {...base,extra:{'xhtml:div':{title:'Market report'}}},
+    {...base,extra:{'svg:onbegin':null,'xhtml:srcdoc':''}},
+    {...base,extra:{metadata:{onbegin:'market opens',onbeforetoggle:'report'}}},
    ];
    const invalid=[
     {...base,description:'<svg:animate/> تقرير الأسواق'},
@@ -31,6 +35,12 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'xhtml:iframe':{src:'https://example.com/frame'}}},
     {...base,extra:{svg:{g:{discard:'ready'}}}},
     {...base,extra:{xhtml:{div:{script:'market report'}}}},
+    {...base,extra:{'svg:onbegin':'ready'}},
+    {...base,extra:{'@_xhtml:onbeforetoggle':'ready'}},
+    {...base,extra:{'svg:path':{_attributes:{onbegin:'ready'}}}},
+    {...base,extra:{'xhtml:div':{onbeforetoggle:'ready'}}},
+    {...base,extra:{'xhtml:srcdoc':'Market report'}},
+    {...base,extra:{'@svg:srcdoc':'Market report'}},
    ];
    for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
    for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));

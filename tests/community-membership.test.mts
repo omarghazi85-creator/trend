@@ -117,3 +117,23 @@ test('domain status and renewal fail closed for missing or malformed suspension 
  assert.deepEqual(errors,Array(74).fill('invalid_membership_record'));
  assert.deepEqual(states,[...Array(3).fill(['active','expiring','expired']).flat(),...Array(9).fill('suspended')]);
 });
+
+test('stored membership cannot certify or renew a shortened initial annual term',()=>{
+ const [bad,good]=run(initial+`
+ $bad=[];$good=[];
+ foreach([['2026-12-04','2027-12-03'],['2026-12-04','2026-12-05'],['2024-02-29','2025-02-27'],['9999-01-01','9999-12-31']] as [$join,$expiry]){
+  foreach([false,true] as $flag){
+   $m['joined_on']=$join;$m['expires_on']=$expiry;$m['suspended']=$flag;
+   foreach([fn()=>ATN_Community_Membership::status($m,$join),fn()=>ATN_Community_Membership::publicProjection($m,$join),fn()=>ATN_Community_Membership::renew($m,$expiry,1)] as $f){
+    try{$f();$bad[]='unexpected';}catch(RuntimeException $e){$bad[]=$e->getMessage();}
+   }
+  }
+ }
+ foreach([['2026-12-04','2027-12-04'],['2026-12-04','2029-01-02'],['2024-02-29','2025-02-28'],['9998-12-31','9999-12-31']] as [$join,$expiry]){
+  $m['joined_on']=$join;$m['expires_on']=$expiry;$m['suspended']=false;
+  $good[]=ATN_Community_Membership::status($m,$join);
+ }
+ echo json_encode([$bad,$good]);`);
+ assert.deepEqual(bad,Array(24).fill('invalid_membership_record'));
+ assert.deepEqual(good,Array(4).fill('active'));
+});

@@ -86,7 +86,7 @@ final class ATN_Community_Store {
             !preg_match('/^[a-f0-9]{64}$/D', $row['verification_token']) ||
             !self::validStoredDay($row['joined_on'] ?? null) ||
             !self::validStoredDay($row['expires_on'] ?? null) ||
-            strcmp($row['expires_on'], $row['joined_on']) <= 0) {
+            !ATN_Community_Membership::hasMinimumTerm($row['joined_on'], $row['expires_on'])) {
             throw new RuntimeException('invalid_membership_record');
         }
         return [

@@ -128,3 +128,19 @@ test('valid stored identities retain exact token and first join date across prio
  echo json_encode($out);`);
  assert.deepEqual(out,['SA','EG','SD','SO','DJ','KM','PS'].map((c,i)=>[c,'2024-02-29','2024-02-29',true,'AT-'+String(i+1).padStart(6,'0')]));
 });
+
+test('short initial annual terms fail owner, renewal and public reads without any update',()=>{
+ const [bad,good,updates]=run(`$s->issueForVerifiedOwner(7,'SA','2024-02-29');$base=$db->rows[7];$bad=[];
+ foreach(['2024-03-01','2025-02-27'] as $expiry){
+  foreach(['0','1'] as $flag){
+   $db->rows[7]=array_replace($base,['expires_on'=>$expiry,'suspended'=>$flag]);
+   foreach([fn()=>$s->findForOwner(7),fn()=>$s->renewForOwner(7,$expiry,1),fn()=>$s->publicByToken($base['verification_token'],'2024-02-29')] as $f){
+    try{$f();$bad[]='unexpected';}catch(RuntimeException $e){$bad[]=$e->getMessage();}
+   }
+  }
+ }
+ $db->rows[7]=$base;$good=$s->findForOwner(7);
+ echo json_encode([$bad,$good['expires_on'],count(array_filter($db->calls,fn($c)=>$c[0]==='update'))]);`);
+ assert.deepEqual(bad,Array(12).fill('invalid_membership_record'));
+ assert.equal(good,'2025-02-28');assert.equal(updates,0);
+});

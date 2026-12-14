@@ -41,6 +41,17 @@ final class ATN_Community_Membership {
         return $first->setDate($year, $month, min((int) $date->format('d'), (int) $first->format('t')))->format('Y-m-d');
     }
 
+    // Persisted validity must cover at least the first annual term, even
+    // when a record is suspended or presented for public verification.
+    public static function hasMinimumTerm(string $joinedOn, string $expiresOn): bool {
+        try {
+            self::day($expiresOn);
+            return strcmp($expiresOn, self::anniversary($joinedOn)) >= 0;
+        } catch (InvalidArgumentException | DomainException $e) {
+            return false;
+        }
+    }
+
     public static function issue(string $number, string $country, string $today): array {
         // Number allocation and uniqueness must be enforced in storage.
         if (!preg_match('/^AT-[0-9]{6,18}$/D', $number) || !self::validCountry($country)) {
@@ -67,7 +78,7 @@ final class ATN_Community_Membership {
         }
         $joined = self::day($member['joined_on']);
         $expires = self::day($member['expires_on']);
-        if ($joined > $now || $joined >= $expires) {
+        if ($joined > $now || !self::hasMinimumTerm($member['joined_on'], $member['expires_on'])) {
             throw new RuntimeException('invalid_membership_record');
         }
         // Status is also called directly by renewal; do not coerce corrupt flags.

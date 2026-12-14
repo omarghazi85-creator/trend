@@ -76,7 +76,7 @@ test('resolver rejects repeated decoded plan keys before any metadata read',()=>
   assert.deepEqual(run({rawPlan}),[{error:'invalid_plan'},0]);
  }
  // Repeated key names across independent objects are valid.
- const second=countryUpdate('eg',[100]);
+ const second=countryUpdate('eg',[101]);
  assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates:[update,second]})}),[{value:{page,expected:old,next}},1]);
 });
 

@@ -37,12 +37,21 @@ function page(data,limit,project,key,after){
  if(data.next!==null&&(items.length!==limit||data.next!== (typeof last==='bigint'?items.at(-1).number:last)))bad();
  return Object.freeze({items:Object.freeze(items),next:data.next});
 }
+// Administrative mutations record every level/suspension change. Renewal gaps
+// may skip revision numbers but cannot change either administrative field.
+function checkAuditChain(items,previous){
+ if(previous&&!items.length)bad();
+ for(const item of items){
+  if(previous&&(previous.new_level!==item.old_level||previous.new_suspended!==item.old_suspended))bad();
+  previous=item;
+ }
+}
 export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,send=globalThis.fetch}={}){
  if(siteOrigin!==origin||!nonce(restNonce)||typeof plainPermalinks!=='boolean'||typeof send!=='function')throw new TypeError('invalid_admin_client');
- let selected=null,decisionNonce=null,busy=false,closed=false,readController=null;
+ let selected=null,decisionNonce=null,busy=false,closed=false,readController=null,auditTail=null;
  const open=()=>{if(closed)throw new Error('admin_session_closed');};
  function dispose(){
-   closed=true;selected=null;decisionNonce=null;restNonce='';
+   closed=true;selected=null;decisionNonce=null;auditTail=null;restNonce='';
    // Abandon only private read requests. A decision may already be committed;
    // never cancel or automatically retry it.
    const controller=readController;readController=null;controller?.abort();
@@ -53,7 +62,7 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
  }
  async function exclusive(fn){
    open();if(busy)throw new Error('request_in_progress');busy=true;
-   try{return await fn();}catch(e){selected=null;decisionNonce=null;throw e;}finally{busy=false;}
+   try{return await fn();}catch(e){selected=null;decisionNonce=null;auditTail=null;throw e;}finally{busy=false;}
  }
  async function request(path,params={},body){
    const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
@@ -80,6 +89,7 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      return exclusive(async()=>{
        limitValue(limit);if(after!==null&&!number(after))throw new TypeError('invalid_membership_number');
        selected=null;decisionNonce=null;
+       auditTail=null;
        const data=await request('members',after===null?{limit}:{after,limit});
        const result=page(data,limit,member,m=>id(m.number),after===null?0n:id(after));
        if(!nonce(data.decision_nonce))bad();
@@ -91,6 +101,7 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      return exclusive(async()=>{
        if(!number(n))throw new TypeError('invalid_membership_number');
        selected=null;decisionNonce=null;
+       auditTail=null;
        const data=await request('members/'+n);
        const m=member(data?.member);
        if(m.number!==n||!nonce(data.decision_nonce))bad();
@@ -101,6 +112,12 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      return exclusive(async()=>{
        limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
        const result=page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after);
+       // A promised continuation must be nonempty and preserve the preceding
+       // resulting state. Keep at most one prior event, only for that cursor.
+       const previous=auditTail?.number===n&&auditTail.next===after?auditTail.event:null;
+       auditTail=null;
+       checkAuditChain(result.items,previous);
+       if(result.next!==null)auditTail={number:n,next:result.next,event:result.items.at(-1)};
        // An audit event at the selected revision must describe the same
        // resulting administrative state. Never keep a decision authorized
        // when two successful reads disagree about that exact revision.
@@ -130,6 +147,7 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        // client can be queried by another view between preparation and apply.
        if(!selected||!decisionNonce||!expected||!number(expected.number)||!integer(expected.revision)||
           selected.number!==expected.number||selected.revision!==expected.revision)throw new Error('refresh_required');
+       auditTail=null;
        const prior=selected, token=decisionNonce;
        selected=null;decisionNonce=null;
        const expectedLevel=action==='level'?level:prior.level;

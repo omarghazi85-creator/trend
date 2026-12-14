@@ -273,3 +273,38 @@ test('terminal audit across renewal gaps validates state without additional requ
  await partial.client.decide('suspend',undefined,expected);
  assert.equal(partial.calls.length,4);
 });
+
+test('audit continuity spans renewal gaps and rejects contradictory or missing promised pages',async()=>{
+ const current={...m,level:'participant',suspended:true,status:'suspended',revision:5};
+ const expected={number:current.number,revision:current.revision};
+ const second={...row,revision:5,old_level:'participant',old_suspended:false,new_suspended:true};
+ const lookup={data:{member:current,decision_nonce:'d'}};
+ const changed={data:{number:m.number,level:'participant',suspended:false,revision:6,changed:true}};
+ for(const patch of [{old_level:'reader'},{old_suspended:true,new_level:'contributor'}]){
+  const invalid={...second,...patch};
+  const f=fixture([lookup,{data:{items:[row,invalid],next:null}}]);
+  await f.client.find(m.number);
+  await assert.rejects(f.client.history(m.number),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('reactivate',undefined,expected),/refresh_required/);
+  assert.equal(f.calls.length,2);
+ }
+ for(const items of [[],[{...second,old_level:'reader'}],[{...second,old_suspended:true,new_level:'contributor'}]]){
+  const f=fixture([lookup,{data:{items:[row],next:2}},{data:{items,next:null}}]);
+  await f.client.find(m.number);
+  const first=await f.client.history(m.number,0,1);
+  await assert.rejects(f.client.history(m.number,first.next!,1),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('reactivate',undefined,expected),/refresh_required/);
+  assert.equal(f.calls.length,3);
+ }
+ const good=fixture([lookup,{data:{items:[row],next:2}},{data:{items:[second],next:null}},changed]);
+ await good.client.find(m.number);
+ await good.client.history(m.number,0,1);
+ await good.client.history(m.number,2,1);
+ await good.client.decide('reactivate',undefined,expected);
+ assert.equal(good.calls.length,4);
+ const direct=fixture([lookup,{data:{items:[second],next:null}},changed]);
+ await direct.client.find(m.number);
+ await direct.client.history(m.number,2,1);
+ await direct.client.decide('reactivate',undefined,expected);
+ assert.equal(direct.calls.length,3);
+});

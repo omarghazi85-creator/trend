@@ -340,3 +340,38 @@ test('complete audit must originate at enrollment and cannot omit existing admin
  await partial.client.decide('suspend',undefined,{number:m.number,revision:4});
  assert.equal(partial.calls.length,3);
 });
+
+test('admin refuses invalid initial or shortened annual terms before retaining decision authorization',async()=>{
+ for(const patch of [
+  {expires_on:'2027-12-05'},{expires_on:'2027-12-07'},
+  {level:'honorary'},{suspended:true,status:'suspended'},
+  {revision:2,expires_on:'2027-12-05'},
+  {joined_on:'9999-01-01',expires_on:'9999-12-31'}
+ ]){
+  const invalid={...m,...patch};
+  const f=fixture([{data:{member:m,decision_nonce:'old'}},
+   {data:{member:invalid,decision_nonce:'invalid'}},
+   {data:{items:[invalid],next:null,decision_nonce:'invalid'}}]);
+  await f.client.find(m.number);
+  await assert.rejects(f.client.find(m.number),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:1}),/refresh_required/);
+  await assert.rejects(f.client.list(),/invalid_admin_response/);
+  assert.equal(f.calls.length,3);
+  assert.ok(f.calls.every(c=>c.options.method==='GET'));
+ }
+});
+test('admin accepts leap-day first terms and legitimate later changes',async()=>{
+ for(const patch of [
+  {},{joined_on:'2024-02-29',expires_on:'2025-02-28'},
+  {revision:2,level:'contributor'},
+  {revision:2,suspended:true,status:'suspended'},
+  {revision:2,expires_on:'2028-12-06'}
+ ]){
+  const valid={...m,...patch};
+  const f=fixture([{data:{items:[valid],next:null,decision_nonce:'d'}},
+   {data:{member:valid,decision_nonce:'d'}}]);
+  assert.equal((await f.client.list()).items[0].expires_on,valid.expires_on);
+  assert.equal((await f.client.find(m.number)).level,valid.level);
+  assert.equal(f.calls.length,2);
+ }
+});

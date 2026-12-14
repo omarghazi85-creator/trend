@@ -14,6 +14,16 @@ function member(m){
  if(!m||!number(m.number)||!validCountry(m.country)||!levels.has(m.level)||!statuses.has(m.status)||
     !date(m.joined_on)||!date(m.expires_on)||m.joined_on>=m.expires_on||
     typeof m.suspended!=='boolean'||m.suspended!==(m.status==='suspended')||!integer(m.revision))bad();
+ // Match the storage and owner-client annual-term invariants before
+ // displaying a membership or retaining a decision authorization.
+ const [year,month,day]=m.joined_on.split('-').map(Number);
+ const nextYear=year+1;
+ if(nextYear>9999)bad();
+ const leap=nextYear%4===0&&(nextYear%100!==0||nextYear%400===0);
+ const firstExpiry=[String(nextYear),String(month).padStart(2,'0'),
+   String(month===2&&day===29&&!leap?28:day).padStart(2,'0')].join('-');
+ if(m.expires_on<firstExpiry||
+    (m.revision===1&&(m.expires_on!==firstExpiry||m.level!=='reader'||m.suspended)))bad();
  const {number:n,country,level,status,joined_on,expires_on,suspended,revision}=m;
  return Object.freeze({number:n,country,level,status,joined_on,expires_on,suspended,revision});
 }

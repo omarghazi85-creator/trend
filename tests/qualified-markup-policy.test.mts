@@ -31,6 +31,9 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'svg:fill':'url(#paint)','@_svg:marker-end':'url(#arrow)'}},
     {...base,extra:{'svg:path':{_attributes:{fill:'red',filter:'url(#shadow)'}}}},
     {...base,extra:{metadata:{filter:'weekly report',stroke:'market illustration'}}},
+    {...base,extra:{html:{style:'color: red;'}}},
+    {...base,extra:{'html:style':'content: "Market {report}"; color: red'}},
+    {...base,extra:{svg:{g:{_attributes:{style:'fill: red; stroke: blue'}}}}},
    ];
    const invalid=[
     {...base,description:'<svg:animate/> تقرير الأسواق'},
@@ -39,6 +42,12 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,description:'<html:style>p { color: red; }</html:style> تقرير الأسواق'},
     {...base,extra:{'svg:animateTransform':'ready'}},
     {...base,extra:{'svg:style':'p { color: red; }'}},
+    {...base,extra:{'html:style':'p { color: red; }'}},
+    {...base,extra:{html:{style:'p { color: red; }'}}},
+    {...base,extra:{svg:{style:'p { color: red; }'}}},
+    {...base,extra:{html:{div:{style:'@import "https://example.com/other.css";'}}}},
+    {...base,extra:{'@_style':'color: red; /* note */ @import "https://example.com/other.css";'}},
+    {...base,description:'<div style="p { color: red; }">تقرير الأسواق</div>'},
     {...base,extra:{'xhtml:iframe':{src:'https://example.com/frame'}}},
     {...base,extra:{svg:{g:{discard:'ready'}}}},
     {...base,extra:{xhtml:{div:{script:'market report'}}}},

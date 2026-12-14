@@ -215,6 +215,12 @@ const isSvgPresentationAttribute=(name:string):boolean=>
 function hasUnsafeCssDestination(value:string):boolean {
    // Lazy background values can be either bare URLs or CSS url() expressions.
    if(unsafe(value))return true;
+   // Inline presentation values must not carry a stylesheet or at-rule.
+   // XML/HTML adapters can collapse a style element into a style field.
+   // Ignore complete quoted strings and comments: braces in a caption or
+   // quoted asset URL are not CSS rule boundaries.
+   const structural=value.replace(/\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/gu,'');
+   if(/[{}]|(?:^|;)\s*@/u.test(structural))return true;
    // CSS url() can carry an executable scheme hidden behind safe headlines.
    const css=normalizeDestination(value.replace(/\/\*[\s\S]*?\*\//gu,''));
    if(/url\((?:"|')?(?:javascript|vbscript|data|file|blob):/u.test(css))return true;

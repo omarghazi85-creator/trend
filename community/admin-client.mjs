@@ -117,6 +117,15 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        const previous=auditTail?.number===n&&auditTail.next===after?auditTail.event:null;
        auditTail=null;
        checkAuditChain(result.items,previous);
+       // Enrollment always begins as an unsuspended reader at revision one.
+       // A complete history cannot start in another state, or be empty for
+       // a member whose administrative state already differs from enrollment.
+       if(after<=1){
+         const first=result.items[0];
+         if(first&&(first.old_level!=='reader'||first.old_suspended))bad();
+         if(!first&&selected&&selected.number===n&&
+            (selected.level!=='reader'||selected.suspended))bad();
+       }
        if(result.next!==null)auditTail={number:n,next:result.next,event:result.items.at(-1)};
        // An audit event at the selected revision must describe the same
        // resulting administrative state. Never keep a decision authorized

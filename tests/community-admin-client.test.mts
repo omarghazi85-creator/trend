@@ -210,7 +210,7 @@ test('audit navigation or a newer revision invalidates an earlier administrative
   await f.client.find(current.number);await f.client.decide('suspend',undefined,expected);
   assert.equal(f.calls.length,4);assert.equal(JSON.parse(f.calls[3].options.body).nonce,'fresh');
  }
- for(const items of [[row],[]]){
+ for(const items of [[row]]){
   const f=fixture([{data:{member:current,decision_nonce:'current'}},{data:{items,next:null}},{data:{number:current.number,level:current.level,suspended:true,revision:3,changed:true}}]);
   await f.client.find(current.number);await f.client.history(current.number);
   await f.client.decide('suspend',undefined,expected);assert.equal(f.calls.length,3);
@@ -307,4 +307,36 @@ test('audit continuity spans renewal gaps and rejects contradictory or missing p
  await direct.client.history(m.number,2,1);
  await direct.client.decide('reactivate',undefined,expected);
  assert.equal(direct.calls.length,3);
+});
+
+test('complete audit must originate at enrollment and cannot omit existing administrative changes',async()=>{
+ for(const after of [0,1]){
+  for(const patch of [{level:'participant',revision:4},{suspended:true,status:'suspended',revision:4}]){
+   const current={...m,...patch};
+   const f=fixture([{data:{member:current,decision_nonce:'d'}},{data:{items:[],next:null}}]);
+   await f.client.find(m.number);
+   await assert.rejects(f.client.history(m.number,after),/invalid_admin_response/);
+   await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:current.revision}),/refresh_required/);
+   assert.equal(f.calls.length,2);
+  }
+  for(const patch of [{old_level:'contributor'},{old_suspended:true}]){
+   const f=fixture([{data:{items:[{...row,...patch}],next:null}}]);
+   await assert.rejects(f.client.history(m.number,after),/invalid_admin_response/);
+   assert.equal(f.calls.length,1);
+  }
+  const renewed={...m,revision:4};
+  const g=fixture([{data:{member:renewed,decision_nonce:'d'}},{data:{items:[],next:null}},
+   {data:{number:m.number,level:'reader',suspended:true,revision:5,changed:true}}]);
+  await g.client.find(m.number);
+  await g.client.history(m.number,after);
+  await g.client.decide('suspend',undefined,{number:m.number,revision:4});
+  assert.equal(g.calls.length,3);
+ }
+ const current={...m,level:'participant',revision:4};
+ const partial=fixture([{data:{member:current,decision_nonce:'d'}},{data:{items:[],next:null}},
+  {data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
+ await partial.client.find(m.number);
+ await partial.client.history(m.number,4);
+ await partial.client.decide('suspend',undefined,{number:m.number,revision:4});
+ assert.equal(partial.calls.length,3);
 });

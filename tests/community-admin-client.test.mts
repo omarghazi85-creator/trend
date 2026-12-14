@@ -216,3 +216,9 @@ test('audit navigation or a newer revision invalidates an earlier administrative
   await f.client.decide('suspend',undefined,expected);assert.equal(f.calls.length,3);
  }
 });
+
+test('enrollment revision one is not an administrative audit event',async()=>{
+ const f=fixture([{data:{items:[{...row,revision:1}],next:null}},{data:{items:[row],next:null}}]);
+ await assert.rejects(f.client.history(m.number),/invalid_admin_response/);
+ assert.deepEqual((await f.client.history(m.number)).items,[row]);
+});

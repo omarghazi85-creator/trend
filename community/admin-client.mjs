@@ -18,7 +18,7 @@ function member(m){
  return Object.freeze({number:n,country,level,status,joined_on,expires_on,suspended,revision});
 }
 function event(e){
- if(!e||!integer(e.actor_user_id)||!integer(e.revision)||!levels.has(e.old_level)||!levels.has(e.new_level)||
+ if(!e||!integer(e.actor_user_id)||!integer(e.revision,2)||!levels.has(e.old_level)||!levels.has(e.new_level)||
     typeof e.old_suspended!=='boolean'||typeof e.new_suspended!=='boolean'||
     (e.old_level===e.new_level&&e.old_suspended===e.new_suspended)||
     typeof e.changed_at_utc!=='string'||!date(e.changed_at_utc.slice(0,10))||

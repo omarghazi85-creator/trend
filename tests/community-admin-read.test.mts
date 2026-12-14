@@ -139,3 +139,21 @@ test('audit history rejects no-op events and invalid revision order, preserving 
  assert.deepEqual(good.items.map((x:any)=>x.revision),[2,4]);
  assert.equal(good.next,null);
 });
+
+test('lookahead records must be valid and advancing before issuing next-page cursors',()=>{
+ const [bad,good]=run(String.raw`
+ $forced=new class extends ReadDB{function get_results($sql,$mode){return strpos($sql,'community_audit')!==false?$this->audit:$this->members;}};
+ $reader=new ATN_Community_Admin_Read($forced,fn()=>10,fn()=>$now);
+ $bad=[];
+ foreach([$db->members[0],array_replace($db->members[1],['id'=>'6']),array_replace($db->members[1],['country'=>'ZZ']),array_replace($db->members[1],['revision'=>0])] as $extra){
+  $forced->members=[$db->members[0],$extra];$bad[]=failure(fn()=>$reader->members(null,1));
+ }
+ foreach([$db->audit[0],array_replace($db->audit[1],['revision'=>1]),array_replace($db->audit[1],['new_level'=>'reader']),array_replace($db->audit[1],['actor_user_id'=>0])] as $extra){
+  $forced->audit=[$db->audit[0],$extra];$bad[]=failure(fn()=>$reader->history('AT-000007',0,1));
+ }
+ $forced->members=array_slice($db->members,0,2);$forced->audit=array_slice($db->audit,0,2);
+ echo json_encode([$bad,[$reader->members(null,1),$reader->history('AT-000007',0,1)]]);`);
+ assert.deepEqual(bad,Array(8).fill('membership_storage_error'));
+ assert.equal(good[0].items.length,1);assert.equal(good[0].next,'AT-000007');
+ assert.equal(good[1].items.length,1);assert.equal(good[1].next,2);
+});

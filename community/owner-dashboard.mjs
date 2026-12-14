@@ -130,7 +130,7 @@ export function mountOwnerDashboard(root, options = {}) {
   });
   renew.addEventListener('click',()=>{
     if(phase!=='member'||!canRenew||!currentMember||busy)return;
-    const expected={number:currentMember.number,revision:currentMember.revision};
+    const expected=currentMember;
     return run(async()=>{phase='idle';canRenew=false;update();show(await client.renew(expected));});
   });
   function prepareCard(format){

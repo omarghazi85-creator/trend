@@ -301,3 +301,20 @@ test('owner accepts only a valid first annual term and enrollment state, retaini
   assert.deepEqual(await f.client.view(),valid);
  }
 });
+
+ test('same-revision changes in the displayed renewal snapshot require a fresh explicit lookup',async()=>{
+  const prior={...member,revision:3};
+  for(const patch of [{country:'SO'},{level:'participant'},{status:'expired'},{joined_on:'2024-12-10'},{expires_on:'2027-12-10'},{verification_token:'b'.repeat(64)}]){
+   const changed={...prior,...patch};
+   const f=fixture([ok({member:prior,nonces}),ok({member:changed,nonces})]);
+   const displayed=await f.client.view();await f.client.view();
+   await assert.rejects(f.client.renew(displayed),/refresh_required/);
+   await assert.rejects(f.client.renew(changed),/renewal_not_available/);
+   assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.options.method==='GET'));
+  }
+  const renewed={...prior,revision:4,status:'active',can_renew:false,expires_on:'2027-12-10'};
+  const valid=fixture([ok({member:prior,nonces}),ok({member:{...prior},nonces}),ok(renewed)]);
+  const displayed=await valid.client.view();await valid.client.view();
+  assert.deepEqual(await valid.client.renew(displayed),renewed);
+  assert.deepEqual(JSON.parse(valid.calls[2].options.body),{nonce:nonces.membership_renew,revision:3});
+ });

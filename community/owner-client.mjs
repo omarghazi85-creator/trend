@@ -147,9 +147,11 @@ export function createOwnerClient({origin,restNonce,plainPermalinks=false,send=g
    async renew(expected){
      requireOpen();
      if(!member?.can_renew)throw new Error('renewal_not_available');
-     // The explicit renewal must refer to the membership revision displayed
-     // by the initiating view, even if a shared client has since refreshed.
-     if(!expected||expected.number!==member.number||expected.revision!==member.revision){
+     // Bind consent to the complete displayed snapshot. A shared client may
+     // have refreshed even at the same revision (e.g. a calendar status change
+     // or inconsistent server evidence). Do not renew against a different term.
+     const snapshotFields=['number','revision','country','level','status','joined_on','expires_on','verification_token','can_renew'];
+     if(!expected||snapshotFields.some(key=>expected[key]!==member[key])){
        if(busy)throw new Error('request_in_progress');
        member=null;nonces=null;throw new Error('refresh_required');
      }

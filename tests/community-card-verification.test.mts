@@ -7,13 +7,19 @@ const ok=(data)=>({ok:true,status:200,json:async()=>data});
 
 test('QR fragment is removed from history before it is returned, invalid fragments are cleared',()=>{
   const calls=[];
-  const h={replaceState:(...args)=>calls.push(args)};
   const l={hash:'#token='+token,pathname:'/community/verify/',search:''};
+  const h={replaceState:(...args)=>{calls.push(args);l.hash='';}};
   assert.equal(consumeCardFragment(l,h),token);
   assert.deepEqual(calls,[[null,'','/community/verify/']]);
-  assert.equal(consumeCardFragment({...l,hash:'#token=invalid'},h),null);
+  l.hash='#token=invalid';
+  assert.equal(consumeCardFragment(l,h),null);
   assert.equal(calls.length,2);
+  l.hash='#token='+token;
   assert.equal(consumeCardFragment(l,{replaceState(){throw Error('blocked')}}),null);
+  assert.equal(consumeCardFragment(l,{replaceState(){}}),null);
+  assert.equal(l.hash,'#token='+token);
+  l.hash='#token='+token+'\n';
+  assert.equal(consumeCardFragment(l,h),null);
 });
 
 test('verification transmits only JSON body to exact same-origin route, no cookies or redirects',async()=>{

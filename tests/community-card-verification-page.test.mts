@@ -23,7 +23,7 @@ function fixture(hash='#token='+token, extra={}) {
   }};
   const root={ownerDocument:doc,children:[],replaceChildren(...nodes){events.push('render');this.children=nodes}};
   const location={origin,pathname:path,search:'',hash,...extra};
-  const history={replaceState(...args){events.push('clear');assert.equal(args[2],location.pathname+location.search)}};
+  const history={replaceState(...args){events.push('clear');assert.equal(args[2],location.pathname+location.search);location.hash='';}};
   return {root,location,history,endpoint,events,page};
 }
 const response=(data)=>({ok:true,status:200,json:async()=>data});
@@ -80,14 +80,16 @@ test('unmount clears completed results and permits a new explicit verification',
  assert.equal(f.root.children.length,0); assert.equal(old.children[2].hidden,true);
  assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
  assert.equal(sent,1);
- await mountCardVerification(f.root,{...opts,location:{...f.location,hash:'#token='+'c'.repeat(64)}});
+ f.location.hash='#token='+'c'.repeat(64);
+ await mountCardVerification(f.root,{...opts});
  assert.equal(sent,2); assert.equal(f.root.children[0].children[2].hidden,false);
 });
 test('a late response from an unmounted verification cannot overwrite the new result',async()=>{
  const f=fixture(); let finish; let sent=0;
  const oldRun=mountCardVerification(f.root,{...f,send:()=>{sent++;return new Promise(resolve=>{finish=resolve})}});
  const old=f.root.children[0]; unmountCardVerification(f.root);
- await mountCardVerification(f.root,{...f,location:{...f.location,hash:'#token='+'c'.repeat(64)},send:async()=>{sent++;return response({...member,level:'honorary',status:'suspended'})}});
+ f.location.hash='#token='+'c'.repeat(64);
+ await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response({...member,level:'honorary',status:'suspended'})}});
  finish(response(member)); await oldRun;
  assert.equal(sent,2); assert.equal(old.children[2].hidden,true);
  assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','','']);
@@ -107,7 +109,8 @@ test('pagehide clears cached verification fields, removes listener and requires 
  f.page.leave();
  assert.equal(sent,1);
  assert.equal(JSON.stringify(f.root.children).includes(token),false);
- await mountCardVerification(f.root,{...f,location:{...f.location,hash:'#token='+'c'.repeat(64)},send:async()=>{sent++;return response({...member,status:'expired'})}});
+ f.location.hash='#token='+'c'.repeat(64);
+ await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response({...member,status:'expired'})}});
  assert.equal(sent,2);
  assert.equal(f.page.hasListener(),true);
  assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'منتهية');
@@ -267,4 +270,14 @@ test('a queued scan abandoned on pagehide never sends a request on cache restore
   assert.deepEqual(sent,[blocked?fresh:nextToken]);
   unmountCardVerification(f.root);
  }
+});
+
+test('a silently ignored history replacement prevents verification and leaves no result visible',async()=>{
+ const f=fixture(); let sent=0;
+ f.history.replaceState=()=>{};
+ await mountCardVerification(f.root,{...f,send:async()=>{sent++;return response(member)}});
+ assert.equal(sent,0);
+ assert.equal(f.root.children[0].children[2].hidden,true);
+ assert.equal(JSON.stringify(f.root.children).includes(token),false);
+ unmountCardVerification(f.root);
 });

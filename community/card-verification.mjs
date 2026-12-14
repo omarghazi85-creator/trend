@@ -13,8 +13,11 @@ export function consumeCardFragment(location, history) {
   // the browser cannot clear history; no token is persisted by this module.
   try { history.replaceState(null, '', location.pathname + location.search); }
   catch { return null; }
+  // replaceState can be ignored by an inactive document or a host wrapper.
+  // Never transmit a token while the fragment remains visible to other code.
+  if (location.hash !== '') return null;
   const match = /^#token=([a-f0-9]{64})$/.exec(fragment);
-  return match ? match[1] : null;
+  return match && match[0] === fragment ? match[1] : null;
 }
 
 export async function verifyCard(token, endpoint, origin, send = globalThis.fetch) {

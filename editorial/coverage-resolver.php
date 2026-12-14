@@ -81,6 +81,26 @@ final class ATN_Reviewed_Coverage_Resolver {
             }
             $pages[$update['pageUrl']] = $update;
         }
+
+        // Recheck the whole private plan, not only the requested page. The
+        // offline planner's five-article budget counts distinct newly linked
+        // articles across all pages, not existing links or slash aliases.
+        $newArticles = [];
+        foreach ($pages as $update) {
+            $preview = ATN_Reviewed_Coverage_Write::reviewPreview(
+                $update['pageUrl'],$update['expectedMetaValue'],$update['metaValue']);
+            foreach ($preview['candidate'] as $key => $block) {
+                $priorCount = count($preview['prior'][$key]['articles'] ?? []);
+                foreach (array_slice($block['articles'],$priorCount) as $article) {
+                    $identity = rtrim($article['url'],'/');
+                    if (isset($newArticles[$identity]) && $newArticles[$identity] !== $article['title']) {
+                        throw new RuntimeException('invalid_plan');
+                    }
+                    $newArticles[$identity] = $article['title'];
+                    if (count($newArticles) > 5) { throw new RuntimeException('invalid_plan'); }
+                }
+            }
+        }
         return $pages;
     }
 

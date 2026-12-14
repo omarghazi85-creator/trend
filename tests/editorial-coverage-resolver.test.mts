@@ -76,6 +76,42 @@ test('resolver rejects repeated decoded plan keys before any metadata read',()=>
   assert.deepEqual(run({rawPlan}),[{error:'invalid_plan'},0]);
  }
  // Repeated key names across independent objects are valid.
- const second={...update,pageUrl:page.replace('/sd-','/eg-')};
+ const second=countryUpdate('eg',[100]);
  assert.deepEqual(run({rawPlan:JSON.stringify({...plan,updates:[update,second]})}),[{value:{page,expected:old,next}},1]);
+});
+
+function countryUpdate(country:string,ids:number[],existing:number[]=[]){
+ const pageUrl=page.replace('/sd-','/'+country+'-');
+ const snapshot=(list:number[])=>JSON.stringify({version:1,scope:'offline_reviewed_coverage_only',blocks:list.length?[{
+  detailUrl:pageUrl+'?atn_item=1234567890abcdef',detailTitle:'الأسواق',country,
+  articles:list.map(id=>({url:'https://arabiatrend.com/archives/'+id,title:'خبر '+id}))
+ }]:[]});
+ return {...update,pageUrl,expectedMetaValue:snapshot(existing),metaValue:snapshot([...existing,...ids])};
+}
+
+test('whole-plan distinct new article budget is enforced before any database read',()=>{
+ for(const countries of [['sd','so'],['dj','km'],['sa','eg']]){
+  const [first,second]=countries;
+  const a=countryUpdate(first,[101,102,103]),b=countryUpdate(second,[104,105,106]);
+  for(const updates of [[a,b],[b,a]]){
+   assert.deepEqual(run({page:a.pageUrl,plan:{...plan,updates},rows:[{meta_value:a.expectedMetaValue}]}),[{error:'invalid_plan'},0]);
+  }
+  const shared=countryUpdate(second,[103,104,105]);
+  assert.deepEqual(run({page:a.pageUrl,plan:{...plan,updates:[a,shared]},rows:[{meta_value:a.expectedMetaValue}]}),
+   [{value:{page:a.pageUrl,expected:a.expectedMetaValue,next:a.metaValue}},1]);
+ }
+});
+test('existing articles do not consume the shared addition budget; slash aliases count once',()=>{
+ const a=countryUpdate('sd',[101,102,103],[900,901]);
+ const b=countryUpdate('so',[103,104,105],[902,903]);
+ const alias={...b,metaValue:b.metaValue.replace('/archives/103"','/archives/103/"')};
+ const args={page:a.pageUrl,rows:[{meta_value:a.expectedMetaValue}]};
+ assert.deepEqual(run({...args,plan:{...plan,updates:[a,alias]}}),
+  [{value:{page:a.pageUrl,expected:a.expectedMetaValue,next:a.metaValue}},1]);
+ const conflict={...b,metaValue:b.metaValue.replace('خبر 103','عنوان مختلف')};
+ assert.deepEqual(run({...args,plan:{...plan,updates:[a,conflict]}}),[{error:'invalid_plan'},0]);
+});
+test('invalid non-selected snapshot cannot be concealed in an otherwise valid plan',()=>{
+ const second={...update,pageUrl:page.replace('/sd-','/eg-')};
+ assert.deepEqual(run({plan:{...plan,updates:[update,second]}}),[{error:'invalid_snapshot'},0]);
 });

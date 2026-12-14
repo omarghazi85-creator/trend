@@ -233,6 +233,9 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
  // conceals an event handler, srcdoc document, or active-content element.
  // Inspect only markup tags: ordinary text such as "onload=ready" is allowed.
  if(/<\s*\/?\s*(?:script|object|embed|base|meta)\b/iu.test(inspected))return true;
+ // Atom XHTML and SVG may retain qualified element names in XML payloads.
+ // Active elements must not evade admission just by carrying a prefix.
+ if(/<\s*\/?\s*(?:svg|xhtml|html):(?:script|object|embed|base|meta|style|link|iframe|frame|frameset|fencedframe|portal|animate(?:motion|transform|color)?|set|discard)(?=[\s/>])/iu.test(inspected))return true;
  // SVG SMIL can mutate or remove previously screened content after admission.
  // Block animation variants and discard, not static SVG paths or prose labels.
  if(/<\s*\/?\s*(?:animate(?:motion|transform|color)?|set|discard)(?=[\s/>])/iu.test(inspected))return true;
@@ -695,6 +698,14 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Explicit parsed HTML elements must not bypass the equivalent markup gate.
   // A null field represents absence; even an empty serialized element exists.
   const htmlElementName=eventName.replace(/^html[:_.-]/iu,'');
+  // Explicit SVG/XHTML qualified elements are also active markup, even
+  // when an XML adapter strips the tag wrapper or groups by namespace.
+  const qualifiedMarkup=/^(?:svg|xhtml)[:_.-]/iu.test(eventName);
+  const qualifiedElementName=eventName.replace(/^(?:svg|xhtml)[:_.-]/iu,'');
+  if(!xmlAttributeGroup&&!/^@/u.test(destinationKey)&&qualifiedMarkup&&
+     /^(?:script|object|embed|base|meta|style|link|iframe|frame|frameset|fencedframe|portal|animate(?:motion|transform|color)?|set|discard)$/iu.test(qualifiedElementName)){
+   return entry===undefined||entry===null;
+  }
   const explicitHtmlElement=!xmlAttributeGroup&&!/^@/u.test(destinationKey)&&
    (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
   if(explicitHtmlElement&&/^(?:script|object|embed|base|meta|link|iframe|frame|frameset|fencedframe|portal|animate(?:motion|transform|color)?|set|discard)$/iu.test(htmlElementName)){
@@ -918,7 +929,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
    (feedNamespace==='html'||/^html[:_.-]/iu.test(eventName));
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=htmlElementWrapper?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
+  const nextFeedNamespace=(htmlElementWrapper||/^(?:svg|xhtml)$/iu.test(compactDestinationKey))?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
    ?compactDestinationKey.toLowerCase()
    :feedNamespace==='twitter'&&/^player$/iu.test(compactDestinationKey)?'twitterplayer'
    :attributeGroup?feedNamespace:'';

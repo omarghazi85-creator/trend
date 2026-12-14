@@ -15,6 +15,18 @@ const validDate=s=>{
   const d=new Date(s+'T00:00:00Z');
   return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===s;
 };
+// Match the minimum original annual term enforced by the server and owner
+// client. The card renderer is also callable independently of the dashboard.
+function hasMinimumTerm(joined,expires){
+  if(!validDate(joined)||!validDate(expires))return false;
+  const [year,month,day]=joined.split('-').map(Number);
+  const nextYear=year+1;
+  if(nextYear>9999)return false;
+  const leap=nextYear%4===0&&(nextYear%100!==0||nextYear%400===0);
+  const nextDay=month===2&&day===29&&!leap?28:day;
+  const minimum=[String(nextYear),String(month).padStart(2,'0'),String(nextDay).padStart(2,'0')].join('-');
+  return expires>=minimum;
+}
 const validName=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=100&&
   !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(s)&&
   // A name must contain a visible Unicode letter; zero-width characters,
@@ -77,8 +89,7 @@ function drawMembershipCard(canvas,member,{logo,accent,photo=null}={}){
      !validCountry(member.country)||
      typeof member.level!=='string'||typeof member.status!=='string'||
      !Object.hasOwn(levels,member.level)||!Object.hasOwn(statuses,member.status)||
-     !validDate(member.joined_on)||!validDate(member.expires_on)||
-     member.joined_on>=member.expires_on||
+     !hasMinimumTerm(member.joined_on,member.expires_on)||
      typeof accent!=='string'||!/^#[0-9a-f]{6}$/i.test(accent)) throw new TypeError('invalid_card_data');
   const logoSize=imageSize(logo);
   const photoSize=photo?imageSize(photo):null;

@@ -205,3 +205,35 @@ test('failed new render invalidates older pending export without restoring old c
   await rejected;
   assert.deepEqual([canvas.width,canvas.height],[0,0]);
 });
+
+test('card renderer and export enforce the original annual term, including leap dates and database bounds',async()=>{
+ for(const dates of [
+  {joined_on:'2026-12-05',expires_on:'2027-12-04'},
+  {joined_on:'2024-02-29',expires_on:'2025-02-27'},
+  {joined_on:'2096-02-29',expires_on:'2097-02-27'},
+  {joined_on:'9999-01-01',expires_on:'9999-12-31'}
+ ]){
+  const {canvas}=fake();
+  renderMembershipCard(canvas,member,brand);
+  let exports=0;canvas.toBlob=()=>{exports++};
+  for(const status of ['active','expiring','expired','suspended']){
+   const invalid={...member,...dates,status};
+   assert.throws(()=>renderMembershipCard(canvas,invalid,brand),/invalid_card_data/);
+   await assert.rejects(buildMembershipCard(canvas,invalid,brand,'png'),/invalid_card_data/);
+   await assert.rejects(buildMembershipCard(canvas,invalid,brand,'pdf'),/invalid_card_data/);
+   assert.deepEqual([canvas.width,canvas.height,exports],[0,0,0]);
+  }
+ }
+ for(const dates of [
+  {joined_on:'2026-12-05',expires_on:'2027-12-05'},
+  {joined_on:'2024-02-29',expires_on:'2025-02-28'},
+  {joined_on:'2096-02-29',expires_on:'2097-02-28'},
+  {joined_on:'2000-02-29',expires_on:'2001-03-01'},
+  {joined_on:'2024-02-29',expires_on:'2028-02-29'},
+  {joined_on:'9998-12-31',expires_on:'9999-12-31'}
+ ]){
+  const {canvas}=fake();
+  assert.equal(renderMembershipCard(canvas,{...member,...dates},brand),canvas);
+  assert.equal((await buildMembershipCard(canvas,{...member,...dates},brand,'png')).type,'image/png');
+ }
+});

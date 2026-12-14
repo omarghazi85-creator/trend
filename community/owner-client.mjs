@@ -31,6 +31,14 @@ function projectMember(m){
     !Number.isSafeInteger(m.revision)||m.revision<1||m.can_renew!==['expired','expiring'].includes(m.status)){
    throw new Error('invalid_member_response');
  }
+ // An issued membership starts as an unsuspended reader for exactly one
+ // calendar year. Later administrative decisions may change level/status,
+ // but no valid renewal can shorten the original term.
+ const firstExpiry=minimumRenewalExpiry(m.joined_on);
+ if(!firstExpiry||m.expires_on<firstExpiry||
+    (m.revision===1&&(m.expires_on!==firstExpiry||m.level!=='reader'||m.status==='suspended'))){
+   throw new Error('invalid_member_response');
+ }
  const {number,country:region,level,status,joined_on,expires_on,verification_token,revision,can_renew}=m;
  return Object.freeze({number,country:region,level,status,joined_on,expires_on,verification_token,revision,can_renew});
 }

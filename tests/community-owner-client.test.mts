@@ -196,12 +196,13 @@ test('renewal accepts the server calendar anniversary including leap-day clamp a
   ['2026-12-10','2028-01-15','expired'],
   ['2026-12-10','2027-12-11','expiring']
  ]){
-  const prior={...member,expires_on:priorExpiry,status};
-  const renewed={...prior,expires_on:nextExpiry,status:'active',can_renew:false,revision:2};
+  // These are subsequent terms, not newly issued memberships.
+  const prior={...member,expires_on:priorExpiry,status,revision:2};
+  const renewed={...prior,expires_on:nextExpiry,status:'active',can_renew:false,revision:3};
   const f=fixture([ok({member:prior,nonces}),ok(renewed)]);
   await f.client.view();
-  assert.deepEqual(await f.client.renew(member),renewed);
-  await assert.rejects(f.client.renew(member),/renewal_not_available/);
+  assert.deepEqual(await f.client.renew(prior),renewed);
+  await assert.rejects(f.client.renew(prior),/renewal_not_available/);
   assert.equal(f.calls.length,2);
  }
 });
@@ -269,4 +270,34 @@ test('disposing after a completed lookup does not abort it or an in-flight renew
  await assert.rejects(pending,/owner_session_closed/);
  await assert.rejects(client.view(),/owner_session_closed/);
  assert.equal(calls,2);
+});
+
+test('owner accepts only a valid first annual term and enrollment state, retaining later administrative changes',async()=>{
+ const invalid=[
+  {expires_on:'2026-12-09'},{expires_on:'2026-12-11'},
+  {level:'participant'},{status:'suspended',can_renew:false},
+  {revision:2,expires_on:'2026-12-09'}
+ ];
+ for(const patch of invalid){
+  const bad={...member,...patch};
+  const f=fixture([ok({member:bad,nonces})]);
+  await assert.rejects(f.client.view(),/invalid_member_response/);
+  await assert.rejects(f.client.renew(member),/renewal_not_available/);
+  assert.equal(f.calls.length,1);
+  const g=fixture([ok({member:null,nonces}),ok(bad)]);
+  await g.client.view();
+  await assert.rejects(g.client.confirm('SD',proof),/invalid_member_response/);
+  await assert.rejects(g.client.confirm('SD',proof),/refresh_required/);
+  assert.equal(g.calls.length,2);
+ }
+ for(const patch of [
+  {},{joined_on:'2024-02-29',expires_on:'2025-02-28'},
+  {revision:2,level:'participant'},
+  {revision:2,status:'suspended',can_renew:false},
+  {revision:2,expires_on:'2027-12-10',status:'active',can_renew:false}
+ ]){
+  const valid={...member,...patch};
+  const f=fixture([ok({member:valid,nonces})]);
+  assert.deepEqual(await f.client.view(),valid);
+ }
 });

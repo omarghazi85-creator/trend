@@ -52,6 +52,25 @@ final class ATN_Community_Membership {
         }
     }
 
+    // The initial revision is created only by issue(); a promotion, suspension
+    // or renewal necessarily increments it. Reject inconsistent stored records
+    // before certifying them or allowing a new decision to hide the inconsistency.
+    public static function assertStoredRevisionState(array $member): void {
+        $revision = $member['revision'] ?? null;
+        if ((!is_int($revision) && (!is_string($revision) || !preg_match('/^[1-9][0-9]{0,15}$/D', $revision))) ||
+            filter_var($revision, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>9007199254740991]]) === false ||
+            !in_array($member['level'] ?? null, self::LEVELS, true) ||
+            !in_array($member['suspended'] ?? null, [0, 1, '0', '1', false, true], true) ||
+            !is_string($member['joined_on'] ?? null) || !is_string($member['expires_on'] ?? null) ||
+            !self::hasMinimumTerm($member['joined_on'], $member['expires_on'])) {
+            throw new RuntimeException('invalid_membership_record');
+        }
+        if ((int) $revision === 1 && ($member['level'] !== 'reader' || (bool) $member['suspended'] ||
+            $member['expires_on'] !== self::anniversary($member['joined_on']))) {
+            throw new RuntimeException('invalid_membership_record');
+        }
+    }
+
     public static function issue(string $number, string $country, string $today): array {
         // Number allocation and uniqueness must be enforced in storage.
         if (!preg_match('/^AT-[0-9]{6,18}$/D', $number) || !self::validCountry($country)) {

@@ -89,6 +89,7 @@ final class ATN_Community_Store {
             !ATN_Community_Membership::hasMinimumTerm($row['joined_on'], $row['expires_on'])) {
             throw new RuntimeException('invalid_membership_record');
         }
+        ATN_Community_Membership::assertStoredRevisionState($row);
         return [
             'number' => 'AT-' . str_pad($id, 6, '0', STR_PAD_LEFT),
             'country' => $row['country'],
@@ -145,12 +146,14 @@ final class ATN_Community_Store {
         return $renewed;
     }
 
+    // Select revision for integrity validation only; never return it publicly.
     // No owner data or token is selected by the public verification query.
     public function publicByToken(string $token, string $today): ?array {
         if (!preg_match('/^[a-f0-9]{64}$/D', $token)) { return null; }
-        $row = $this->read("SELECT level,joined_on,expires_on,suspended FROM {$this->table}
+        $row = $this->read("SELECT level,joined_on,expires_on,suspended,revision FROM {$this->table}
             WHERE verification_token = %s LIMIT 1", $token);
         if ($row === null) { return null; }
+        ATN_Community_Membership::assertStoredRevisionState($row);
         return ATN_Community_Membership::publicProjection($row, $today);
     }
 }

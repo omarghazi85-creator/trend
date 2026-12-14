@@ -15,7 +15,7 @@ class StoreDB {
   [$sql,$args]=json_decode($prepared,true);
   if(strpos($sql,'WHERE user_id')!==false)return $this->rows[$args[0]]??null;
   foreach($this->rows as $r)if($r['verification_token']===$args[0])
-   return array_intersect_key($r,array_flip(['level','joined_on','expires_on','suspended']));
+   return array_intersect_key($r,array_flip(['level','joined_on','expires_on','suspended','revision']));
   return null;
  }
  function query($prepared){
@@ -68,7 +68,7 @@ test('public token lookup rejects malformed input without SQL and selects only p
  const [bad,count,view,missing,calls]=run("$a=$s->issueForVerifiedOwner(7,'SA','2026-12-04');$n=count($db->calls);$bad=$s->publicByToken('bad','2026-12-04');$count=count($db->calls)-$n;$view=$s->publicByToken($a['verification_token'],'2027-12-04');$missing=$s->publicByToken(str_repeat('f',64),'2026-12-04');echo json_encode([$bad,$count,$view,$missing,$db->calls]);");
  assert.equal(bad,null);assert.equal(count,0);assert.equal(missing,null);
  assert.deepEqual(view,{level:'reader',status:'expired',expires_on:'2027-12-04'});
- assert.match(calls.at(-1)[0],/SELECT level,joined_on,expires_on,suspended FROM/);
+ assert.match(calls.at(-1)[0],/SELECT level,joined_on,expires_on,suspended,revision FROM/);
 });
 test('allocation collision and database errors never return another membership',()=>{
  const errors=run("$db->collision=true;$errors=[];try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->collision=false;$db->fail=true;try{$s->issueForVerifiedOwner(7,'SA','2026-12-04');}catch(RuntimeException $e){$errors[]=$e->getMessage();}$db->last_error='db error';try{$s->findForOwner(7);}catch(RuntimeException $e){$errors[]=$e->getMessage();}echo json_encode($errors);");
@@ -94,12 +94,12 @@ test('owner lookup and renewal reject corrupt storage values before any update',
 test('owner lookup preserves normal database flags, levels and numeric revisions',()=>{
  const out=run(`$s->issueForVerifiedOwner(7,'SA','2026-12-04');$out=[];
  foreach(ATN_Community_Membership::LEVELS as $level)foreach([0,'0',false,1,'1',true] as $flag)
- foreach([1,'1'] as $rev){$db->rows[7]['level']=$level;$db->rows[7]['suspended']=$flag;$db->rows[7]['revision']=$rev;
+ foreach([2,'2'] as $rev){$db->rows[7]['level']=$level;$db->rows[7]['suspended']=$flag;$db->rows[7]['revision']=$rev;
  $m=$s->findForOwner(7);$out[]=[$m['level'],$m['suspended'],$m['revision']];}
  echo json_encode($out);`);
  assert.equal(out.length,60);
  const levels=['reader','participant','contributor','distinguished','honorary'];
- out.forEach((row:any,i:number)=>assert.deepEqual(row,[levels[Math.floor(i/12)],i%12>=6,1]));
+ out.forEach((row:any,i:number)=>assert.deepEqual(row,[levels[Math.floor(i/12)],i%12>=6,2]));
 });
 
 test('owner card identity rejects malformed IDs, dates, countries and verification tokens before writes',()=>{
@@ -143,4 +143,21 @@ test('short initial annual terms fail owner, renewal and public reads without an
  echo json_encode([$bad,$good['expires_on'],count(array_filter($db->calls,fn($c)=>$c[0]==='update'))]);`);
  assert.deepEqual(bad,Array(12).fill('invalid_membership_record'));
  assert.equal(good,'2025-02-28');assert.equal(updates,0);
+});
+
+test('initial revision rejects impossible promotions, suspensions and extended terms before owner or public certification',()=>{
+ const [errors,good,updates]=run(`$s->issueForVerifiedOwner(7,'KM','2024-02-29');$base=$db->rows[7];$out=[];
+ foreach([['level'=>'participant'],['suspended'=>'1'],['expires_on'=>'2025-03-01'],['expires_on'=>'2026-02-28']] as $bad){
+  $db->rows[7]=array_replace($base,$bad);
+  foreach([fn()=>$s->findForOwner(7),fn()=>$s->renewForOwner(7,'2026-02-28',1),fn()=>$s->publicByToken($base['verification_token'],'2024-02-29')] as $f){
+   try{$f();$out[]='unexpected';}catch(RuntimeException $e){$out[]=$e->getMessage();}
+  }
+ }
+ $db->rows[7]=$base;$good=[$s->findForOwner(7),$s->publicByToken($base['verification_token'],'2024-02-29')];
+ $db->rows[7]=array_replace($base,['revision'=>'2','level'=>'participant','expires_on'=>'2026-02-28']);
+ $good[]=$s->publicByToken($base['verification_token'],'2024-02-29');
+ echo json_encode([$out,$good,count(array_filter($db->calls,fn($c)=>$c[0]==='update'))]);`);
+ assert.deepEqual(errors,Array(12).fill('invalid_membership_record'));assert.equal(updates,0);
+ assert.equal(good[0].revision,1);assert.deepEqual(good[1],{level:'reader',status:'active',expires_on:'2025-02-28'});
+ assert.deepEqual(good[2],{level:'participant',status:'active',expires_on:'2026-02-28'});
 });

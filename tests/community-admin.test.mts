@@ -123,3 +123,13 @@ test('administrator decisions cannot persist an audit actor outside the exact br
  assert.deepEqual(before,[]);assert.equal(result.changed,true);
  assert.equal(audit[0].actor_user_id,Number.MAX_SAFE_INTEGER);
 });
+
+test('administration cannot legitimize an impossible initial state by recording another decision',()=>{
+ const [errors,logs]=run(`$base=$db->row;$out=[];
+ foreach([['level'=>'participant'],['suspended'=>'1'],['expires_on'=>'2028-12-05']] as $bad){
+  $db->row=array_replace($base,$bad);
+  $out[]=failure(fn()=>$a->decide('POST','ok','AT-000007',1,'level','honorary'));
+ }
+ echo json_encode([$out,$db->audit]);`);
+ assert.deepEqual(errors,Array(3).fill('membership_storage_error'));assert.deepEqual(logs,[]);
+});

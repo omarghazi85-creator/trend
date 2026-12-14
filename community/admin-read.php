@@ -126,6 +126,8 @@ final class ATN_Community_Admin_Read {
             throw new RuntimeException('membership_storage_error');
         }
         $suspended = $this->suspension($r['suspended'] ?? null);
+        try { ATN_Community_Membership::assertStoredRevisionState($r); }
+        catch (RuntimeException $e) { throw new RuntimeException('membership_storage_error'); }
         return ['number'=>$number,'country'=>$this->country($r['country'] ?? null),'level'=>$this->level($r['level'] ?? null),
             'joined_on'=>$joined,'expires_on'=>$expires,
             'suspended'=>$suspended,'revision'=>$this->positiveSafeInteger($r['revision'] ?? null),

@@ -116,6 +116,7 @@ final class ATN_Community_Admin {
             $today = (new DateTimeImmutable('@' . $now))
                 ->setTimezone(new DateTimeZone('Asia/Riyadh'))->format('Y-m-d');
             try {
+                ATN_Community_Membership::assertStoredRevisionState($row);
                 ATN_Community_Membership::status($row, $today);
             } catch (InvalidArgumentException | RuntimeException $e) {
                 throw new RuntimeException('membership_storage_error');

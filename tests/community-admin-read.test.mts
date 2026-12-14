@@ -157,3 +157,14 @@ test('lookahead records must be valid and advancing before issuing next-page cur
  assert.equal(good[0].items.length,1);assert.equal(good[0].next,'AT-000007');
  assert.equal(good[1].items.length,1);assert.equal(good[1].next,2);
 });
+
+test('administrative member projections reject impossible initial revisions',()=>{
+ const errors=run(`$base=$db->members[0];$out=[];
+ foreach([['level'=>'honorary'],['suspended'=>'1'],['expires_on'=>'2028-12-05']] as $bad){
+  $db->members[0]=array_replace($base,['revision'=>'1'],$bad);
+  $out[]=failure(fn()=>$r->find('AT-000007'));
+  $out[]=failure(fn()=>$r->members());
+ }
+ echo json_encode($out);`);
+ assert.deepEqual(errors,Array(6).fill('membership_storage_error'));
+});

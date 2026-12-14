@@ -10,7 +10,7 @@ class VerifyDB {
  function get_row($prepared,$mode){$this->reads++;[$sql,$args]=json_decode($prepared,true);
   if($args[0]!==str_repeat('a',64))return null;return $this->row;}
 }
-$db=new VerifyDB();$db->row=['level'=>'contributor','joined_on'=>'2026-12-04','expires_on'=>'2027-12-04','suspended'=>0,'email'=>'private@example.com','user_id'=>9,'verification_token'=>str_repeat('a',64)];
+$db=new VerifyDB();$db->row=['level'=>'contributor','revision'=>'2','joined_on'=>'2026-12-04','expires_on'=>'2027-12-04','suspended'=>0,'email'=>'private@example.com','user_id'=>9,'verification_token'=>str_repeat('a',64)];
 $store=new ATN_Community_Store($db);$quotaCalls=0;$allow=true;$now=strtotime('2027-12-03T21:00:00Z');
 $v=new ATN_Community_Verification($store,function()use(&$quotaCalls,&$allow){$quotaCalls++;if($allow===null)throw new RuntimeException('secret failure');return $allow;},function()use(&$now){return $now;});
 `;

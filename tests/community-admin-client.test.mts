@@ -239,3 +239,37 @@ test('contradictory same-revision audit events invalidate decision authorization
   assert.equal(JSON.parse(f.calls[3].options.body).nonce,'fresh');
  }
 });
+
+
+test('terminal audit across renewal gaps validates state without additional requests',async()=>{
+ const current={...m,level:'participant',revision:4};
+ const expected={number:current.number,revision:current.revision};
+ for(const mismatch of [{new_level:'contributor'},{new_suspended:true}]){
+  const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items:[{...row,...mismatch}],next:null}},
+   {data:{member:current,decision_nonce:'fresh'}},{data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
+  await f.client.find(current.number);
+  await assert.rejects(f.client.history(current.number),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('suspend',undefined,expected),/refresh_required/);
+  assert.equal(f.calls.length,2);
+  await f.client.find(current.number);
+  await f.client.decide('suspend',undefined,expected);
+  assert.equal(f.calls.length,4);
+  assert.equal(JSON.parse(f.calls[3].options.body).nonce,'fresh');
+ }
+ const good=fixture([{data:{member:current,decision_nonce:'current'}},{data:{items:[row],next:null}},
+  {data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
+ await good.client.find(current.number);
+ await good.client.history(current.number);
+ await good.client.decide('suspend',undefined,expected);
+ assert.equal(good.calls.length,3);
+ const partial=fixture([{data:{member:current,decision_nonce:'current'}},
+  {data:{items:[{...row,new_level:'contributor'}],next:2}},
+  {data:{items:[{...row,revision:3,old_level:'contributor'}],next:null}},
+  {data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
+ await partial.client.find(current.number);
+ const first=await partial.client.history(current.number,0,1);
+ assert.equal(first.next,2);
+ await partial.client.history(current.number,first.next!,1);
+ await partial.client.decide('suspend',undefined,expected);
+ assert.equal(partial.calls.length,4);
+});

@@ -106,6 +106,14 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        // when two successful reads disagree about that exact revision.
        if(selected&&selected.number===n&&result.items.some(e=>e.revision===selected.revision&&
           (e.new_level!==selected.level||e.new_suspended!==selected.suspended)))bad();
+       // Renewals advance the revision but do not change level or suspension.
+       // If this is the final nonempty audit page, its last resulting state
+       // must also agree with a later selected revision. Intermediate pages
+       // cannot establish that invariant because more decisions may follow.
+       const tail=result.items.at(-1);
+       if(selected&&selected.number===n&&result.next===null&&tail&&
+          tail.revision<selected.revision&&
+          (tail.new_level!==selected.level||tail.new_suspended!==selected.suspended))bad();
        // A different audit target or a newer revision invalidates a previously
        // confirmed selection. Require a fresh exact lookup before any write.
        if(selected&&(selected.number!==n||result.items.some(e=>e.revision>selected.revision))){

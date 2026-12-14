@@ -656,7 +656,8 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Treat it as an explicit source URL, not a free-text metadata label.
   // Require a screened absolute HTTPS base even inside XML attribute groups.
   // Some XML-to-JSON adapters flatten namespace separators or use camelCase.
-  if(/^xml(?::|_|-|\.)?base$/iu.test(destinationKey.replace(/^@_?/u,''))){
+  if(/^xml(?::|_|-|\.)?base$/iu.test(destinationKey.replace(/^@_?/u,''))||
+     (feedNamespace==='xml'&&/^base$/iu.test(destinationKey.replace(/^@_?/u,'')))){
    return isEditorialSourceUrlAllowed(entry);
   }
   // Plural URL aliases are destinations, not free-text metadata.
@@ -943,7 +944,7 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   const htmlElementWrapper=(htmlElement.test(markupElementName)||staticSvgElement.test(markupElementName))&&markupContext;
   // Preserve explicit feed namespace grouping only through direct children,
   // repeated elements and attribute dictionaries, not unrelated metadata.
-  const nextFeedNamespace=(htmlElementWrapper||/^(?:svg|xhtml)$/iu.test(compactDestinationKey))?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html)$/iu.test(compactDestinationKey)
+  const nextFeedNamespace=(htmlElementWrapper||/^(?:svg|xhtml)$/iu.test(compactDestinationKey))?'html':/^(?:jsonfeed|atom|rdf|rss|wfw|og|opengraph|twitter|html|xml)$/iu.test(compactDestinationKey)
    ?compactDestinationKey.toLowerCase()
    :feedNamespace==='twitter'&&/^player$/iu.test(compactDestinationKey)?'twitterplayer'
    :attributeGroup?feedNamespace:'';

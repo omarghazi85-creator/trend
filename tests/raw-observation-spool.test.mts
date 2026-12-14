@@ -1312,3 +1312,37 @@ test('inline XML Base cannot bypass raw observation admission or historical repl
   assert.equal(await readFile(join(directory,name),'utf8'),historical);
  }
 }));
+
+
+test('namespace-grouped XML Base is screened before raw storage and historical replay',()=>withDirectory(async directory=>{
+ const safe='https://news.example.com/section/';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const clean=row(country);
+  const wrappers=[
+   (base:unknown)=>({xml:{base}}),
+   (base:unknown)=>({xml:{'@_base':base}}),
+   (base:unknown)=>({xml:{$:{base}}}),
+   (base:unknown)=>({xml:{_attributes:{base}}})
+  ];
+  const valid=[...wrappers.map(wrap=>({...clean,extra:wrap(safe)})),
+   {...clean,extra:{base:'Market base'}}];
+  const invalid=wrappers.flatMap(wrap=>['/relative','//news.example.com/path',
+   'http://news.example.com/path','https://localhost/path',
+   'https://onlyfans.com/path',false,{url:safe}].map(base=>({...clean,extra:wrap(base)})));
+  for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
+  for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));
+  const input=batch(country,[...valid,...invalid]);
+  const stored=await persistRawObservationBatch(directory,input);
+  assert.equal(stored.accepted,valid.length,country);
+  assert.equal(stored.rejected,invalid.length,country);
+  const raw=JSON.parse(await readFile(stored.file!,'utf8'));
+  assert.equal(raw.rows.length,valid.length,country);
+  for(const expected of valid)assert.ok(raw.rows.some((record:unknown)=>isDeepStrictEqual(record,expected)),country);
+  const name=country+'-'+day+'-'+createHash('sha256').update(input).digest('hex')+'.json';
+  await writeFile(join(directory,name),input,{mode:0o600});
+  const replay=await replayRawObservationBatch(directory,name);
+  assert.equal(replay.accepted,valid.length,country);
+  assert.equal(replay.rejected,invalid.length,country);
+  assert.equal(await readFile(join(directory,name),'utf8'),input,country);
+ }
+}));

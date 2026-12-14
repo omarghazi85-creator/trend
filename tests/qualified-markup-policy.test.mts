@@ -27,6 +27,10 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'xhtml:poster':'https://example.com/poster.jpg','@_svg:style':'fill: red','xhtml:formaction':'https://example.com/form'}},
     {...base,extra:{'xhtml:srcset':'https://example.com/image.jpg 1x, https://example.com/image2.jpg 2x','svg:background':'https://example.com/market.jpg'}},
     {...base,extra:{metadata:{svgposter:'market illustration',xhtmlstyle:'editorial style'}}},
+    {...base,description:'<svg:path fill="url(#paint)" stroke="red"/> تقرير الأسواق'},
+    {...base,extra:{'svg:fill':'url(#paint)','@_svg:marker-end':'url(#arrow)'}},
+    {...base,extra:{'svg:path':{_attributes:{fill:'red',filter:'url(#shadow)'}}}},
+    {...base,extra:{metadata:{filter:'weekly report',stroke:'market illustration'}}},
    ];
    const invalid=[
     {...base,description:'<svg:animate/> تقرير الأسواق'},
@@ -51,6 +55,11 @@ test('qualified SVG and XHTML active elements cannot reach raw storage or histor
     {...base,extra:{'svg:background':'/relative/background.jpg'}},
     {...base,extra:{'xhtml:ping':'/relative/ping'}},
     {...base,extra:{'@_xhtml:cite':'/relative/cite'}},
+    {...base,description:'<svg:path filter="url(data:text/plain,blocked)"/> تقرير الأسواق'},
+    {...base,description:'<svg:path svg:marker-end="url(data:text/plain,blocked)"/> تقرير الأسواق'},
+    {...base,extra:{'svg:fill':'url(data:text/plain,blocked)'}},
+    {...base,extra:{'@_svg:clip-path':'url(data:text/plain,blocked)'}},
+    {...base,extra:{'svg:path':{_attributes:{filter:'url(data:text/plain,blocked)'}}}},
    ];
    for(const item of valid)assert.equal(isEditorialObservationAllowed(item),true,country+' '+JSON.stringify(item));
    for(const item of invalid)assert.equal(isEditorialObservationAllowed(item),false,country+' '+JSON.stringify(item));

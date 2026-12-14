@@ -208,6 +208,10 @@ const normalizeDestination=(value:string):string=>value.normalize('NFKC')
    .replace(/[\u0000-\u0020\u007f]|\p{Default_Ignorable_Code_Point}/gu,'')
    .toLowerCase();
  const unsafe=(value:string):boolean=>/^(?:javascript|vbscript|data|file|blob):/u.test(normalizeDestination(value));
+// SVG presentation attributes can carry CSS functional IRIs, not just colors.
+// Restrict this rule to real markup or explicitly identified markup metadata.
+const isSvgPresentationAttribute=(name:string):boolean=>
+ /^(?:fill|stroke|filter|clippath|mask|marker(?:start|mid|end)?|cursor)$/iu.test(name.replace(/[-_.]/gu,''));
 function hasUnsafeCssDestination(value:string):boolean {
    // Lazy background values can be either bare URLs or CSS url() expressions.
    if(unsafe(value))return true;
@@ -262,9 +266,12 @@ function hasUnsafeEmbeddedScheme(raw:string):boolean {
   // label mentioning xml:base is not mistaken for a real attribute.
   const markupAttributes=tag[0].replace(/^<\s*[a-z][^\s/>]*/iu,'');
   for(const attr of markupAttributes.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gu)){
-   if(attr[1].toLowerCase()!=='xml:base')continue;
-   const base=attr[2]??attr[3]??attr[4];
-   if(typeof base!=='string'||/[<>]/u.test(base)||!isEditorialSourceUrlAllowed(base))return true;
+   const name=attr[1].toLowerCase();
+   const value=attr[2]??attr[3]??attr[4];
+   if(name==='xml:base'){
+    if(typeof value!=='string'||/[<>]/u.test(value)||!isEditorialSourceUrlAllowed(value))return true;
+   }else if(isSvgPresentationAttribute(name.replace(/^(?:svg|xhtml|html):/u,''))&&
+      typeof value==='string'&&hasUnsafeCssDestination(value))return true;
   }
  }
  // A source can be embedded in responsive-image candidates, lazy-loading
@@ -736,7 +743,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Use the same executable-destination scanner as HTML markup. Do not
   // reinterpret an ordinary editorial field named style as CSS.
   const explicitStyle=/^(?:@_?(?:html[:_.-]?)?|html[:_.-]?)style$/iu.test(destinationKey);
-  if(explicitStyle||(qualifiedAttribute&&/^style$/iu.test(pluralDestinationKey))||((feedNamespace==='html'||xmlAttributeGroup)&&/^style$/iu.test(destinationKey))){
+  const explicitPresentation=(qualifiedAttribute&&isSvgPresentationAttribute(pluralDestinationKey))||
+   (feedNamespace==='html'&&isSvgPresentationAttribute(eventName));
+  if(explicitStyle||explicitPresentation||(qualifiedAttribute&&/^style$/iu.test(pluralDestinationKey))||((feedNamespace==='html'||xmlAttributeGroup)&&/^style$/iu.test(destinationKey))){
    if(entry===undefined||entry===null||entry==='')return true;
    if(typeof entry!=='string'||entry.length>4096)return false;
    const decodedStyle=decodeEditorialText(entry);

@@ -200,7 +200,7 @@ test('invalid administrator input clears previous decision authorization without
 
 
 test('audit navigation or a newer revision invalidates an earlier administrative confirmation',async()=>{
- const current={...m,revision:2};
+ const current={...m,level:'participant',revision:2};
  const expected={number:current.number,revision:current.revision};
  for(const [target,items] of [[current.number,[{...row,revision:3}]],['AT-000002',[]]] as const){
   const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items,next:null}},{data:{member:current,decision_nonce:'fresh'}},{data:{number:current.number,level:current.level,suspended:true,revision:3,changed:true}}]);
@@ -221,4 +221,21 @@ test('enrollment revision one is not an administrative audit event',async()=>{
  const f=fixture([{data:{items:[{...row,revision:1}],next:null}},{data:{items:[row],next:null}}]);
  await assert.rejects(f.client.history(m.number),/invalid_admin_response/);
  assert.deepEqual((await f.client.history(m.number)).items,[row]);
+});
+
+test('contradictory same-revision audit events invalidate decision authorization without additional requests',async()=>{
+ const current={...m,level:'participant',revision:2};
+ const expected={number:current.number,revision:current.revision};
+ for(const mismatch of [{new_level:'contributor'},{new_suspended:true}]){
+  const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items:[{...row,...mismatch}],next:null}},
+   {data:{member:current,decision_nonce:'fresh'}},{data:{number:current.number,level:current.level,suspended:true,revision:3,changed:true}}]);
+  await f.client.find(current.number);
+  await assert.rejects(f.client.history(current.number),/invalid_admin_response/);
+  await assert.rejects(f.client.decide('suspend',undefined,expected),/refresh_required/);
+  assert.equal(f.calls.length,2);
+  await f.client.find(current.number);
+  await f.client.decide('suspend',undefined,expected);
+  assert.equal(f.calls.length,4);
+  assert.equal(JSON.parse(f.calls[3].options.body).nonce,'fresh');
+ }
 });

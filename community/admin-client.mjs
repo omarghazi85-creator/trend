@@ -101,6 +101,11 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
      return exclusive(async()=>{
        limitValue(limit);if(!number(n)||!integer(after,0))throw new TypeError('invalid_history_query');
        const result=page(await request('members/'+n+'/history',{after_revision:after,limit}),limit,event,e=>e.revision,after);
+       // An audit event at the selected revision must describe the same
+       // resulting administrative state. Never keep a decision authorized
+       // when two successful reads disagree about that exact revision.
+       if(selected&&selected.number===n&&result.items.some(e=>e.revision===selected.revision&&
+          (e.new_level!==selected.level||e.new_suspended!==selected.suspended)))bad();
        // A different audit target or a newer revision invalidates a previously
        // confirmed selection. Require a fresh exact lookup before any write.
        if(selected&&(selected.number!==n||result.items.some(e=>e.revision>selected.revision))){

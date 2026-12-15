@@ -118,6 +118,11 @@ export function mountAdminDashboard(root,options={}){
   return run(async()=>{authorized=false;await client.decide(p.action,p.level,p.member);if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
  });
  async function loadHistory(after){
+  // A silently changed lookup target must invalidate the private selection
+  // before requesting either the first or a subsequent audit page.
+  if(!member||query.value.trim()!==member.number){
+   clearMember();message.textContent='تغير رقم البحث. أعد الاستعلام.';return;
+  }
   clearDecision();historyCursor=null;audit.replaceChildren();
   const target=member;
   const p=await client.history(target.number,after,20);

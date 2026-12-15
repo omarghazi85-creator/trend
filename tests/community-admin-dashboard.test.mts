@@ -309,3 +309,30 @@ test('silent choice divergence at confirmation requires a fresh review even afte
   assert.equal(JSON.parse(f.calls[1].opts.body).level,'participant');
  }
 });
+
+test('silent target divergence before an audit request clears the selection without requesting the old member',async()=>{
+ const current={...m,revision:30};
+ const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
+ const full={items:Array.from({length:20},(_,i)=>({...row,revision:i+2})),next:21};
+ for(const pagination of [false,true]){
+  const f=fixture([{member:current,decision_nonce:'old'},...(pagination?[full]:[]),{member:current,decision_nonce:'fresh'},full]);
+  f.query.value=m.number;await f.find.click();
+  if(pagination){await f.history.click();assert.equal(f.more.hidden,false);}
+  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+  f.query.value='AT-000002';const before=f.calls.length;
+  await (pagination?f.more:f.history).click();
+  assert.equal(f.calls.length,before);assert.equal(f.details.hidden,true);
+  assert.equal(f.more.hidden,true);assert.equal(f.audit.children.length,0);
+  assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+  f.query.value=m.number;await f.history.click();await f.apply.click();
+  assert.equal(f.calls.length,before);
+  await f.find.click();await f.history.click();
+  assert.equal(f.calls.length,before+2);assert.equal(f.details.hidden,false);
+  assert.equal(f.audit.children.length,20);
+ }
+});
+test('whitespace-only silent edits preserve the explicit audit lookup',async()=>{
+ const f=fixture([found,{items:[],next:null}]);
+ f.query.value=m.number;await f.find.click();f.query.value=' '+m.number+' ';
+ await f.history.click();assert.equal(f.calls.length,2);assert.equal(f.details.hidden,false);
+});

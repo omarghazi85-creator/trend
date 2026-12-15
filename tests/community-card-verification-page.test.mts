@@ -281,3 +281,31 @@ test('a silently ignored history replacement prevents verification and leaves no
  assert.equal(JSON.stringify(f.root.children).includes(token),false);
  unmountCardVerification(f.root);
 });
+
+test('a pending verification never renders under a new destination before hashchange is dispatched',async()=>{
+ for(const change of ['scan','malformed','query','path']){
+  const f=fixture(), sent=[];
+  let finish;
+  const nextToken='c'.repeat(64);
+  const opts={...f,send:(_url,options)=>{
+   const value=JSON.parse(options.body).token;sent.push(value);
+   return value===token?new Promise(resolve=>{finish=resolve}):Promise.resolve(response({...member,status:'suspended'}));
+  }};
+  const pending=mountCardVerification(f.root,opts);
+  const old=f.root.children[0];
+  if(change==='scan')f.location.hash='#token='+nextToken;
+  else if(change==='malformed')f.location.hash='#bad';
+  else if(change==='query')f.location.search='?other=1';
+  else f.location.pathname='/other/';
+  finish(response(member));await pending;
+  assert.equal(old.children[2].hidden,true,change);
+  assert.deepEqual(old.children[2].children.filter(n=>n.tag==='dd').map(n=>n.textContent),['','',''],change);
+  assert.deepEqual(sent,[token]);
+  if(change==='scan'){
+   f.page.changeHash();await mountCardVerification(f.root,opts);
+   assert.deepEqual(sent,[token,nextToken]);
+   assert.equal(f.root.children[0].children[2].children.filter(n=>n.tag==='dd')[1].textContent,'معلقة');
+  }
+  unmountCardVerification(f.root);
+ }
+});

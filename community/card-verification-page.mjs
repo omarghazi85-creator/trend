@@ -113,8 +113,12 @@ export function mountCardVerification(root, {location, history, endpoint, send})
     const controller = new AbortController();
     record.controller = controller;
     try {
-      display(await verifyCard(token,endpoint,origin,(url,options) =>
-        (send ?? globalThis.fetch)(url,{...options,signal:controller.signal})));
+      const result = await verifyCard(token,endpoint,origin,(url,options) =>
+        (send ?? globalThis.fetch)(url,{...options,signal:controller.signal}));
+      // A new fragment may already be present before its queued hashchange
+      // event runs. Never render the previous card under that new destination.
+      if (location.hash || location.origin !== origin || location.pathname !== path || location.search) return;
+      display(result);
     } finally {
       if (record.controller === controller) record.controller = null;
     }

@@ -26,7 +26,8 @@ export async function replayRawObservationBatch(directory:string,filename:string
  try{
   const info=await handle.stat();
   if(!info.isFile()||info.size<1||info.size>RAW_OBSERVATION_MAX_STORED_BYTES)throw new Error('invalid_raw_batch_size');
-  if((info.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
+  // Refuse aliased private batches, including a transient ingest hard link.
+  if(info.nlink!==1||(info.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
   const bytes=Buffer.alloc(info.size+1);
   let offset=0;
   while(offset<bytes.length){
@@ -35,6 +36,9 @@ export async function replayRawObservationBatch(directory:string,filename:string
    offset+=bytesRead;
   }
   if(offset!==info.size)throw new Error('invalid_raw_batch_size');
+  const after=await handle.stat();
+  if(after.nlink!==1||(after.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
+  if(after.size!==info.size)throw new Error('invalid_raw_batch_size');
   body=bytes.subarray(0,offset);
  }finally{await handle.close();}
  if(createHash('sha256').update(body).digest('hex')!==digest)throw new Error('raw_batch_digest_mismatch');

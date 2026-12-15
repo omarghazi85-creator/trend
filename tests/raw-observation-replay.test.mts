@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod,link,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -162,5 +162,21 @@ test('Podcast artwork destinations are screened before raw persistence and on hi
   assert.equal(replay.rejected,blocked.length);
   assert.deepEqual(replay.snapshot,current.snapshot);
   assert.equal(await readFile(join(directory,name),'utf8'),body);
+ }
+}));
+
+
+test('raw replay refuses aliased historical batches without changing either path',()=>withDirectory(async root=>{
+ const directory=join(root,'private');await mkdir(directory,{mode:0o700});
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const body=JSON.stringify({country,day,rows:[row(country)]});
+  const name=await historical(directory,country,body);
+  const file=join(directory,name),alias=join(root,country+'.json');
+  await link(file,alias);
+  await assert.rejects(replayRawObservationBatch(directory,name),/invalid_raw_batch_permissions/);
+  assert.equal(await readFile(file,'utf8'),body);
+  assert.equal(await readFile(alias,'utf8'),body);
+  await unlink(alias);
+  assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
  }
 }));

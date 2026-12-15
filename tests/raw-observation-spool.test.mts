@@ -2,7 +2,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
-import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,link,type FileHandle} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,link,rename,utimes,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch,RAW_OBSERVATION_MAX_BYTES,RAW_OBSERVATION_MAX_STORED_BYTES} from '../src/raw-observation-spool.mts';
@@ -1382,4 +1382,46 @@ test('retry rechecks permissions after syncing existing matching bytes',t=>withD
  await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
  assert.deepEqual(await readFile(stored.file!),before);
  assert.equal((await readdir(directory)).length,1);
+}));
+
+test('raw retry refuses same-size rewrites and replaced pathnames during sync in six countries',t=>withDirectory(async directory=>{
+ const probe=await open(join(directory,'probe'),'wx',0o600);
+ const prototype=Object.getPrototypeOf(probe);
+ const originalSync=prototype.sync;
+ await probe.close();
+ await unlink(join(directory,'probe'));
+ let target:{file:string;dev:number;ino:number;kind:'rewrite'|'rename';corrupt:Buffer}|null=null;
+ t.mock.method(prototype,'sync',async function(this:FileHandle){
+  await originalSync.call(this);
+  const info=await this.stat();
+  const current=target;
+  if(!current||!info.isFile()||info.dev!==current.dev||info.ino!==current.ino)return;
+  target=null;
+  if(current.kind==='rename'){
+   await rename(current.file,current.file+'.original');
+   await writeFile(current.file,current.corrupt,{mode:0o600});
+  }else{
+   await writeFile(current.file,current.corrupt);
+   // Ensure a deterministic timestamp difference on coarse filesystems too.
+   await utimes(current.file,100,100);
+  }
+ });
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const kind of ['rewrite','rename'] as const){
+   const input=batch(country,[{...row(country),term:'أخبار الأسواق المحلية '+kind}]);
+   const stored=await persistRawObservationBatch(directory,input);
+   const file=stored.file!;
+   const original=await readFile(file);
+   const corrupt=Buffer.alloc(original.length,120);
+   const stat=await lstat(file);
+   target={file,dev:stat.dev,ino:stat.ino,kind,corrupt};
+   await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/,country+' '+kind);
+   assert.equal(target,null);
+   assert.deepEqual(await readFile(file),corrupt);
+   if(kind==='rename')assert.deepEqual(await readFile(file+'.original'),original);
+   await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+  }
+ }
+ assert.equal((await readdir(directory)).length,18);
+ assert.equal((await readdir(directory)).some(name=>name.startsWith('.raw-')),false);
 }));

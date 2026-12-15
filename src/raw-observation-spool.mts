@@ -72,7 +72,17 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
   // An existing matching file must itself be durable before acknowledging a retry.
   await handle.sync();
   const after=await handle.stat();
-  return after.isFile()&&after.nlink===1&&(after.mode&0o077)===0&&after.size===expected.length;
+  // A same-size rewrite or a renamed file must not receive a successful
+  // retry acknowledgement merely because the opened descriptor is still valid.
+  const unchanged=(stat:typeof info)=>stat.isFile()&&stat.nlink===1&&
+   (stat.mode&0o077)===0&&stat.size===expected.length&&stat.dev===info.dev&&
+   stat.ino===info.ino&&stat.mtimeMs===info.mtimeMs&&stat.ctimeMs===info.ctimeMs;
+  if(!unchanged(after))return false;
+  const named=await lstat(file).catch(error=>{
+   if(['ENOENT','ENOTDIR'].includes((error as NodeJS.ErrnoException).code??''))return null;
+   throw error;
+  });
+  return named!==null&&unchanged(named);
  }finally{await handle.close();}
 }
 

@@ -454,6 +454,10 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
  for(const country of countries){
   const rejected=[
    '<span hidden>'+country+'</span>',
+   '<details><summary>خبر</summary>'+country+'</details>',
+   '<dialog>'+country+'</dialog>',
+   '<select><option>'+country+'</option></select>',
+   '<datalist>'+country+'</datalist>',
    '<b HIDDEN="false">'+country+'</b>',
    '<span title="safe > label"hidden>'+country+'</span>',
    '<span style="color:red; display: none !important">'+country+'</span>',

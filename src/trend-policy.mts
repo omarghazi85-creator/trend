@@ -972,7 +972,9 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
 function hasUnusableTitleMarkup(value:string):boolean {
  const decoded=decodeEditorialText(value);
  if(decoded===null)return true;
- if(/<\s*\/?\s*(?:style|template|noscript|head|title|textarea|iframe)\b/iu.test(decoded))return true;
+ // Interactive controls and disclosure widgets are not headline formatting:
+ // their text may be hidden, selected, or rendered only on user interaction.
+ if(/<\s*\/?\s*(?:style|template|noscript|head|title|textarea|iframe|details|summary|dialog|select|option|optgroup|datalist)(?=[\s/>])/iu.test(decoded))return true;
  // A hidden element is not a visible headline. Reject it rather than
  // flattening its contents into a different label in the public archive.
  // Consume complete quoted values before examining attribute names.

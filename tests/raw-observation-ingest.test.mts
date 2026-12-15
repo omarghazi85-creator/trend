@@ -43,13 +43,18 @@ test('external handoff rejects oversized, malformed and invalid UTF-8 input with
  const tooLarge=' '.repeat(RAW_OBSERVATION_MAX_BYTES+1);
  // JSON.parse would accept a replacement character inside a string if UTF-8 decoding were not fatal.
  const invalidUtf8=Buffer.concat([Buffer.from(JSON.stringify({country:'sd',day,rows:[{...row('sd'),description:'MARKER'}]}).split('MARKER')[0]),Buffer.from([0xff]),Buffer.from(JSON.stringify({country:'sd',day,rows:[{...row('sd'),description:'MARKER'}]}).split('MARKER')[1])]);
- for(const [input,expected] of [[malformed,'raw_ingest_failed'],[tooLarge,'payload_too_large'],[invalidUtf8,'raw_ingest_failed']] as const){
+ // Malformed grammar and duplicate decoded keys share the parser's fixed
+ // invalid_batch code. UTF-8 decoding errors remain a separate generic failure.
+ const duplicate='{"country":"sd","co\\u0075ntry":"'+marker+'","day":"'+day+'","rows":[]}';
+ const invalidShape=JSON.stringify({country:'sd',day,rows:marker});
+ for(const [input,expected] of [[malformed,'invalid_batch'],[duplicate,'invalid_batch'],[invalidShape,'invalid_batch'],[tooLarge,'payload_too_large'],[invalidUtf8,'raw_ingest_failed']] as const){
   const result=run(directory,input);
   assert.equal(result.status,1,result.stderr);
   assert.equal(result.stdout,'');
   assert.deepEqual(JSON.parse(result.stderr),{error:expected});
   assert.equal(result.stderr.includes(marker),false);
   assert.equal(result.stderr.includes(directory),false);
+  assert.deepEqual(await readdir(directory),[]);
  }
  assert.deepEqual(await readdir(directory),[]);
 }));

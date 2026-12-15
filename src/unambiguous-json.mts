@@ -2,7 +2,10 @@
  * JSON.parse first validates the grammar. The bounded input is then scanned
  * without recursion, with an independent key set for each object. */
 export function parseUnambiguousJson(body:string,errorCode:string):unknown {
- const parsed:unknown=JSON.parse(body);
+ let parsed:unknown;
+ // Native JSON.parse syntax errors may echo private provider text. Keep
+ // malformed grammar and duplicate keys on the same caller-defined boundary.
+ try{parsed=JSON.parse(body);}catch{throw new Error(errorCode);}
  const containers:Array<Set<string>|null>=[];
  const tokens=/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/gu;
  const colon=/[\t\n\r ]*:/y;

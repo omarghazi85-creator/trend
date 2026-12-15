@@ -814,8 +814,17 @@ function isEditorialStructuredFeedFieldAllowed(value:unknown, budget:{nodes:numb
   // Scope this to the iTunes namespace; generic editorial labels stay intact.
   if(/^itunes:?explicit$/iu.test(compactDestinationKey)||(itunesNamespace&&/^explicit$/iu.test(compactDestinationKey))){
    if(entry===undefined||entry===null||entry===false)return true;
-   if(typeof entry!=='string')return false;
-   const rating=entry.trim().toLowerCase();
+   // XML adapters may wrap a plain text element in the character-data key.
+   // Admit only an unambiguous scalar wrapper: conflicting attributes,
+   // extra fields and repeated ratings must remain fail-closed.
+   let ratingValue:unknown=entry;
+   if(typeof entry==='object'&&!Array.isArray(entry)){
+    const keys=Object.keys(entry);
+    if(keys.length!==1||keys[0]!=='_')return false;
+    ratingValue=(entry as Record<string,unknown>)._;
+   }
+   if(typeof ratingValue!=='string')return false;
+   const rating=ratingValue.trim().toLowerCase();
    return rating==='false'||rating==='no'||rating==='clean';
   }
   // Apple Podcasts RSS artwork is an explicit destination even when an XML

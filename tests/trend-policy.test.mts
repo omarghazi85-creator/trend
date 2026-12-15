@@ -1002,3 +1002,25 @@ test('legacy semicolonless HTML punctuation is decoded before title admission in
   }
  }
 });
+
+
+test('accepts unambiguous clean iTunes XML text ratings without admitting explicit or conflicting metadata',async()=>{
+ const {makeTrendSnapshot}=await import('../src/trends.mts');
+ const day='2026-12-15';
+ const cases:[unknown,boolean][]=[
+  [{_:'no'},true],[{_:' CLEAN '},true],[{_:'false'},true],
+  [{_:'yes'},false],[{_:'explicit'},false],[{_:'no',extra:'yes'},false],
+  [{_:false},false],[{_:['no']},false],[['no'],false],
+  [false,true],['clean',true],[true,false],['yes',false],[null,true]
+ ];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const [rating,allowed] of cases){
+   const base={country,term:'نشرة الطقس',source:'rss',observedAt:day+'T08:00:00Z'};
+   for(const metadata of [{'itunes:explicit':rating},{itunes:{explicit:rating}}]){
+    const row={...base,...metadata};
+    assert.equal(filterTrendObservations([row]).length,Number(allowed),JSON.stringify(metadata));
+    assert.equal(makeTrendSnapshot(country,day,[row]).terms.length,Number(allowed),country+' '+JSON.stringify(metadata));
+   }
+  }
+ }
+});

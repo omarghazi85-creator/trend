@@ -25,19 +25,19 @@ test('administrator transport requires trusted same origin and explicit requests
 });
 test('decisions require an exact lookup nonce, use selected revision once, and do not retry',async()=>{
  const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{number:m.number,level:'participant',suspended:false,revision:2,changed:true}}]);
- await assert.rejects(client.decide('level','participant',{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,0);
+ await assert.rejects(client.decide('level','participant',m),/refresh_required/);assert.equal(calls.length,0);
  await client.list();await client.find(m.number);
- const result=await client.decide('level','participant',{number:m.number,revision:m.revision});assert.equal(result.revision,2);
+ const result=await client.decide('level','participant',m);assert.equal(result.revision,2);
  assert.equal(calls[2].options.method,'POST');
  assert.deepEqual(JSON.parse(calls[2].options.body),{nonce:'decision',number:m.number,revision:1,action:'level',level:'participant'});
  assert.ok(!calls[2].url.includes('decision_nonce'));
- await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
+ await assert.rejects(client.decide('suspend',undefined,m),/refresh_required/);assert.equal(calls.length,3);
 });
 test('stale administrator decision clears authorization without retry or leaking response',async()=>{
  const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{status:409,data:{error:'private details'}}]);
  await client.list();await client.find(m.number);
- await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);
- await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
+ await assert.rejects(client.decide('suspend',undefined,m),/refresh_required/);
+ await assert.rejects(client.decide('suspend',undefined,m),/refresh_required/);assert.equal(calls.length,3);
 });
 test('bounded cursor pages reject wrong member, malformed cursor and unapproved request inputs',async()=>{
  const {client,calls}=fixture([{data:{items:[m],next:'AT-000002',decision_nonce:'d'}},{data:{member:{...m,number:'AT-000002'}}}]);
@@ -64,8 +64,8 @@ test('disposed session rejects a late response and never issues further requests
 test('unexpected mutation result fails closed',async()=>{
  const {client,calls}=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{number:m.number,level:'honorary',suspended:false,revision:2,changed:true}}]);
  await client.list();await client.find(m.number);
- await assert.rejects(client.decide('level','participant',{number:m.number,revision:m.revision}),/invalid_admin_response/);
- await assert.rejects(client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);assert.equal(calls.length,3);
+ await assert.rejects(client.decide('level','participant',m),/invalid_admin_response/);
+ await assert.rejects(client.decide('suspend',undefined,m),/refresh_required/);assert.equal(calls.length,3);
 });
 
 
@@ -74,22 +74,22 @@ for(const status of [401,403]) test(`WordPress ${status} closes admin session an
   const denial={status,data:{error:'private server message'}};
   const f=fixture(action==='decide'?[listing,{data:{member:m,decision_nonce:'decision'}},denial]:[denial]);
   if(action==='decide'){await f.client.list();await f.client.find(m.number);}
-  if(action==='decide')await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/^Error: administrator_required$/);
+  if(action==='decide')await assert.rejects(f.client.decide('suspend',undefined,m),/^Error: administrator_required$/);
   else await assert.rejects(f.client.list(),/^Error: administrator_required$/);
   await assert.rejects(f.client.list(),/admin_session_closed/);
   await assert.rejects(f.client.find(m.number),/admin_session_closed/);
-  await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/admin_session_closed/);
+  await assert.rejects(f.client.decide('suspend',undefined,m),/admin_session_closed/);
   assert.equal(f.calls.length,action==='decide'?3:1);
  }
 });
 
  test('administrator decision cannot use a changed transport selection or revision instead of the confirmed target',async()=>{
- const expected={number:m.number,revision:m.revision};
+ const expected=m;
  for(const replacement of [{...m,number:'AT-000002'},{...m,revision:2}]){
   const f=fixture([listing,{data:{member:m,decision_nonce:'decision'}},{data:{member:replacement,decision_nonce:'decision'}}]);
   await f.client.list();await f.client.find(m.number);await f.client.find(replacement.number);
   await assert.rejects(f.client.decide('suspend',undefined,expected),/refresh_required/);
-  await assert.rejects(f.client.decide('suspend',undefined,{number:replacement.number,revision:replacement.revision}),/refresh_required/);
+  await assert.rejects(f.client.decide('suspend',undefined,replacement),/refresh_required/);
   assert.equal(f.calls.length,3);
  }
  for(const invalid of [undefined,null,{number:m.number,revision:0},{number:m.number,revision:'1'}]){
@@ -105,7 +105,7 @@ test('admin member list, lookup and audit reject dates outside the database cale
   const f=fixture([{data:{items:[invalid],next:null,decision_nonce:'d'}},{data:{member:invalid}}]);
   await assert.rejects(f.client.list(),/invalid_admin_response/);
   await assert.rejects(f.client.find(m.number),/invalid_admin_response/);
-  await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:m.revision}),/refresh_required/);
+  await assert.rejects(f.client.decide('suspend',undefined,m),/refresh_required/);
   assert.equal(f.calls.length,2);
  }
  for(const changed_at_utc of ['0000-01-01 00:00:00','0999-12-31 23:59:59']){
@@ -152,7 +152,7 @@ test('closing admin session does not abort completed reads or an in-flight decis
   return new Promise(resolve=>{finish=resolve;});
  }});
  await client.list();await client.find(m.number);
- const pending=client.decide('suspend',undefined,{number:m.number,revision:m.revision});
+ const pending=client.decide('suspend',undefined,m);
  client.dispose();assert.ok(reads.every(signal=>!signal.aborted));
  finish({ok:true,status:200,json:async()=>({number:m.number,level:m.level,suspended:true,revision:2,changed:true})});
  await assert.rejects(pending,/admin_session_closed/);
@@ -161,7 +161,7 @@ test('closing admin session does not abort completed reads or an in-flight decis
 });
 
 test('exact lookup authorizes one decision without listing, and missing or malformed lookup nonce invalidates prior authorization',async()=>{
- const expected={number:m.number,revision:m.revision};
+ const expected=m;
  const f=fixture([{data:{member:m,decision_nonce:'fresh'}},{data:{number:m.number,level:'reader',suspended:true,revision:2,changed:true}}]);
  await f.client.find(m.number);await f.client.decide('suspend',undefined,expected);
  assert.equal(f.calls.length,2);assert.equal(f.calls[0].url,'https://arabiatrend.com/wp-json/atn-community/v1/admin/members/'+m.number);
@@ -174,7 +174,7 @@ test('exact lookup authorizes one decision without listing, and missing or malfo
 });
 
 test('invalid administrator input clears previous decision authorization without issuing requests',async()=>{
- const expected={number:m.number,revision:m.revision};
+ const expected=m;
  const invalid:[(c:ReturnType<typeof createAdminClient>)=>Promise<unknown>,RegExp][]=[
   [c=>c.find('AT-000000'),/invalid_membership_number/],
   [c=>c.list('bad'),/invalid_membership_number/],
@@ -201,7 +201,7 @@ test('invalid administrator input clears previous decision authorization without
 
 test('audit navigation or a newer revision invalidates an earlier administrative confirmation',async()=>{
  const current={...m,level:'participant',revision:2};
- const expected={number:current.number,revision:current.revision};
+ const expected=current;
  for(const [target,items] of [[current.number,[{...row,revision:3}]],['AT-000002',[]]] as const){
   const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items,next:null}},{data:{member:current,decision_nonce:'fresh'}},{data:{number:current.number,level:current.level,suspended:true,revision:3,changed:true}}]);
   await f.client.find(current.number);await f.client.history(target);
@@ -225,7 +225,7 @@ test('enrollment revision one is not an administrative audit event',async()=>{
 
 test('contradictory same-revision audit events invalidate decision authorization without additional requests',async()=>{
  const current={...m,level:'participant',revision:2};
- const expected={number:current.number,revision:current.revision};
+ const expected=current;
  for(const mismatch of [{new_level:'contributor'},{new_suspended:true}]){
   const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items:[{...row,...mismatch}],next:null}},
    {data:{member:current,decision_nonce:'fresh'}},{data:{number:current.number,level:current.level,suspended:true,revision:3,changed:true}}]);
@@ -243,7 +243,7 @@ test('contradictory same-revision audit events invalidate decision authorization
 
 test('terminal audit across renewal gaps validates state without additional requests',async()=>{
  const current={...m,level:'participant',revision:4};
- const expected={number:current.number,revision:current.revision};
+ const expected=current;
  for(const mismatch of [{new_level:'contributor'},{new_suspended:true}]){
   const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{items:[{...row,...mismatch}],next:null}},
    {data:{member:current,decision_nonce:'fresh'}},{data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
@@ -276,7 +276,7 @@ test('terminal audit across renewal gaps validates state without additional requ
 
 test('audit continuity spans renewal gaps and rejects contradictory or missing promised pages',async()=>{
  const current={...m,level:'participant',suspended:true,status:'suspended',revision:5};
- const expected={number:current.number,revision:current.revision};
+ const expected=current;
  const second={...row,revision:5,old_level:'participant',old_suspended:false,new_suspended:true};
  const lookup={data:{member:current,decision_nonce:'d'}};
  const changed={data:{number:m.number,level:'participant',suspended:false,revision:6,changed:true}};
@@ -316,7 +316,7 @@ test('complete audit must originate at enrollment and cannot omit existing admin
    const f=fixture([{data:{member:current,decision_nonce:'d'}},{data:{items:[],next:null}}]);
    await f.client.find(m.number);
    await assert.rejects(f.client.history(m.number,after),/invalid_admin_response/);
-   await assert.rejects(f.client.decide('suspend',undefined,{number:m.number,revision:current.revision}),/refresh_required/);
+   await assert.rejects(f.client.decide('suspend',undefined,current),/refresh_required/);
    assert.equal(f.calls.length,2);
   }
   for(const patch of [{old_level:'contributor'},{old_suspended:true}]){
@@ -329,7 +329,7 @@ test('complete audit must originate at enrollment and cannot omit existing admin
    {data:{number:m.number,level:'reader',suspended:true,revision:5,changed:true}}]);
   await g.client.find(m.number);
   await g.client.history(m.number,after);
-  await g.client.decide('suspend',undefined,{number:m.number,revision:4});
+  await g.client.decide('suspend',undefined,renewed);
   assert.equal(g.calls.length,3);
  }
  const current={...m,level:'participant',revision:4};
@@ -337,7 +337,7 @@ test('complete audit must originate at enrollment and cannot omit existing admin
   {data:{number:m.number,level:'participant',suspended:true,revision:5,changed:true}}]);
  await partial.client.find(m.number);
  await partial.client.history(m.number,4);
- await partial.client.decide('suspend',undefined,{number:m.number,revision:4});
+ await partial.client.decide('suspend',undefined,current);
  assert.equal(partial.calls.length,3);
 });
 
@@ -374,4 +374,30 @@ test('admin accepts leap-day first terms and legitimate later changes',async()=>
   assert.equal((await f.client.find(m.number)).level,valid.level);
   assert.equal(f.calls.length,2);
  }
+});
+
+
+test('administrator consent binds every displayed membership field even at the same revision',async()=>{
+ const current={...m,revision:3,level:'participant'};
+ const changes=[{country:'EG'},{level:'contributor'},{status:'expiring'},
+  {joined_on:'2026-12-05'},{expires_on:'2028-12-06'},{status:'suspended',suspended:true}];
+ for(const patch of changes){
+  const replacement={...current,...patch};
+  const f=fixture([{data:{member:current,decision_nonce:'old'}},{data:{member:replacement,decision_nonce:'new'}},
+   {data:{member:replacement,decision_nonce:'fresh'}},{data:{number:m.number,level:replacement.level,suspended:!replacement.suspended,revision:4,changed:true}}]);
+  const reviewed=await f.client.find(current.number);
+  await f.client.find(current.number);
+  const action=replacement.suspended?'reactivate':'suspend';
+  await assert.rejects(f.client.decide(action,undefined,reviewed),/refresh_required/);
+  await assert.rejects(f.client.decide(action,undefined,replacement),/refresh_required/);
+  assert.equal(f.calls.length,2);
+  const fresh=await f.client.find(current.number);
+  await f.client.decide(action,undefined,fresh);
+  assert.equal(f.calls.length,4);
+  assert.equal(JSON.parse(f.calls[3].options.body).nonce,'fresh');
+ }
+ const f=fixture([{data:{member:current,decision_nonce:'old'}}]);
+ await f.client.find(current.number);
+ await assert.rejects(f.client.decide('suspend',undefined,{number:current.number,revision:current.revision}),/refresh_required/);
+ assert.equal(f.calls.length,1);
 });

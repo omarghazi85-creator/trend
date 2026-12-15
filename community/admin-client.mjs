@@ -164,8 +164,12 @@ export function createAdminClient({siteOrigin,restNonce,plainPermalinks=false,se
        // Bind the mutation to the membership and revision shown in the explicit
        // confirmation, not merely to the transport's latest selection. A shared
        // client can be queried by another view between preparation and apply.
-       if(!selected||!decisionNonce||!expected||!number(expected.number)||!integer(expected.revision)||
-          selected.number!==expected.number||selected.revision!==expected.revision)throw new Error('refresh_required');
+       // A revision is not a complete display snapshot: status can change
+       // with the calendar, and inconsistent reads must not silently authorize
+       // an action against different member data at the same revision.
+       const fields=['number','revision','country','level','status','joined_on','expires_on','suspended'];
+       if(!selected||!decisionNonce||!expected||
+          fields.some(key=>selected[key]!==expected[key]))throw new Error('refresh_required');
        auditTail=null;
        const prior=selected, token=decisionNonce;
        selected=null;decisionNonce=null;

@@ -100,13 +100,13 @@ export function mountAdminDashboard(root,options={}){
   const a=action.value,l=level.value;clearDecision();
   if(!['level','suspend','reactivate'].includes(a)||(a==='level'&&!Object.hasOwn(levels,l))){message.textContent='اختر قرارًا صالحًا.';update();return;}
   if((a==='level'&&l===member.level)||(a==='suspend'&&member.suspended)||(a==='reactivate'&&!member.suspended)){message.textContent='لا يوجد تغيير مطلوب.';update();return;}
-  pending={number:member.number,revision:member.revision,action:a,level:a==='level'?l:undefined};
+  pending={member:Object.freeze({...member}),action:a,level:a==='level'?l:undefined};
   confirmation.textContent='تأكيد '+(a==='level'?'تغيير المستوى إلى '+levels[l]:a==='suspend'?'تعليق العضوية':'إعادة تفعيل العضوية')+' للرقم '+member.number+'؟';update();
  });
  apply.addEventListener('click',()=>{
-  if(busy||disposed||!pending||!member||query.value.trim()!==member.number||pending.number!==member.number||pending.revision!==member.revision||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
+  if(busy||disposed||!pending||!member||query.value.trim()!==member.number||['number','revision','country','level','status','joined_on','expires_on','suspended'].some(key=>pending.member[key]!==member[key])||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
   const p=pending;clearDecision();
-  return run(async()=>{authorized=false;await client.decide(p.action,p.level,{number:p.number,revision:p.revision});if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
+  return run(async()=>{authorized=false;await client.decide(p.action,p.level,p.member);if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
  });
  async function loadHistory(after){
   clearDecision();historyCursor=null;audit.replaceChildren();

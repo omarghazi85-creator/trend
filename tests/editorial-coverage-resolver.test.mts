@@ -11,6 +11,7 @@ $_SERVER['DOCUMENT_ROOT']=$root.'/wp';
 $path=$root.'/plan.json';
 if($x['inside']??false)$path=$root.'/wp/plan.json';
 file_put_contents($path,$x['rawPlan']??json_encode($x['plan']));chmod($path,($x['public']??false)?0644:0600);
+if($x['hardlink']??false){if(!link($path,$root.'/wp/alias.json'))throw new RuntimeException('fixture_link_failed');}
 class WP_Post {public $post_password='';}
 function is_user_logged_in(){global $x;return !($x['deny']??false);}
 function wp_get_session_token(){return 'session';}
@@ -25,7 +26,7 @@ class DB {public $posts='wp_posts',$postmeta='wp_postmeta',$last_error='',$calls
 $db=new DB();
 try {$r=new ATN_Reviewed_Coverage_Resolver($db,$path);$out=['value'=>$r(10)];}
 catch(Throwable $e){$out=['error'=>$e->getMessage()];}
-finally{unlink($path);rmdir($root.'/wp');rmdir($root);}
+finally{if($x['hardlink']??false)unlink($root.'/wp/alias.json');unlink($path);rmdir($root.'/wp');rmdir($root);}
 echo json_encode([$out,$db->calls]);
 `;
 const page='https://arabiatrend.com/trend-archive/sd-search-2026-12-06/';
@@ -114,4 +115,10 @@ test('existing articles do not consume the shared addition budget; slash aliases
 test('invalid non-selected snapshot cannot be concealed in an otherwise valid plan',()=>{
  const second={...update,pageUrl:page.replace('/sd-','/eg-')};
  assert.deepEqual(run({plan:{...plan,updates:[update,second]}}),[{error:'invalid_snapshot'},0]);
+});
+
+
+test('a private plan with a second hard link under the web root is refused before metadata access',()=>{
+ assert.deepEqual(run({hardlink:true}),[{error:'invalid_plan'},0]);
+ assert.deepEqual(run(),[{value:{page,expected:old,next}},1]);
 });

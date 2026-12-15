@@ -37,12 +37,21 @@ final class ATN_Reviewed_Coverage_Resolver {
         }
         // Only a trusted operator may replace this private file atomically.
         // No path or candidate is taken from the request.
+        // A second hard link can expose the same private bytes under a web
+        // root. Check the path inode and the opened descriptor, not just its
+        // name and permission bits. The operator and ancestors remain trusted.
+        $before = @lstat($path);
+        if (!$before || ($before['mode'] & 0170000) !== 0100000 || $before['nlink'] !== 1) {
+            throw new RuntimeException('invalid_plan');
+        }
         $handle = @fopen($path,'rb');
         if ($handle === false) { throw new RuntimeException('invalid_plan'); }
         try {
             $stat = fstat($handle);
             if (!$stat || ($stat['mode'] & 0170000) !== 0100000 ||
-                ($stat['mode'] & 0077) !== 0 || $stat['size'] > self::PLAN_LIMIT) {
+                ($stat['mode'] & 0077) !== 0 || $stat['nlink'] !== 1 ||
+                $stat['dev'] !== $before['dev'] || $stat['ino'] !== $before['ino'] ||
+                $stat['size'] > self::PLAN_LIMIT) {
                 throw new RuntimeException('invalid_plan');
             }
             $raw = stream_get_contents($handle,self::PLAN_LIMIT+1);

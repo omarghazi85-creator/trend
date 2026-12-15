@@ -5,6 +5,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {link,lstat,open,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 import {makeTrendSnapshot,type TrendRecord} from './trends.mts';
 
@@ -50,9 +51,15 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
   });
  if(!handle)return false;
  try{
-  const info=await handle.stat();
-  // Do not accept an existing batch whose mode allows other users access.
-  if(!info.isFile()||(info.mode&0o077)!==0||info.size!==expected.length)return false;
+  let info=await handle.stat();
+  // The writer briefly links its exclusive temporary file to the final name.
+  // Allow that bounded handoff, but never acknowledge a persistently aliased batch.
+  for(let attempt=0;info.nlink>1&&attempt<5;attempt++){
+   if(!info.isFile()||(info.mode&0o077)!==0||info.size!==expected.length)return false;
+   await delay(10);
+   info=await handle.stat();
+  }
+  if(!info.isFile()||info.nlink!==1||(info.mode&0o077)!==0||info.size!==expected.length)return false;
   const actual=Buffer.alloc(expected.length+1);
   let offset=0;
   while(offset<actual.length){
@@ -61,9 +68,11 @@ async function matchesStoredBatch(file:string,body:string):Promise<boolean>{
    offset+=bytesRead;
   }
   const matches=offset===expected.length&&actual.subarray(0,offset).equals(expected);
+  if(!matches)return false;
   // An existing matching file must itself be durable before acknowledging a retry.
-  if(matches)await handle.sync();
-  return matches;
+  await handle.sync();
+  const after=await handle.stat();
+  return after.isFile()&&after.nlink===1&&(after.mode&0o077)===0&&after.size===expected.length;
  }finally{await handle.close();}
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
-import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,type FileHandle} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,unlink,symlink,truncate,lstat,mkdir,chmod,open,link,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {persistRawObservationBatch,RAW_OBSERVATION_MAX_BYTES,RAW_OBSERVATION_MAX_STORED_BYTES} from '../src/raw-observation-spool.mts';
@@ -1345,4 +1345,41 @@ test('namespace-grouped XML Base is screened before raw storage and historical r
   assert.equal(replay.rejected,invalid.length,country);
   assert.equal(await readFile(join(directory,name),'utf8'),input,country);
  }
+}));
+
+
+test('raw ingest does not acknowledge a persistently aliased batch in six countries',()=>withDirectory(async directory=>{
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const input=batch(country,[row(country)]);
+  const stored=await persistRawObservationBatch(directory,input);
+  const original=await readFile(stored.file!);
+  const alias=join(directory,country+'-alias.json');
+  await link(stored.file!,alias);
+  await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+  assert.deepEqual(await readFile(stored.file!),original);
+  assert.deepEqual(await readFile(alias),original);
+  assert.equal((await lstat(stored.file!)).nlink,2);
+  await unlink(alias);
+  assert.equal((await persistRawObservationBatch(directory,input)).status,'unchanged');
+  assert.equal((await replayRawObservationBatch(directory,stored.file!.split('/').pop()!)).accepted,1);
+ }
+ assert.equal((await readdir(directory)).length,6);
+}));
+
+test('retry rechecks permissions after syncing existing matching bytes',t=>withDirectory(async directory=>{
+ const input=batch('sd',[row('sd')]);
+ const stored=await persistRawObservationBatch(directory,input);
+ const before=await readFile(stored.file!);
+ const probe=await open(stored.file!,'r');
+ const prototype=Object.getPrototypeOf(probe);
+ const originalSync=prototype.sync;
+ await probe.close();
+ t.mock.method(prototype,'sync',async function(this:FileHandle){
+  await originalSync.call(this);
+  const stat=await this.stat();
+  if(stat.isFile()&&stat.ino===(await lstat(stored.file!)).ino)await chmod(stored.file!,0o644);
+ });
+ await assert.rejects(persistRawObservationBatch(directory,input),/raw_spool_digest_conflict/);
+ assert.deepEqual(await readFile(stored.file!),before);
+ assert.equal((await readdir(directory)).length,1);
 }));

@@ -335,7 +335,9 @@ function atn_lightview_archive_focus_linked_card($entry, $detail) {
 }
 function atn_lightview_archive_focus_post($post) {
     return $post instanceof WP_Post && $post->post_type === 'page' &&
-        $post->post_status === 'publish' && (int) $post->post_parent === 61269 &&
+        $post->post_status === 'publish' &&
+        // Never expose a password-protected card through public SEO metadata.
+        ($post->post_password ?? '') === '' && (int) $post->post_parent === 61269 &&
         preg_match('~^[a-z]{2}-(?:search|music|week)-\d{4}-\d{2}-\d{2}(?:-[a-z0-9]+)*$~D',
             $post->post_name) && !atn_lightview_archive_detail_blocked($post);
 }

@@ -139,3 +139,33 @@ echo json_encode(array(
  assert.ok(!data.overviewWithSnapshot.includes('https://arabiatrend.com/archives/456'));
 
 });
+
+
+test('password-protected archive cards never expose focused metadata even after a public lookup',t=>{
+ const check=spawnSync('php',['-v'],{encoding:'utf8'});
+ if(check.error){t.skip('PHP CLI unavailable');return;}
+ const metadata=php.match(/function atn_lightview_archive_focus_metadata\(\) \{[\s\S]*?\n\}/)?.[0];
+ assert.ok(metadata);
+ const stubs=[
+  'class WP_Post {public $ID=1;public $post_type="page";public $post_status="publish";public $post_parent=61269;public $post_name="";public $post_password="";public $post_title="Archive";public $post_content="";}',
+  'function is_admin(){return false;} function is_singular($type){return $type==="page";} function get_queried_object(){global $post;return $post;}',
+  'function atn_lightview_archive_detail_blocked($post){return false;}',
+  'function atn_lightview_archive_focus_cards($content){global $reads;$reads++;return ["0123456789abcdef"=>["name"=>"fixture title"]];}',
+  'function get_permalink($post){return "https://arabiatrend.com/trend-archive/".$post->post_name."/";} function add_query_arg($key,$value,$url){return $url."?".$key."=".$value;} function wp_strip_all_tags($s){return strip_tags($s);}'
+ ].join('\n');
+ const script=stubs+postGuard+'\n'+key+'\n'+metadata+String.raw`
+$reads=0;$out=[];$_GET=['atn_item'=>'0123456789abcdef'];
+foreach(['sa','eg','sd','so','dj','km'] as $country){
+ $post=new WP_Post;$post->ID=count($out)+1;$post->post_name=$country.'-search-2026-11-22';
+ $public=atn_lightview_archive_focus_metadata();
+ $post->post_password='secret';$locked=atn_lightview_archive_focus_metadata();
+ $post->post_password='0';$zero=atn_lightview_archive_focus_metadata();
+ $post->post_password='';$again=atn_lightview_archive_focus_metadata();
+ $out[]=[$public!==null,$locked===null,$zero===null,$again===$public];
+}
+echo json_encode([$out,$reads]);
+`;
+ const result=spawnSync('php',['-r',script],{encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),[Array.from({length:6},()=>[true,true,true,true]),6]);
+});

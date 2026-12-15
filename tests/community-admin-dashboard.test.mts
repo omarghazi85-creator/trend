@@ -313,11 +313,12 @@ test('silent choice divergence at confirmation requires a fresh review even afte
 test('silent target divergence before an audit request clears the selection without requesting the old member',async()=>{
  const current={...m,revision:30};
  const row={actor_user_id:2,revision:2,old_level:'reader',new_level:'participant',old_suspended:false,new_suspended:false,changed_at_utc:'2026-12-06 15:00:00'};
- const full={items:Array.from({length:20},(_,i)=>({...row,revision:i+2})),next:21};
+ const full={items:Array.from({length:20},(_,i)=>({...row,revision:i+2,
+  old_level:i%2===0?'reader':'participant',new_level:i%2===0?'participant':'reader'})),next:21};
  for(const pagination of [false,true]){
   const f=fixture([{member:current,decision_nonce:'old'},...(pagination?[full]:[]),{member:current,decision_nonce:'fresh'},full]);
   f.query.value=m.number;await f.find.click();
-  if(pagination){await f.history.click();assert.equal(f.more.hidden,false);}
+  if(pagination){await f.history.click();assert.equal(f.more.hidden,false);assert.equal(f.audit.children.length,20);assert.equal(f.prepare.disabled,false);}
   f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
   f.query.value='AT-000002';const before=f.calls.length;
   await (pagination?f.more:f.history).click();

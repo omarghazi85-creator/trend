@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod,link,unlink} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,symlink,truncate,readdir,mkdir,chmod,link,unlink,open,lstat,rename,utimes,type FileHandle} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {persistRawObservationBatch} from '../src/raw-observation-spool.mts';
@@ -179,4 +179,50 @@ test('raw replay refuses aliased historical batches without changing either path
   await unlink(alias);
   assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
  }
+}));
+
+test('raw replay refuses concurrent pathname replacement and same-size mutation after reading in six countries',t=>withDirectory(async directory=>{
+ const probe=await open(join(directory,'probe'),'wx',0o600);
+ const prototype=Object.getPrototypeOf(probe);
+ const originalRead=prototype.read;
+ await probe.close();
+ await unlink(join(directory,'probe'));
+ let target:{file:string;dev:number;ino:number;kind:'rewrite'|'replace';body:string}|null=null;
+ t.mock.method(prototype,'read',async function(this:FileHandle,...args:unknown[]){
+  const result=await originalRead.apply(this,args);
+  if(result.bytesRead===0||!target)return result;
+  const info=await this.stat();
+  const current=target;
+  if(info.dev!==current.dev||info.ino!==current.ino)return result;
+  target=null;
+  if(current.kind==='replace'){
+   await rename(current.file,current.file+'.original');
+   // Identical contents, but a different inode at the selected pathname.
+   await writeFile(current.file,current.body,{mode:0o600});
+  }else{
+   await writeFile(current.file,current.body.replace('google','youtub'));
+   await utimes(current.file,100,100);
+  }
+  return result;
+ });
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  for(const kind of ['rewrite','replace'] as const){
+   const body=JSON.stringify({country,day,rows:[{...row(country),term:'أخبار الأسواق المحلية '+kind}]});
+   const name=await historical(directory,country,body);
+   const file=join(directory,name);
+   const info=await lstat(file);
+   target={file,dev:info.dev,ino:info.ino,kind,body};
+   await assert.rejects(replayRawObservationBatch(directory,name),/raw_batch_digest_mismatch/,country+' '+kind);
+   assert.equal(target,null);
+   if(kind==='replace'){
+    assert.equal(await readFile(file+'.original','utf8'),body);
+    assert.equal(await readFile(file,'utf8'),body);
+    assert.equal((await replayRawObservationBatch(directory,name)).accepted,1);
+   }else{
+    assert.equal(await readFile(file,'utf8'),body.replace('google','youtub'));
+    await assert.rejects(replayRawObservationBatch(directory,name),/raw_batch_digest_mismatch/);
+   }
+  }
+ }
+ assert.equal((await readdir(directory)).length,18);
 }));

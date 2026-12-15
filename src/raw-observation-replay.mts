@@ -4,7 +4,7 @@
  */
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
-import {open} from 'node:fs/promises';
+import {lstat,open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import {RAW_OBSERVATION_MAX_STORED_BYTES,requirePrivateRawDirectory,parseUnambiguousRawJson} from './raw-observation-spool.mts';
 import {makeTrendSnapshot,type TrendRecord,type TrendSnapshot} from './trends.mts';
@@ -39,6 +39,17 @@ export async function replayRawObservationBatch(directory:string,filename:string
   const after=await handle.stat();
   if(after.nlink!==1||(after.mode&0o077)!==0)throw new Error('invalid_raw_batch_permissions');
   if(after.size!==info.size)throw new Error('invalid_raw_batch_size');
+  // A digest validates the bytes read, not whether the selected pathname
+  // still refers to that unchanged private file. Refuse concurrent mutation.
+  const unchanged=(stat:typeof info)=>stat.isFile()&&stat.nlink===1&&
+   (stat.mode&0o077)===0&&stat.size===info.size&&stat.dev===info.dev&&
+   stat.ino===info.ino&&stat.mtimeMs===info.mtimeMs&&stat.ctimeMs===info.ctimeMs;
+  if(!unchanged(after))throw new Error('raw_batch_digest_mismatch');
+  const named=await lstat(join(directory,filename)).catch(error=>{
+   if(['ENOENT','ENOTDIR'].includes((error as NodeJS.ErrnoException).code??''))return null;
+   throw error;
+  });
+  if(!named||!unchanged(named))throw new Error('raw_batch_digest_mismatch');
   body=bytes.subarray(0,offset);
  }finally{await handle.close();}
  if(createHash('sha256').update(body).digest('hex')!==digest)throw new Error('raw_batch_digest_mismatch');

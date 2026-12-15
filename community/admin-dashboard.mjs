@@ -104,7 +104,16 @@ export function mountAdminDashboard(root,options={}){
   confirmation.textContent='تأكيد '+(a==='level'?'تغيير المستوى إلى '+levels[l]:a==='suspend'?'تعليق العضوية':'إعادة تفعيل العضوية')+' للرقم '+member.number+'؟';update();
  });
  apply.addEventListener('click',()=>{
-  if(busy||disposed||!pending||!member||query.value.trim()!==member.number||['number','revision','country','level','status','joined_on','expires_on','suspended'].some(key=>pending.member[key]!==member[key])||pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value))return;
+  if(busy||disposed||!pending||!member)return;
+  // Autofill or a host can change inputs without dispatching input/change.
+  // Once an attempted confirmation detects divergence, revoke the old consent
+  // rather than allowing it to become valid again when the values return.
+  if(query.value.trim()!==member.number||['number','revision','country','level','status','joined_on','expires_on','suspended'].some(key=>pending.member[key]!==member[key])){
+   clearMember();message.textContent='أعد البحث عن رقم العضوية قبل اتخاذ القرار.';update();return;
+  }
+  if(pending.action!==action.value||(pending.action==='level'&&pending.level!==level.value)){
+   clearDecision();message.textContent='تغير القرار. راجع الاختيار قبل التأكيد.';update();return;
+  }
   const p=pending;clearDecision();
   return run(async()=>{authorized=false;await client.decide(p.action,p.level,p.member);if(disposed)return;clearMember();cursor=null;list.replaceChildren();message.textContent='تم تسجيل القرار. أعد الاستعلام للتحقق من الحالة الجديدة.';});
  });

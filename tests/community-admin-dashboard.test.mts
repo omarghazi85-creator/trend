@@ -287,3 +287,25 @@ test('contradictory same-revision audit clears the dashboard and requires a fres
   assert.deepEqual(JSON.parse(f.calls[3].opts.body),{nonce:'fresh',number:m.number,revision:2,action:'suspend'});
  }
 });
+
+test('silent target divergence at confirmation revokes consent until a new exact lookup',async()=>{
+ const f=fixture([found,{member:m,decision_nonce:'fresh'},{number:m.number,level:'reader',suspended:true,revision:2,changed:true}]);
+ f.query.value=m.number;await f.find.click();
+ f.action.value='suspend';await f.prepare.click();
+ f.query.value='AT-000002';await f.apply.click();
+ assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');
+ f.query.value=m.number;await f.apply.click();await f.prepare.click();assert.equal(f.calls.length,1);
+ await f.find.click();f.action.value='suspend';await f.prepare.click();await f.apply.click();
+ assert.equal(f.calls.length,3);assert.equal(JSON.parse(f.calls[2].opts.body).nonce,'fresh');
+});
+test('silent choice divergence at confirmation requires a fresh review even after restoring the choice',async()=>{
+ for(const [field,changed,original] of [['action','suspend','level'],['level','contributor','participant']] as const){
+  const f=fixture([found,{number:m.number,level:'participant',suspended:false,revision:2,changed:true}]);
+  f.query.value=m.number;await f.find.click();f.action.value='level';f.level.value='participant';await f.prepare.click();
+  f[field].value=changed;await f.apply.click();
+  assert.equal(f.apply.hidden,true);assert.equal(f.confirmation.textContent,'');assert.equal(f.details.hidden,false);
+  f[field].value=original;await f.apply.click();assert.equal(f.calls.length,1);
+  await f.prepare.click();await f.apply.click();assert.equal(f.calls.length,2);
+  assert.equal(JSON.parse(f.calls[1].opts.body).level,'participant');
+ }
+});

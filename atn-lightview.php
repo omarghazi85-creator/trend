@@ -273,6 +273,24 @@ function atn_lightview_archive_focus_cards($content) {
     foreach (array_slice($found[0] ?? array(), 0, 80) as $article) {
         $heading = array();
         if (!preg_match('~<h3\b[^>]*>([\s\S]*?)</h3>~iu', $article, $heading)) { continue; }
+        // Screen the original heading before stripping its tags. Hidden
+        // labels and interactive fallback text must not become public detail
+        // identities. This does not change existing media or body markup.
+        if (!atn_lightview_archive_title_allowed($heading[0])) { continue; }
+        $label_markup = preg_replace('~<!--[\s\S]*?-->~u', '', $heading[0]);
+        if (!is_string($label_markup) || preg_match('~<\s*/?\s*(?:style|template|noscript|head|title|textarea|iframe|details|summary|dialog|select|option|optgroup|datalist|audio|video|canvas|object|noembed|noframes)(?=[\s/>])~iu', $label_markup)) { continue; }
+        $label_tags = array();
+        $hidden_label = false;
+        if (preg_match_all("~<[a-z](?:\"[^\"]*\"|'[^']*'|[^<>\"'])*>~iu", $label_markup, $label_tags)) {
+            foreach ($label_tags[0] as $label_tag) {
+                $attribute_names = preg_replace("~\"[^\"]*\"|'[^']*'~u", '""', $label_tag);
+                if (!is_string($attribute_names) || preg_match('~[\s/]hidden(?=[\s=/>])~iu', $attribute_names)) {
+                    $hidden_label = true;
+                    break;
+                }
+            }
+        }
+        if ($hidden_label) { continue; }
         // Preserve established internal heading links (notably SA/EG).
         // External heading links need a local detail, with their original
         // destinations kept as separate source controls.

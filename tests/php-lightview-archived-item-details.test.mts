@@ -169,3 +169,27 @@ echo json_encode([$out,$reads]);
  assert.equal(result.status,0,result.stderr);
  assert.deepEqual(JSON.parse(result.stdout),[Array.from({length:6},()=>[true,true,true,true]),6]);
 });
+
+
+test('focused archive does not promote hidden headings or interactive fallback text',t=>{
+ const check=spawnSync('php',['-v'],{encoding:'utf8'});
+ if(check.error){t.skip('PHP CLI unavailable');return;}
+ const script='function wp_strip_all_tags($s){return strip_tags($s);}'+'\n'+policy+'\n'+cards+'\n'+
+  'echo json_encode(array_values(array_map(static function($item){return $item["name"];},atn_lightview_archive_focus_cards(stream_get_contents(STDIN)))),JSON_UNESCAPED_UNICODE);';
+ for(const country of ['السعودية','مصر','السودان','الصومال','جيبوتي','جزر القمر']){
+  const title='الاقتصاد '+country;
+  const headings=[
+   '<h3 hidden>'+title+' مخفي</h3>',
+   '<h3><span hidden="false">'+title+' مخفي</span></h3>',
+   '<h3><select><option>'+title+' مخفي</option></select></h3>',
+   '<h3><canvas>'+title+' مخفي</canvas></h3>',
+   '<h3><span title=" hidden=1">'+title+' تقرير</span></h3>',
+   '<h3><strong>'+title+' أخبار</strong></h3>',
+   '<h3 data-hidden="1">'+title+' أسواق</h3>'
+  ];
+  const html=headings.map(h=>'<article class="atna-item">'+h+'</article>').join('');
+  const result=spawnSync('php',['-r',script],{input:html,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),[title+' تقرير',title+' أخبار',title+' أسواق']);
+ }
+});

@@ -337,3 +337,25 @@ test('whitespace-only silent edits preserve the explicit audit lookup',async()=>
  f.query.value=m.number;await f.find.click();f.query.value=' '+m.number+' ';
  await f.history.click();assert.equal(f.calls.length,2);assert.equal(f.details.hidden,false);
 });
+
+
+test('silent target divergence at review revokes prior confirmation and requires a new lookup',async()=>{
+ for(const changed of ['AT-000002','invalid']){
+  const f=fixture([found,{member:m,decision_nonce:'fresh'},{number:m.number,level:'reader',suspended:true,revision:2,changed:true}]);
+  f.query.value=m.number;await f.find.click();
+  f.action.value='suspend';await f.prepare.click();assert.equal(f.apply.hidden,false);
+  f.query.value=changed;await f.prepare.click();
+  assert.equal(f.details.hidden,true);assert.equal(f.apply.hidden,true);
+  assert.equal(f.confirmation.textContent,'');assert.equal(f.prepare.disabled,true);
+  f.query.value=m.number;await f.apply.click();await f.prepare.click();
+  assert.equal(f.calls.length,1);
+  await f.find.click();f.action.value='suspend';await f.prepare.click();await f.apply.click();
+  assert.equal(f.calls.length,3);assert.equal(JSON.parse(f.calls[2].opts.body).nonce,'fresh');
+ }
+});
+test('whitespace-only silent edits preserve the explicit review and confirmation',async()=>{
+ const f=fixture([found,{number:m.number,level:'reader',suspended:true,revision:2,changed:true}]);
+ f.query.value=m.number;await f.find.click();f.action.value='suspend';await f.prepare.click();
+ f.query.value=' '+m.number+' ';await f.prepare.click();assert.equal(f.apply.hidden,false);
+ await f.apply.click();assert.equal(f.calls.length,2);assert.equal(JSON.parse(f.calls[1].opts.body).nonce,'private-nonce');
+});

@@ -96,7 +96,10 @@ export function mountAdminDashboard(root,options={}){
  });
  for(const el of [action,level])el.addEventListener('change',()=>{clearDecision();update();});
  prepare.addEventListener('click',()=>{
-  if(busy||disposed||!member||!authorized||query.value.trim()!==member.number)return;
+  if(busy||disposed||!member)return;
+  // A silent target edit detected during review also invalidates earlier consent.
+  if(query.value.trim()!==member.number){clearMember();message.textContent='أعد البحث عن رقم العضوية قبل اتخاذ القرار.';update();return;}
+  if(!authorized)return;
   const a=action.value,l=level.value;clearDecision();
   if(!['level','suspend','reactivate'].includes(a)||(a==='level'&&!Object.hasOwn(levels,l))){message.textContent='اختر قرارًا صالحًا.';update();return;}
   if((a==='level'&&l===member.level)||(a==='suspend'&&member.suspended)||(a==='reactivate'&&!member.suspended)){message.textContent='لا يوجد تغيير مطلوب.';update();return;}

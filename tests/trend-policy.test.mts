@@ -459,6 +459,11 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    '<span style="color:red; display: none !important">'+country+'</span>',
    '<span style="visibility: collapse">'+country+'</span>',
    '<span style="content-visibility:hidden">'+country+'</span>',
+   '<span style="opacity:0e0">'+country+'</span>',
+   '<span style="opacity:0E+4%">'+country+'</span>',
+   '<span style="opacity:-.5">'+country+'</span>',
+   '<span style="color:red;opacity:-10% !important">'+country+'</span>',
+   '<span style="opacity:1;opacity:0e-3">'+country+'</span>',
    '<span style="dis/**/play:none">'+country+'</span>',
    '<span style="d\\69 splay:none">'+country+'</span>',
    '&lt;span hidden&gt;'+country+'&lt;/span&gt;'
@@ -467,7 +472,11 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    country,'<b>'+country+'</b>','<span title="hidden">'+country+'</span>',
    '<span data-hidden="true">'+country+'</span>',
    '<span style="--display:none;color:red">'+country+'</span>',
-   '<span style="display:inline;visibility:visible">'+country+'</span>'
+   '<span style="display:inline;visibility:visible">'+country+'</span>',
+   '<span style="opacity:0.1">'+country+'</span>',
+   '<span style="opacity:1e-2">'+country+'</span>',
+   '<span style="opacity:25%">'+country+'</span>',
+   '<span style="--opacity:0e0">'+country+'</span>'
   ];
   for(const title of rejected){
    assert.equal(isEditorialTitleAllowed(title),false,title);

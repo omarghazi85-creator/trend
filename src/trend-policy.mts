@@ -983,7 +983,11 @@ function hasUnusableTitleMarkup(value:string):boolean {
    if(name==='hidden')return true;
    if(name==='style'){
     const style=decodeCssEscapes(attr[2]??attr[3]??attr[4]??'').replace(/\/\*[\s\S]*?\*\//gu,'');
-    if(/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden|opacity\s*:\s*[+-]?(?:0+(?:\.0*)?|\.0+)%?)\s*(?:!\s*important\s*)?(?=;|$)/iu.test(style))return true;
+    if(/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden)\s*(?:!\s*important\s*)?(?=;|$)/iu.test(style))return true;
+    // CSS accepts scientific notation and clamps negative opacity to zero.
+    // Keep nonzero opacity and custom properties distinct from hidden labels.
+    const opacity=/(?:^|;)\s*opacity\s*:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%?\s*(?:!\s*important\s*)?(?=;|$)/giu;
+    if([...style.matchAll(opacity)].some(match=>Number(match[1])<=0))return true;
    }
   }
  }

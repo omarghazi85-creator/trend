@@ -162,6 +162,27 @@ export function auditEditorialLinks(details:readonly CheckedTrendDetail[],covera
  return {articles:results,reverseLinks:[...reverse].map(([detailUrl,articles])=>({detailUrl,articles}))};
 }
 
+type ReviewedCoverageGroup=ReturnType<typeof auditEditorialLinks>['reverseLinks'][number];
+// Only the audit's verified groups reach this private renderer.
+function renderReviewedGroup(group:ReviewedCoverageGroup):string {
+ if(!group.articles.length)return '';
+ const escapeHtml=(value:string):string=>value.replace(/[&<>"']/gu,char=>(
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'} as Record<string,string>
+ )[char]);
+ const items=group.articles.map(post=>'<li><a href="'+escapeHtml(post.url)+'">'+escapeHtml(post.title)+'</a></li>').join('');
+ return '<section class="atn-editorial-coverage" dir="rtl" aria-label="تغطيات صحفية ذات صلة"><h2>تغطيات صحفية ذات صلة</h2><ul>'+items+'</ul></section>';
+}
+
+/** Build all reviewed HTML sections in one bounded audit. Never accept
+ * arbitrary prebuilt links, and keep diagnostics separate from rendered HTML.
+ * The offline snapshot can contain up to 80 details: avoid rerunning the
+ * same title, evidence and relationship checks for every accepted detail.
+ */
+export function auditRenderedEditorialCoverage(details:readonly CheckedTrendDetail[],coverage:readonly PublishedCoverage[]){
+ const result=auditEditorialLinks(details,coverage);
+ return {...result,reverseLinks:result.reverseLinks.map(group=>({...group,html:renderReviewedGroup(group)}))};
+}
+
 /** Render a bounded, crawlable HTML section for one exact reviewed detail.
  * This is a pure renderer for a future archive adapter, not a publication hook.
  * Always recompute the audit from the reviewed evidence rather than accepting
@@ -172,10 +193,5 @@ export function renderReviewedEditorialCoverage(detailUrl:string,details:readonl
  if(!key)return '';
  const result=auditEditorialLinks(details,coverage);
  const group=result.reverseLinks.find(entry=>detailKey(entry.detailUrl)===key);
- if(!group?.articles.length)return '';
- const escapeHtml=(value:string):string=>value.replace(/[&<>"']/gu,char=>(
-  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'} as Record<string,string>
- )[char]);
- const items=group.articles.map(post=>'<li><a href="'+escapeHtml(post.url)+'">'+escapeHtml(post.title)+'</a></li>').join('');
- return '<section class="atn-editorial-coverage" dir="rtl" aria-label="تغطيات صحفية ذات صلة"><h2>تغطيات صحفية ذات صلة</h2><ul>'+items+'</ul></section>';
+ return group?renderReviewedGroup(group):'';
 }

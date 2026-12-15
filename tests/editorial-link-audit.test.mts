@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditEditorialLinks,renderReviewedEditorialCoverage} from '../src/editorial-link-audit.mts';
+import {auditEditorialLinks,auditRenderedEditorialCoverage,renderReviewedEditorialCoverage} from '../src/editorial-link-audit.mts';
 const root='https://arabiatrend.com';
 const native=root+'/arab-trends-now?atn_topic='+'a'.repeat(64);
 const focused=(country:string)=>root+'/trend-archive/'+country+'-search-2026-12-06/?atn_item='+'b'.repeat(16);
@@ -425,4 +425,33 @@ test('malformed unrelated review evidence cannot authorize a reverse link in any
   assert.equal(auditEditorialLinks([d],[{...good,reviewedLinks:[pair,otherPair]}]).reverseLinks.length,1);
   assert.equal(auditEditorialLinks([d],[{...good,reviewedLinks:[{...pair,topicMatch:false}]}]).articles[0].state,'unverified_detail');
  }
+});
+
+test('batch rendering preserves the single-detail HTML and diagnostics across six countries',()=>{
+ const countries=['sa','eg','sd','so','dj','km'];
+ const rows=countries.flatMap(country=>[detail(focused(country),{country}),detail(focused(country).replace('b'.repeat(16),'1'.repeat(16)),{country})]);
+ const blocked=focused('sd').replace('b'.repeat(16),'2'.repeat(16));
+ const missing=focused('so').replace('b'.repeat(16),'3'.repeat(16));
+ const contaminated=focused('km')+'&random-post=1';
+ const evidence=[...rows,detail(blocked),detail(blocked,{title:'عنوان متعارض'})];
+ const links=rows.map(row=>({detailUrl:row.url,country:row.country,topicMatch:true}));
+ const post=article([...rows.map(row=>row.url),blocked,missing,contaminated,'https://media.example.com/video'],{
+  title:'تغطية الأسواق & الاقتصاد',countries,
+  reviewedLinks:[...links,{detailUrl:blocked,country:'sd',topicMatch:true}]
+ });
+ const original=auditEditorialLinks(evidence,[post]);
+ const batch=auditRenderedEditorialCoverage(evidence,[post]);
+ assert.deepEqual(batch.articles,original.articles);
+ assert.deepEqual(batch.reverseLinks.map(({html,...group})=>group),original.reverseLinks);
+ assert.equal(batch.reverseLinks.length,12);
+ for(const group of batch.reverseLinks){
+  assert.equal(group.html,renderReviewedEditorialCoverage(group.detailUrl,evidence,[post]));
+  assert.ok(group.html.includes('الأسواق &amp; الاقتصاد'));
+  assert.ok(!group.html.includes('media.example.com'));
+ }
+ assert.ok(batch.articles[0].randomPostDetailUrls?.includes(contaminated));
+ assert.ok(batch.articles[0].unverifiedDetails?.some(row=>row.detailUrl===blocked));
+ assert.ok(batch.articles[0].unverifiedDetails?.some(row=>row.detailUrl===missing));
+ assert.deepEqual(auditRenderedEditorialCoverage(evidence,[]).reverseLinks,[]);
+ assert.throws(()=>auditRenderedEditorialCoverage(evidence,Array(6).fill(post)),/editorial_audit_limit/);
 });

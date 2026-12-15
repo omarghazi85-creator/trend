@@ -1,4 +1,4 @@
-import {auditEditorialLinks,renderReviewedEditorialCoverage} from './editorial-link-audit.mts';
+import {auditRenderedEditorialCoverage} from './editorial-link-audit.mts';
 import type {CheckedTrendDetail,PublishedCoverage,ReviewedEditorialLink} from './editorial-link-audit.mts';
 import {isEditorialTitleAllowed} from './trend-policy.mts';
 /** Bounded offline handoff of reviewed coverage, not a publishing endpoint. */
@@ -28,14 +28,13 @@ export function buildEditorialCoverageSnapshot(input:unknown){
   }
   coverage.push({url:p.url,title:p.title,status:p.status,reviewed:p.reviewed,hrefs,countries,reviewedLinks});
  }
- const audited=auditEditorialLinks(details,coverage);
+ const audited=auditRenderedEditorialCoverage(details,coverage);
  const blocks=audited.reverseLinks.flatMap(group=>{
   const pathCountry=/^https:\/\/arabiatrend\.com\/trend-archive\/([a-z]{2})-(?:search|music|week)-/u.exec(group.detailUrl)?.[1];
   const d=details.find(d=>d.checked&&d.url===group.detailUrl&&!/[<>]/u.test(d.title)&&
     isEditorialTitleAllowed(d.title)&&(!pathCountry||d.country===pathCountry));
   if(!d||!group.articles.length)return [];
-  const html=renderReviewedEditorialCoverage(group.detailUrl,details,coverage);
-  return html?[{detailUrl:group.detailUrl,detailTitle:d.title,country:d.country!,articles:group.articles,html}]:[];
+  return group.html?[{detailUrl:group.detailUrl,detailTitle:d.title,country:d.country!,articles:group.articles,html:group.html}]:[];
  });
  // Preserve observed routing anomalies for editorial diagnosis in the full
  // offline report. They are never candidates, HTML links, or merge metadata.

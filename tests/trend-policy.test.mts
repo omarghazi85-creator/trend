@@ -474,6 +474,14 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    '<span style="opacity:-.5">'+country+'</span>',
    '<span style="color:red;opacity:-10% !important">'+country+'</span>',
    '<span style="opacity:1;opacity:0e-3">'+country+'</span>',
+   '<span style="font-size:0">'+country+'</span>',
+   '<span style="font-size:0px">'+country+'</span>',
+   '<span style="font-size:.0em">'+country+'</span>',
+   '<span style="font-size:0e3%">'+country+'</span>',
+   '<span style="color:red; FONT-SIZE: -0rem !important">'+country+'</span>',
+   '<span style="font-size:12px;font-size:0pt">'+country+'</span>',
+   '<span style="font-size:0dvh">'+country+'</span>',
+   '<span style="font-size:0cqw">'+country+'</span>',
    '<span style="dis/**/play:none">'+country+'</span>',
    '<span style="d\\69 splay:none">'+country+'</span>',
    '&lt;span hidden&gt;'+country+'&lt;/span&gt;'
@@ -486,7 +494,13 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    '<span style="opacity:0.1">'+country+'</span>',
    '<span style="opacity:1e-2">'+country+'</span>',
    '<span style="opacity:25%">'+country+'</span>',
-   '<span style="--opacity:0e0">'+country+'</span>'
+   '<span style="--opacity:0e0">'+country+'</span>',
+   '<span style="font-size:1px">'+country+'</span>',
+   '<span style="font-size:0.5em">'+country+'</span>',
+   '<span style="font-size:100%">'+country+'</span>',
+   '<span style="--font-size:0">'+country+'</span>',
+   '<span style="font-size:inherit">'+country+'</span>',
+   '<span style="font-size:12pt">'+country+'</span>'
   ];
   for(const title of rejected){
    assert.equal(isEditorialTitleAllowed(title),false,title);

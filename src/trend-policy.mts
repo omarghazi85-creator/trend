@@ -991,6 +991,10 @@ function hasUnusableTitleMarkup(value:string):boolean {
     // Keep nonzero opacity and custom properties distinct from hidden labels.
     const opacity=/(?:^|;)\s*opacity\s*:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%?\s*(?:!\s*important\s*)?(?=;|$)/giu;
     if([...style.matchAll(opacity)].some(match=>Number(match[1])<=0))return true;
+    // A zero font size suppresses headline text even though the element
+    // remains in the document flow. Treat explicit zero lengths like opacity.
+    const fontSize=/(?:^|;)\s*font-size\s*:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:%|px|em|rem|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc)?\s*(?:!\s*important\s*)?(?=;|$)/giu;
+    if([...style.matchAll(fontSize)].some(match=>Number(match[1])===0))return true;
    }
   }
  }

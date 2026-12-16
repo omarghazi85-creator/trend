@@ -237,3 +237,28 @@ test('card renderer and export enforce the original annual term, including leap 
   assert.equal((await buildMembershipCard(canvas,{...member,...dates},brand,'png')).type,'image/png');
  }
 });
+
+
+test('card rejects malformed Unicode names and deprecated bidi controls before rendering or export',async()=>{
+ const invalid=['محمد\uD800','محمد\uDC00','محمد\uFDD0','محمد\uFFFF','محمد\u{1FFFE}',
+  'محمد\u206Aأحمد','John\u206FSmith'];
+ for(const country of ['SA','EG','SD','SO','DJ','KM']){
+  for(const name of invalid){
+   for(const field of ['name_ar','name_en']){
+    const {canvas,calls}=fake();let exports=0;canvas.toBlob=()=>{exports++};
+    const payload={...member,country,[field]:name};
+    assert.throws(()=>renderMembershipCard(canvas,payload,brand),/invalid_card_data/);
+    await assert.rejects(buildMembershipCard(canvas,payload,brand,'png'),/invalid_card_data/);
+    await assert.rejects(buildMembershipCard(canvas,payload,brand,'pdf'),/invalid_card_data/);
+    assert.deepEqual([canvas.width,canvas.height,calls.length,exports],[0,0,0,0]);
+   }
+  }
+  for(const names of [{name_ar:'مُحَمَّد أحمد',name_en:'José'},{name_ar:'علی\u200cرضا',name_en:'Jean-Luc'},
+   {name_ar:'𠮷田',name_en:'Li Ming'}]){
+   const {canvas,calls}=fake();
+   assert.equal(renderMembershipCard(canvas,{...member,country,...names},brand),canvas);
+   assert.ok(calls.some(a=>a[0]==='text'&&a[1]===names.name_ar));
+   assert.ok(calls.some(a=>a[0]==='text'&&a[1]===names.name_en));
+  }
+ }
+});

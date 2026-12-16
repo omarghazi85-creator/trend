@@ -28,7 +28,8 @@ function hasMinimumTerm(joined,expires){
   return expires>=minimum;
 }
 const validName=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=100&&
-  !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(s)&&
+  !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u206f]|\p{Cs}|\p{Noncharacter_Code_Point}/u.test(s)&&
+  // Reject malformed UTF-16, Unicode noncharacters and deprecated bidi controls.
   // A name must contain a visible Unicode letter; zero-width characters,
   // punctuation, isolated marks and numeric IDs cannot stand in for a name.
   // Preserve legitimate Arabic/Persian joining and combining characters.

@@ -1330,3 +1330,28 @@ test('localized numeral aliases of excluded betting brands fail admission withou
   }
  }
 });
+
+
+test('Unicode noncharacters cannot enter raw admission in literal or encoded provider fields',()=>{
+ const day='2026-12-04';
+ const bad=['\uFDD0','\uFFFF','\u{1FFFE}','&#xFDD0;','&#65535;','\\u{1fffe}','%EF%BF%BE','&amp;#xFDEF;'];
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T10:00:00Z',score:10};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  assert.equal(expected.terms.length,1);
+  for(const value of bad){
+   for(const fields of [{term:'أخبار '+value},{description:'تقرير '+value},
+    {sourceUrl:'https://news.example.com/'+encodeURIComponent(value)},
+    {extra:{['label'+value]:'Market report'}}]){
+    const row={...base,...fields,score:999};
+    assert.deepEqual(filterTrendObservations([row]),[],country+' '+JSON.stringify(fields));
+    assert.deepEqual(makeTrendSnapshot(country,day,[base,row]),expected);
+   }
+  }
+  for(const term of ['مؤشرات الأسواق','Marché économique','Wararka maanta','𠮷田','أخبار 📰','نمو 25%']){
+   const row={...base,term};
+   assert.deepEqual(filterTrendObservations([row]),[row],country+' '+term);
+   assert.equal(makeTrendSnapshot(country,day,[row]).terms.length,1);
+  }
+ }
+});

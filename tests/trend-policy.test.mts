@@ -1057,3 +1057,26 @@ test('accepts unambiguous clean iTunes XML text ratings without admitting explic
   }
  }
 });
+
+test('display normalization cannot manufacture markup after raw title admission',async()=>{
+ const {isEditorialTitleAllowed}=await import('../src/trend-policy.mts');
+ const {makeTrendSnapshot}=await import('../src/trends.mts');
+ const day='2026-12-04';
+ for(const country of ['sa','eg','sd','so','dj','km']){
+  const base={country,term:'مؤشرات الأسواق',source:'google',observedAt:day+'T09:00:00Z'};
+  const expected=makeTrendSnapshot(country,day,[base]);
+  const bad=['＜span hidden＞خبر＜/span＞','＜script＞خبر＜/script＞',
+   '<\u200bspan hidden>خبر','＜ｓｐａｎ＞خبر','<\u0000span>خبر','＜!DOCTYPE html＞ خبر'];
+  for(const term of bad){
+   const row={...base,term,score:999};
+   assert.equal(isEditorialTitleAllowed(term),false,term);
+   assert.deepEqual(filterTrendObservations([row]),[],country);
+   assert.deepEqual(makeTrendSnapshot(country,day,[base,row]),expected,country);
+  }
+  for(const term of ['5 ＜ 10','5 < 10','مؤشرات الأسواق','Économie locale','Qiimaha suuqa','١٠ > ٥','<b>خبر اليوم</b>']){
+   const row={...base,term};
+   assert.equal(isEditorialTitleAllowed(term),true,term);
+   assert.equal(makeTrendSnapshot(country,day,[row]).terms.length,1,country);
+  }
+ }
+});

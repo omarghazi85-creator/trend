@@ -999,7 +999,14 @@ function hasUnusableTitleMarkup(value:string):boolean {
   }
  }
  const stripped=decoded.replace(/<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/giu,'');
- return /<\s*(?:[a-z]|\/\s*[a-z]|!|\?)/iu.test(stripped);
+ // Display normalization can manufacture a tag after the original markup
+ // was stripped (fullwidth brackets, invisible characters or controls).
+ // Screen that exact residual display form before admitting a raw label.
+ const displayProbe=stripped.normalize('NFKC')
+  .replace(/\p{Default_Ignorable_Code_Point}/gu,'')
+  .replace(/[\u0000-\u001f\u007f-\u009f]/gu,' ');
+ return /<\s*(?:[a-z]|\/\s*[a-z]|!|\?)/iu.test(stripped)||
+  /<\s*(?:[a-z]|\/\s*[a-z]|!|\?)/iu.test(displayProbe);
 }
 /** Apply the same visible-title and markup admission rule to archive and draft inputs. */
 export function isEditorialTitleAllowed(title:unknown):title is string {

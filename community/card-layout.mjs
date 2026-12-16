@@ -29,6 +29,9 @@ function hasMinimumTerm(joined,expires){
 }
 const validName=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=100&&
   !/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u206f]|\p{Cs}|\p{Noncharacter_Code_Point}/u.test(s)&&
+  // Reject hidden formatting within otherwise visible names, while preserving
+  // script joining controls and legitimate Unicode glyph variation selectors.
+  !/\p{Default_Ignorable_Code_Point}/u.test(s.replace(/[\u200c\u200d]|\p{Variation_Selector}/gu,''))&&
   // Reject malformed UTF-16, Unicode noncharacters and deprecated bidi controls.
   // A name must contain a visible Unicode letter; zero-width characters,
   // punctuation, isolated marks and numeric IDs cannot stand in for a name.

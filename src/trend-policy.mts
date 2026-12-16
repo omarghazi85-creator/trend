@@ -995,6 +995,11 @@ function hasUnusableTitleMarkup(value:string):boolean {
     // remains in the document flow. Treat explicit zero lengths like opacity.
     const fontSize=/(?:^|;)\s*font-size\s*:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:%|px|em|rem|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc)?\s*(?:!\s*important\s*)?(?=;|$)/giu;
     if([...style.matchAll(fontSize)].some(match=>Number(match[1])===0))return true;
+    // Fully transparent foreground text must not become a visible archive label.
+    // Match only foreground declarations, not backgrounds, borders or custom properties.
+    if(/(?:^|;)\s*(?:color|-webkit-text-fill-color)\s*:\s*(?:transparent|#[0-9a-f]{3}0|#[0-9a-f]{6}00)\s*(?:!\s*important\s*)?(?=;|$)/iu.test(style))return true;
+    const textAlpha=/(?:^|;)\s*(?:color|-webkit-text-fill-color)\s*:\s*(?:(?:rgba?|hsla?)\(\s*[^();,\/]+,\s*[^();,\/]+,\s*[^();,\/]+,|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^();\/]+\/)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%?\s*\)\s*(?:!\s*important\s*)?(?=;|$)/giu;
+    if([...style.matchAll(textAlpha)].some(match=>Number(match[1])<=0))return true;
    }
   }
  }

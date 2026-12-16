@@ -482,6 +482,15 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    '<span style="font-size:12px;font-size:0pt">'+country+'</span>',
    '<span style="font-size:0dvh">'+country+'</span>',
    '<span style="font-size:0cqw">'+country+'</span>',
+   '<span style="color:transparent">'+country+'</span>',
+   '<span style="color:#abc0">'+country+'</span>',
+   '<span style="color:#12345600">'+country+'</span>',
+   '<span style="-webkit-text-fill-color:transparent">'+country+'</span>',
+   '<span style="color:rgba(1,2,3,0)">'+country+'</span>',
+   '<span style="color:rgb(10 20 30 / 0%)">'+country+'</span>',
+   '<span style="color:hsl(10 20% 30% / 0e2)">'+country+'</span>',
+   '<span style="color:red; COLOR:transparent !important">'+country+'</span>',
+   '<span style="color:rgba(1,2,3,-.5)">'+country+'</span>',
    '<span style="dis/**/play:none">'+country+'</span>',
    '<span style="d\\69 splay:none">'+country+'</span>',
    '&lt;span hidden&gt;'+country+'&lt;/span&gt;'
@@ -500,7 +509,16 @@ test('hidden title attributes and CSS cannot manufacture visible archive or draf
    '<span style="font-size:100%">'+country+'</span>',
    '<span style="--font-size:0">'+country+'</span>',
    '<span style="font-size:inherit">'+country+'</span>',
-   '<span style="font-size:12pt">'+country+'</span>'
+   '<span style="font-size:12pt">'+country+'</span>',
+   '<span style="background-color:transparent">'+country+'</span>',
+   '<span style="border-color:#abc0">'+country+'</span>',
+   '<span style="--color:transparent">'+country+'</span>',
+   '<span style="color:#abcd">'+country+'</span>',
+   '<span style="color:#12345601">'+country+'</span>',
+   '<span style="color:rgba(1,2,3,0.1)">'+country+'</span>',
+   '<span style="color:rgb(10 20 30 / 25%)">'+country+'</span>',
+   '<span style="color:rgb(0,0,0)">'+country+'</span>',
+   '<span style="color:inherit">'+country+'</span>'
   ];
   for(const title of rejected){
    assert.equal(isEditorialTitleAllowed(title),false,title);

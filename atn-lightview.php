@@ -1122,3 +1122,117 @@ add_action('wp_footer', function () {
     <?php
 }, 100);
 
+
+function atlv_byline($p) {
+    if (!preg_match('~^\s*(?:<!--\s*wp:paragraph\b.*?-->\s*)?<p\b[^>]*>(.*?)</p>~is',substr($p->post_content,0,1100),$m)) return null;
+    $line=trim($m[1]);
+    $name=trim(html_entity_decode(strip_tags($line),ENT_QUOTES,'UTF-8'));
+    $about='https://arabiatrend.com/من-نحن';
+    if (preg_match('~^(?:<strong>)?<a\s+[^>]*\bhref=["\x27]([^"\x27]+)["\x27][^>]*>الترند العربي(?:\s*[–-]\s*خاص)?</a>~u',$line,$a)
+        && rtrim(rawurldecode($a[1]),'/')===$about
+        && preg_match('~^الترند العربي(?:\s*[–-]\s*(?:خاص|الرياض|القاهرة|دبي|عمان|عمّان|جدة|الدوحة|بيروت|الرباط))?$~uD',$name)
+        && !has_category(27,$p)) {
+        return ['@type'=>'Organization','@id'=>$about.'#editorial','name'=>'هيئة تحرير الترند العربي','url'=>$about];
+    }
+    // Only confirmed signatures in the opinion section. Never turn a heading into a person.
+    if (preg_match('~^<strong>[^<>]+</strong>$~uD',$line) && has_category(27,$p)
+        && in_array($name,['د. فاطمة صالح باهميم','فوزية الشيخي'],true)) {
+        return ['@type'=>'Person','@id'=>get_permalink($p).'#signed-author','name'=>$name];
+    }
+    return null;
+}
+
+function atlv_identity($data) {
+    if (!is_singular('post') || is_preview() || !is_array($data)) return $data;
+    $p=get_queried_object();
+    if (!$p || $p->post_status!=='publish' || $p->post_password || !($credit=atlv_byline($p))) return $data;
+    $names=[];
+    foreach ($data as $node) if (isset($node['@id'],$node['name'])) $names[$node['@id']]=$node['name'];
+    foreach ($data as &$node) {
+        if (!array_intersect((array)($node['@type']??[]),['Article','NewsArticle','BlogPosting'])) continue;
+        $a=$node['author']??[];
+        if (!is_array($a) || isset($a[1])) continue;
+        $a=$a[0]??$a;
+        $name=$a['name']??($names[$a['@id']??'']??'');
+        if (($a && !$name) || !in_array(strtolower(trim($name)),['','admin','الترند العربي'],true)) continue;
+        if ($credit['@type']==='Organization' && isset($node['publisher']['@id'])) {
+            $credit['parentOrganization']=['@id'=>$node['publisher']['@id']];
+        }
+        $node['author']=$credit;
+    }
+    unset($node);
+    return $data;
+}
+add_filter('rank_math/json_ld','atlv_identity',110);
+
+function atlv_news_allowed($p,$now) {
+    $t=(int)get_post_time('U',true,$p);
+    if ($t<=$now-172800 || $t>$now || $p->post_status!=='publish' || $p->post_password || !trim($p->post_title)) return false;
+    if (has_category([27,316],$p) || (atlv_byline($p)['@type']??'')!=='Organization') return false;
+    $robots=(array)get_post_meta($p->ID,'rank_math_robots',true);
+    if (in_array('noindex',(array)get_post_meta($p->ID,'rank_math_news_sitemap_robots',true),true) || has_category(['مقالات','رأي','آراء','إعلانات','اعلانات','محتوى إعلاني'],$p)) return false;
+    $canonical=get_post_meta($p->ID,'rank_math_canonical_url',true);
+    if (in_array('noindex',$robots,true) || ($canonical && $canonical!==get_permalink($p))) return false;
+    // A branded byline alone does not establish original reporting. Require editorial confirmation.
+    return (bool)apply_filters('atlv_confirmed_original_news',false,$p);
+}
+final class ATLV_Maps {
+ static function xml($posts){$out='<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">';foreach($posts as $p){$title=html_entity_decode(wp_strip_all_tags($p->post_title),ENT_QUOTES,'UTF-8');$out.='<url><loc>'.esc_xml(get_permalink($p)).'</loc><news:news><news:publication><news:name>الترند العربي</news:name><news:language>ar</news:language></news:publication><news:publication_date>'.esc_xml(get_post_time('c',true,$p)).'</news:publication_date><news:title>'.esc_xml($title).'</news:title></news:news></url>';}return $out.'</urlset>';}
+    static function news() {
+        $key='atlv_n_'.md5(wp_cache_get_last_changed('posts'));
+        $xml=get_transient($key);
+        if (false!==$xml) return $xml;
+        $now=time(); $ttl=180; $items=[];
+        $rows=get_posts(['post_type'=>'post','post_status'=>'publish','has_password'=>false,
+            'posts_per_page'=>1000,'date_query'=>[['column'=>'post_date_gmt','after'=>gmdate('Y-m-d H:i:s',$now-172800)]],
+            'orderby'=>'date','order'=>'DESC','no_found_rows'=>true]);
+        foreach ($rows as $p) if (atlv_news_allowed($p,$now)) {
+            $items[]=$p;
+            $ttl=min($ttl,172800+(int)get_post_time('U',true,$p)-$now);
+        }
+        $xml=self::xml($items);
+        set_transient($key,$xml,max(1,$ttl));
+        return $xml;
+    }
+    // Called only during an explicit audit, never from a public request.
+    static function verify_country($code,$url) {
+        if (!defined('WP_CLI') || !WP_CLI || !isset(atn_lightview_country_codes()[$code])
+            || !str_starts_with($url,'https://arabiatrend.com/') || !class_exists('WP_HTML_Tag_Processor')) return false;
+        $key='atlv_country_'.$code;
+        delete_transient($key);
+        $r=wp_safe_remote_get($url,['redirection'=>0,'timeout'=>6,'limit_response_size'=>524288]);
+        if (is_wp_error($r) || wp_remote_retrieve_response_code($r)!==200 ||
+            stripos(wp_remote_retrieve_header($r,'content-type'),'text/html')!==0 ||
+            preg_match('/noindex|\bnone\b/i',implode(',',(array)wp_remote_retrieve_header($r,'x-robots-tag')))) return false;
+        $body=wp_remote_retrieve_body($r);
+        if (stripos($body,'</head>')===false) return false;
+        $html=new WP_HTML_Tag_Processor($body); $canon=[];
+        while ($html->next_tag()) {
+            if ($html->get_tag()==='META' && preg_match('/^(robots|googlebot|googlebot-news)$/i',(string)$html->get_attribute('name'))
+                && preg_match('/noindex|\bnone\b/i',(string)$html->get_attribute('content'))) return false;
+            if ($html->get_tag()==='LINK' && strtolower((string)$html->get_attribute('rel'))==='canonical') $canon[]=$html->get_attribute('href');
+        }
+        return $canon===[$url] && set_transient($key,$url,DAY_IN_SECONDS);
+    }
+    static function countries() {
+        $urls=[];
+        foreach ((array)apply_filters('atlv_reviewed_country_pages',[]) as $code=>$url) {
+            if ($url && get_transient('atlv_country_'.$code)===$url) $urls[$url]=true;
+        }
+        if (!$urls) return '';
+        $out='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+        foreach ($urls as $url=>$_) $out.='<url><loc>'.esc_xml($url).'</loc></url>';
+        return $out.'</urlset>';
+    }
+}
+add_action('parse_request',static function($wp){
+    if (!in_array($wp->request,['news-sitemap.xml','trend-countries-sitemap.xml'],true)
+        || !get_option('blog_public') || !apply_filters('atlv_maps_ready',false,$wp->request)) return;
+    $xml=$wp->request==='news-sitemap.xml'?ATLV_Maps::news():ATLV_Maps::countries();
+    if (!$xml) return;
+    status_header(200);
+    header('Content-Type: application/xml; charset=UTF-8');
+    header('Cache-Control: no-cache, must-revalidate');
+    echo $xml;
+    exit;
+},0);

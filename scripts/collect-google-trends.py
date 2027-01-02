@@ -57,6 +57,12 @@ def collect(countries):
             observed = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
             rows = parse_feed(feed, country, observed)
             observations.append({"country":country.lower(),"observedAt":observed,"rows":rows, "status":"ok" if rows else "empty"})
+        except urllib.error.HTTPError as e:
+            observations.append({"country":country.lower(),"status":"unavailable","error":f"HTTP_{e.code}"})
+            if e.code == 429:
+                # Honor the provider's rate limit, no retry or further requests in this run.
+                observations.extend({"country":remaining.lower(),"status":"unavailable","error":"rate_limit_stop"} for remaining in countries[i+1:])
+                break
         except Exception as e:
             # Never log raw feed, terms, credentials or remote content.
             observations.append({"country":country.lower(),"status":"unavailable","error":type(e).__name__})
